@@ -312,13 +312,24 @@ export default function LeagueDetails() {
                                 <Text className="text-white font-black uppercase italic text-lg ml-3 animate-pulse">Enter Draft Arena</Text>
                             </TouchableOpacity>
                         )}
-                        {activeTab === 'teams' && !leagueInfo.HasDrafted && !leagueInfo.IsDrafting && leagueInfo.isAdmin && (
+                        {activeTab === 'teams' && !leagueInfo.HasDrafted && !leagueInfo.IsDrafting && leagueInfo.isAdmin && teams.length > 1 && (
                             <TouchableOpacity onPress={() => router.push(`/leagues/${id}/draft/start`)} className="bg-red-600 rounded-2xl py-5 flex-row items-center justify-center shadow-lg border-b-4 border-red-800 mb-4">
                                 <Play size={20} stroke="white" className="mr-3 animate-pulse" />
                                 <Text className="text-white font-black uppercase italic text-lg ml-3 animate-pulse">Begin Draft</Text>
                             </TouchableOpacity>
                         )}
-                        {}
+                        {activeTab === 'teams' && teams.length === 1 && (
+                            <View className="bg-neutral-900/30 border border-neutral-800 rounded-3xl p-6 items-center justify-center mt-4">
+                                <Text className="text-neutral-500 text-center font-black italic uppecase tracking-widest text-lg">UNABLE TO BEGIN DRAFT</Text>
+                                <Text className="text-neutral-500 text-center font-black italic uppercase tracking-widest text-xs text-wrap">Waiting for more teams to join...</Text>
+                            </View>
+                        )}
+                        {activeTab === 'teams'  && !leagueInfo.HasDrafted && !leagueInfo.IsDrafting && teams.length > 1 && (
+                            <View className="bg-neutral-900/30 border border-neutral-800 rounded-3xl p-6 items-center justify-center mt-4">
+                                <Text className="text-neutral-500 text-center font-black italic uppecase tracking-widest text-lg">WAITING FOR ADMIN</Text>
+                                <Text className="text-neutral-500 text-center font-black italic uppercase tracking-widest text-xs text-wrap">Draft will begin once the admin is ready...</Text>
+                            </View>
+                        )}
                     </View>
                 }
                 renderItem={({ item: team }) => {
