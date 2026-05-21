@@ -1,6 +1,6 @@
 import { type Request, type Response } from 'express';
 import { pool } from '../config/db.js';
-import { getMovieData } from '../utils/helpers.js';
+import { getMovieData, isProfane } from '../utils/helpers.js';
 import * as bcrypt from 'bcrypt';
 
 /**
@@ -101,6 +101,10 @@ export const createTeam = async (req: Request, res: Response) => {
     // 2. Validate required fields
     if (!TeamName || LeagueId === undefined) {
         return res.status(400).send("Missing required fields: TeamName or LeagueId.");
+    }
+
+    if (isProfane(TeamName)) {
+        return res.status(400).send("Team name contains inappropriate language.");
     }
 
     try {
@@ -504,6 +508,10 @@ export const updateTeam = async (req: Request, res: Response) => {
 
     if (!teamId) return res.status(400).send("Team ID is required");
     if (!TeamName) return res.status(400).send("No fields provided to update");
+
+    if (isProfane(TeamName)) {
+        return res.status(400).send("Team name contains inappropriate language.");
+    }
 
     try {
         // 2. Postgres Dynamic Update

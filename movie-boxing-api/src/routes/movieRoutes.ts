@@ -3,7 +3,8 @@ import {
     getMovieInfo ,
     getMovies,
     localBoxOfficeUpdate,
-    searchMovies
+    searchMovies,
+    testProfanity
 } from '../controllers/movieController.js';
 
 const router = Router();
@@ -16,5 +17,7 @@ router.get('/', getMovies);
 router.get('/local-box-office-update', localBoxOfficeUpdate);
 // Post hits /api/movies/search with body { "StartDate": "2020-01-01", "EndDate": "2021-01-01" } and query ?q=Inception
 router.post('/search', searchMovies);
+
+router.get('/test-profane', testProfanity);
 
 export default router;

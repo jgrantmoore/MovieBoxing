@@ -5,6 +5,7 @@ import jwt from 'jsonwebtoken';
 import { pool } from '../config/db.js';
 import { OAuth2Client } from 'google-auth-library';
 import { Resend } from 'resend';
+import { isProfane } from '../utils/helpers.js';
 
 const googleClient = new OAuth2Client(process.env.GOOGLE_WEB_CLIENT_ID);
 const resend = new Resend(process.env.RESEND_API_KEY);
@@ -27,16 +28,7 @@ const sendVerificationCode = async (userId: number, email: string) => {
         from: 'MovieBoxing <verify@noreply.movieboxing.com>', // Ensure this domain is verified in Resend
         to: email,
         subject: 'Verify your Ring Entrance',
-        html: `
-            <div style="font-family: sans-serif; background: #020617; color: white; padding: 40px; border-radius: 20px;">
-                <h1 style="color: #dc2626; font-style: italic; text-transform: uppercase;">Equipment Check!</h1>
-                <p>Welcome to the arena. Use the code below to verify your account:</p>
-                <div style="background: #000; padding: 20px; border: 1px solid #1f2937; border-radius: 10px; text-align: center; font-size: 32px; font-weight: bold; letter-spacing: 10px; color: #dc2626;">
-                    ${code}
-                </div>
-                <p style="font-size: 12px; color: #64748b; margin-top: 20px;">This code expires in 15 minutes.</p>
-            </div>
-        `
+        html: generateEmailHtml(code)
     });
 };
 
@@ -184,6 +176,18 @@ export const register = async (req: Request, res: Response) => {
 
     const parsedUsername = username.trim().toLowerCase();
     const parsedEmail = email.trim().toLowerCase();
+    
+    if (isProfane(parsedUsername) || isProfane(name)) {
+        return res.status(400).send("Username or display name contains inappropriate language.");
+    }
+
+    if (parsedUsername.length < 3 || parsedUsername.length > 50) {
+        return res.status(400).send("Username must be between 3 and 50 characters.");
+    }
+
+    if (!/^[a-zA-Z0-9_]+$/.test(parsedUsername)) {
+        return res.status(400).send("Username can only contain letters, numbers, and underscores.");
+    }
 
     try {
         const checkQuery = `SELECT "UserId" FROM "Users" WHERE "Email" = $1 OR "Username" = $2`;

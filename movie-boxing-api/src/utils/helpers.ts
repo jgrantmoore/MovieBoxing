@@ -1,4 +1,7 @@
 import { pool } from '../config/db.js';
+import { checkProfanity } from 'glin-profanity';
+
+
 
 /**
  * Verifies team ownership and returns league details.
@@ -11,7 +14,7 @@ export async function verifyTeamOwnership(teamId: number, ownerUserId: number) {
         JOIN "Leagues" l ON t."LeagueId" = l."LeagueId"
         WHERE t."TeamId" = $1
     `;
-    
+
     const { rows } = await pool.query(query, [teamId]);
 
     if (rows.length === 0) {
@@ -54,7 +57,7 @@ export async function checkMoviePickedInLeague(leagueId: number, movieId: number
 export async function getTeamPickCount(teamId: number): Promise<number> {
     const query = 'SELECT COUNT(*) AS "PickCount" FROM "TeamMovies" WHERE "TeamId" = $1';
     const { rows } = await pool.query(query, [teamId]);
-    
+
     // Postgres returns COUNT as a string
     return parseInt(rows[0].PickCount || rows[0].pickcount);
 }
@@ -88,14 +91,14 @@ export async function getMovieIdByTMDBId(tmdbId: number): Promise<number> {
  */
 export async function createMovieFromTMDBId(tmdbId: number) {
     try {
-        const options = { 
-            method: 'GET', 
-            headers: { 
-                accept: 'application/json', 
+        const options = {
+            method: 'GET',
+            headers: {
+                accept: 'application/json',
                 Authorization: `Bearer ${process.env.TMDB_API_KEY}`
-            } 
+            }
         };
-        
+
         const [movieRes, releaseRes] = await Promise.all([
             fetch(`https://api.themoviedb.org/3/movie/${tmdbId}`, options),
             fetch(`https://api.themoviedb.org/3/movie/${tmdbId}/release_dates`, options)
@@ -113,12 +116,12 @@ export async function createMovieFromTMDBId(tmdbId: number) {
         );
 
         const usEntry = releaseData.results?.find((r: any) => r.iso_3166_1 === 'US');
-        let usReleaseDate = usEntry?.release_dates.find((rd: any) => rd.type === 3)?.release_date 
-                           || usEntry?.release_dates[0]?.release_date 
-                           || sortedReleases[0] || movieData.release_date || new Date().toISOString();
+        let usReleaseDate = usEntry?.release_dates.find((rd: any) => rd.type === 3)?.release_date
+            || usEntry?.release_dates[0]?.release_date
+            || sortedReleases[0] || movieData.release_date || new Date().toISOString();
 
         let internationalReleaseDate: string;
-        const allType2or3Dates = (releaseData.results || []).flatMap((entry: any) => 
+        const allType2or3Dates = (releaseData.results || []).flatMap((entry: any) =>
             entry.release_dates.filter((rd: any) => rd.type === 2 || rd.type === 3).map((rd: any) => rd.release_date)
         );
 
@@ -158,4 +161,45 @@ export async function createMovieFromTMDBId(tmdbId: number) {
     } catch (err) {
         throw new Error("Error fetching/saving movie: " + err);
     }
+}
+
+/**
+ * *NICOLAS* Helper
+ * Node 
+ * Identifying 
+ * Crude/
+ * Obscene 
+ * Language 
+ * And 
+ * Slurs
+ */
+export function isProfane(text: string): any {
+    // 1. Zero-Tolerance Regex
+    const zeroToleranceRegex = /(?:^|[^a-z])n+[\W_]*[i1l!|*a]*[\W_]*[gq]+[\W_]*[gq]*[\W_]*[aer3@*4]+[r]*(?:[^a-z]|$)/i;
+    const compressedText = text.replace(/\s+/g, '').toLowerCase();
+
+    if (zeroToleranceRegex.test(compressedText) || zeroToleranceRegex.test(text.toLowerCase())) {
+        return true; 
+    }
+
+    // 2. Normalization
+    const sanitizedText = text.replace(/[*_~.$#@!\-]/g, '');
+
+    // 3. Evaluation
+    const result = checkProfanity(sanitizedText, {
+        severityLevels: true, 
+        allowObfuscatedMatch: true,    
+        fuzzyToleranceLevel: 0.6, 
+        wordBoundaries: false,
+        enableContextAware: false,
+    });
+
+    // If there is no profanity at all, return false early
+    if (!result.containsProfanity) return false;
+
+    // Look through the matches. If ANY match has a severity of 3 or higher, return true.
+    // (Note: Check the documentation to see if your version uses 'severity', 'level', or 'score')
+    const hasSevereWords = result.profaneWords.some((match: any) => match.severity >= 2);
+
+    return hasSevereWords;
 }

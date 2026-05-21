@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import { pool } from '../config/db.js';
 import * as bcrypt from 'bcrypt';
+import { isProfane } from '../utils/helpers.js';
 
 /**
  * Fetch the top 5 movies owned by a user across all active leagues.
@@ -196,6 +197,15 @@ export const updateUser = async (req: Request, res: Response) => {
     // 1. Get userId from the verified middleware
     const userId = req.user!.userId;
     const { name, username, password } = req.body;
+
+    if (name && isProfane(name)) {
+        return res.status(400).send("Display name contains inappropriate language.");
+    }
+
+    if (username && isProfane(username)) {
+        return res.status(400).s
+        end("Username contains inappropriate language.");
+    }
 
     try {
         const updateFields: string[] = [];

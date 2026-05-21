@@ -2,6 +2,7 @@ import { type Request, type Response } from 'express';
 import { pool } from '../config/db.js';
 import * as bcrypt from 'bcrypt';
 import { snapshotEndingLeagues } from '../services/leagueService.js';
+import { isProfane } from '../utils/helpers.js';
 
 /**
  * Create a new league and automatically assign the creator a team.
@@ -20,6 +21,10 @@ export const createLeague = async (req: Request, res: Response) => {
         if (body[field] === undefined || body[field] === null) {
             return res.status(400).send(`Missing required field: ${field}`);
         }
+    }
+
+    if (isProfane(body.LeagueName)) {
+        return res.status(400).send("League name contains inappropriate language.");
     }
 
     const client = await pool.connect();
@@ -523,6 +528,10 @@ export const updateLeague = async (req: Request, res: Response) => {
 
     if (Object.keys(body).length === 0) {
         return res.status(400).send("No fields to update");
+    }
+
+    if (body.LeagueName && isProfane(body.LeagueName)) {
+        return res.status(400).send("League name contains inappropriate language.");
     }
 
     try {

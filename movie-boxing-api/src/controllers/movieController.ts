@@ -1,6 +1,6 @@
 import { type Request, type Response } from 'express';
 import { pool } from '../config/db.js';
-import { getMovieData } from '../utils/helpers.js';
+import { getMovieData, isProfane } from '../utils/helpers.js';
 import { syncMovieData } from '../services/movieService.js';
 
 /**
@@ -148,3 +148,18 @@ export const searchMovies = async (req: Request, res: Response) => {
         return res.status(500).send("Internal Server Error");
     }
 };
+
+export const testProfanity = async (req: Request, res: Response) => {
+    const text = req.query.text as string;
+    if (!text) {
+        return res.status(400).send("Query parameter 'text' is required");
+    }
+
+    try {
+        const result = isProfane(text);
+        return res.status(200).json({ text, isProfane: result });
+    } catch (err) {
+        console.error('Profanity check failed:', err);
+        return res.status(500).send("Internal Server Error");
+    }
+}
