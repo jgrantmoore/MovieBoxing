@@ -203,8 +203,7 @@ export const updateUser = async (req: Request, res: Response) => {
     }
 
     if (username && isProfane(username)) {
-        return res.status(400).s
-        end("Username contains inappropriate language.");
+        return res.status(400).send("Username contains inappropriate language.");
     }
 
     try {
