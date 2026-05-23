@@ -18,28 +18,32 @@ export const getTopPerformingMovies = async (req: Request, res: Response) => {
     }
 
     try {
-        // 2. Postgres Join Query
-        // Replaced TOP 5 with LIMIT 5 and GETDATE() with NOW()
+        // 2. Updated Postgres Query with a CTE for strict deduplication
         const query = `
-            SELECT 
-                m."Title",
-                m."BoxOffice",
-                m."InternationalReleaseDate",
-                m."PosterUrl",
-                m."MovieId",
-                tm."OrderDrafted",
-                t."TeamName",
-                l."LeagueName"
-            FROM "TeamMovies" tm
-            JOIN "Movies" m ON tm."MovieId" = m."MovieId"
-            JOIN "Teams" t ON tm."TeamId" = t."TeamId"
-            JOIN "Leagues" l ON t."LeagueId" = l."LeagueId"
-            JOIN "Users" u ON t."OwnerUserId" = u."UserId"
-            WHERE u."UserId" = $1
-            AND l."EndDate" >= NOW() 
-            AND l."StartDate" <= NOW()
-            AND tm."OrderDrafted" <= 5 
-            ORDER BY m."BoxOffice" DESC
+            WITH UniqueUserMovies AS (
+                SELECT DISTINCT ON (m."MovieId")
+                    m."MovieId",
+                    m."Title",
+                    m."BoxOffice",
+                    m."InternationalReleaseDate",
+                    m."PosterUrl",
+                    tm."OrderDrafted",
+                    t."TeamName",
+                    l."LeagueName"
+                FROM "TeamMovies" tm
+                JOIN "Movies" m ON tm."MovieId" = m."MovieId"
+                JOIN "Teams" t ON tm."TeamId" = t."TeamId"
+                JOIN "Leagues" l ON t."LeagueId" = l."LeagueId"
+                JOIN "Users" u ON t."OwnerUserId" = u."UserId"
+                WHERE u."UserId" = $1
+                  AND l."EndDate" >= NOW() 
+                  AND l."StartDate" <= NOW()
+                  AND tm."OrderDrafted" <= 5
+                ORDER BY m."MovieId" -- DISTINCT ON requires the first ORDER BY column to match
+            )
+            SELECT * 
+            FROM UniqueUserMovies
+            ORDER BY "BoxOffice" DESC
             LIMIT 5;
         `;
 
