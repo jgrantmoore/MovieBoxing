@@ -245,6 +245,7 @@ export const getUserTeamsAndPicks = async (req: Request, res: Response) => {
                     LeagueName: row.LeagueName || row.leaguename,
                     StartingNumber: row.StartingNumber || row.startingnumber,
                     BenchNumber: row.BenchNumber || row.benchnumber,
+                    IsActive: row.IsActive,
                     Picks: []
                 });
             }
