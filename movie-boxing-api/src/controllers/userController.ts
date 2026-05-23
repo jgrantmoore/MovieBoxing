@@ -121,7 +121,7 @@ export const getUserStats = async (req: Request, res: Response) => {
                 
                 (SELECT COUNT(*) FROM "Leagues" WHERE "LeagueWinnerId" = u."UserId") AS "LeaguesWon",
 
-                -- NEW: TotalTrades count
+                -- TotalTrades count
                 (SELECT COUNT(*) 
                  FROM "TradeProposals" tp
                  JOIN "Teams" t1 ON tp."ProposingTeamId" = t1."TeamId"
@@ -130,10 +130,15 @@ export const getUserStats = async (req: Request, res: Response) => {
                  AND tp."Status" = 'Accepted') AS "TotalTrades",
                 
                 COALESCE((
-                    SELECT SUM(m."BoxOffice") 
+                    SELECT SUM(COALESCE(lms."FrozenBoxOffice", m."BoxOffice")) 
                     FROM "Movies" m
                     JOIN "TeamMovies" tm ON m."MovieId" = tm."MovieId" 
                     JOIN "Teams" t ON tm."TeamId" = t."TeamId"
+                    -- Brought in Leagues to calculate the snapshot relation
+                    JOIN "Leagues" l ON t."LeagueId" = l."LeagueId"
+                    -- Check if a frozen snapshot exists for the specific end date of this league
+                    LEFT JOIN "LeagueMovieSnapshots" lms ON m."MovieId" = lms."MovieId" 
+                        AND l."EndDate"::date = lms."SnapshotDate"
                     WHERE t."OwnerUserId" = u."UserId" AND tm."IsStarting" = true
                 ), 0) AS "TotalEarnings"
             FROM "Users" u
