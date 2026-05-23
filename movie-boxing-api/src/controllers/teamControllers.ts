@@ -252,6 +252,8 @@ export const getUserTeamsAndPicks = async (req: Request, res: Response) => {
                     StartingNumber: row.StartingNumber || row.startingnumber,
                     BenchNumber: row.BenchNumber || row.benchnumber,
                     IsActive: row.IsActive !== undefined ? row.IsActive : row.isactive,
+                    StartDate: row.StartDate,
+                    EndDate: row.EndDate,
                     Picks: []
                 });
             }
