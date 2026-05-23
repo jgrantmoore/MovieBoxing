@@ -646,10 +646,11 @@ const LeaderboardView = ({ leaderboard }: { leaderboard: any[] }) => {
                                 <Text className={`text-[10px] uppercase font-bold tracking-tight ${isFirst ? 'text-white/70' : 'text-neutral-500'}`} numberOfLines={1}>
                                     MVP: {player.TopMovie || 'N/A'}
                                 </Text>
+                                
                             </View>
                             <View className="shrink-0 items-end">
                                 <Text className="text-2xl font-mono font-black text-white">{formatCurrency(player.TotalRevenue)}</Text>
-                                <Text className={`text-[8px] font-bold uppercase tracking-tighter ${isFirst ? 'text-white/50' : 'text-neutral-600'}`}>Total Gross</Text>
+                                <Text className={`text-[9px] font-bold uppercase tracking-tighter ${isFirst ? 'text-white/50' : 'text-neutral-600'}`}>Active Movies: {player.ReleasedCount}</Text>
                             </View>
                         </TouchableOpacity>
                     </View>
