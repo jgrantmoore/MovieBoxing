@@ -165,7 +165,7 @@ export default function Dashboard() {
                         <ActivityIndicator color="#dc2626" />
                     </View>
                 ) : teams.length > 0 ? (
-                    teams.map((team) => {
+                    teams.filter(team => team.IsActive).map((team) => {
                         const isBenchOpen = openBench.has(team.LeagueName);
                         const visiblePicks = team.Picks.filter(p => p.IsStarting || isBenchOpen);
 
@@ -268,7 +268,7 @@ export default function Dashboard() {
                         <ActivityIndicator color="#dc2626" />
                     </View>
                 ) : teams.length > 0 ? (
-                    teams.map((team) => {
+                    teams.filter(team => !team.IsActive).map((team) => {
                         const isBenchOpen = openBench.has(team.LeagueName);
                         const visiblePicks = team.Picks.filter(p => p.IsStarting || isBenchOpen);
 

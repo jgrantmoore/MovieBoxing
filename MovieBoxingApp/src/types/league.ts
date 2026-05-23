@@ -17,6 +17,7 @@ export interface Team {
     StartingNumber: number;
     BenchNumber: number;
     Picks: MoviePick[];
+    IsActive: boolean;
 }
 
 export interface TopPerformer {

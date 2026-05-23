@@ -213,6 +213,8 @@ export const getUserTeamsAndPicks = async (req: Request, res: Response) => {
                 l."LeagueName",
                 l."StartingNumber",
                 l."BenchNumber",
+                -- Returns true if today's date is strictly before EndDate, otherwise false
+                (CURRENT_DATE < l."EndDate"::date) AS "IsActive",
                 tm."MovieId",
                 tm."OrderDrafted",
                 tm."IsStarting",

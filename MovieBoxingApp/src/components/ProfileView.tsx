@@ -6,7 +6,12 @@ import { useRouter } from 'expo-router';
 import { useAuth } from '../../src/context/AuthContext';
 import { TopPerformer } from '../types/league';
 import { MovieCard } from './MovieCard';
-``
+
+const formatCurrency = (rev: number) => {
+    if (rev >= 1000000000) return `$${(rev / 1000000000).toFixed(3)}B`;
+    return `$${(rev / 1000000).toFixed(1)}M`;
+};
+
 export default function ProfileView({ userId }: { userId: string | number }) {
     const [loading, setLoading] = useState(true);
     const [userInfo, setUserInfo] = useState<any>(null);
@@ -43,7 +48,7 @@ export default function ProfileView({ userId }: { userId: string | number }) {
             const data = await apiRequest(`/user/stats?id=${userId}`);
             setUserInfo(data);
             setStats([
-                { label: "Total Earnings", value: `$${data.TotalEarnings.toLocaleString()}`, icon: <Zap size={20} color="#facc15" /> },
+                { label: "Total Earnings", value: formatCurrency(data.TotalEarnings), icon: <Zap size={20} color="#facc15" /> },
                 { label: "Leagues Won", value: data.LeaguesWon, icon: <Trophy size={20} color="#dc2626" /> },
                 { label: "Total Trades", value: data.TotalTrades, icon: <Scale size={20} color="#3b82f6" /> },
                 { label: "Movies Picked", value: data.MovieCount, icon: <Film size={20} color="#a855f7" /> },
