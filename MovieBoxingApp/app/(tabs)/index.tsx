@@ -129,7 +129,7 @@ export default function Dashboard() {
                     <View className="py-4 items-center justify-center">
                         <ActivityIndicator color="#dc2626" />
                     </View>
-                ) : (
+                ) : (topMovies.length > 0) ? (
                     <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                         <View className="flex-row">
                             {topMovies.map((movie, index) => (
@@ -151,6 +151,16 @@ export default function Dashboard() {
                             ))}
                         </View>
                     </ScrollView>
+                ) : (
+                    /* Empty State Fallback */
+                    <View className="bg-neutral-900/50 rounded-3xl border-2 border-dashed border-neutral-800 p-12 items-center">
+                        <Text className="text-neutral-500 italic mb-4 text-center">No top performers found. Waiting for an active league.</Text>
+                        <Link href="/leagues/search" asChild>
+                            <TouchableOpacity>
+                                <Text className="text-red-600 font-black uppercase italic">Find a league →</Text>
+                            </TouchableOpacity>
+                        </Link>
+                    </View>
                 )}
             </View>
 
@@ -350,7 +360,7 @@ export default function Dashboard() {
                 ) : (
                     /* Empty State Fallback */
                     <View className="bg-neutral-900/50 rounded-3xl border-2 border-dashed border-neutral-800 p-12 items-center">
-                        <Text className="text-neutral-500 italic mb-4">No active leagues found.</Text>
+                        <Text className="text-neutral-500 italic mb-4">No ended leagues found.</Text>
                         <Link href="/leagues/search" asChild>
                             <TouchableOpacity>
                                 <Text className="text-red-600 font-black uppercase italic">Find a league →</Text>

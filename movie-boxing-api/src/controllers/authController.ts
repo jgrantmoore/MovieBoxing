@@ -324,10 +324,24 @@ export const syncGoogleUser = async (req: Request, res: Response) => {
         const { rows } = await pool.query(checkQuery, [email.toLowerCase()]);
         
         let user;
+        let isNewUser = false;
         if (rows.length > 0) {
             user = rows[0];
         } else {
-            const placeholderUsername = email.split('@')[0] + '_google';
+            isNewUser = true;
+            let usernameFound = false;
+            let usernameAddition = 0;
+            while (!usernameFound) {
+                const usernameQuery = `SELECT * FROM "Users" WHERE "Username" = $1`;
+                const { rows } = await pool.query(usernameQuery, [email.split('@')[0]]);
+                if (rows.length > 0) {
+                    usernameAddition++;
+                } else {
+                    usernameFound = true;
+                }
+            }
+
+            const placeholderUsername = email.split('@')[0] + (usernameAddition > 0) ? String(usernameAddition) : '';
             const insertQuery = `
                 INSERT INTO "Users" ("Email", "DisplayName", "Username", "JoinDate", "PasswordHash", "IsVerified") 
                 VALUES ($1, $2, $3, NOW(), NULL, TRUE) 
@@ -351,7 +365,8 @@ export const syncGoogleUser = async (req: Request, res: Response) => {
             userId: userId.toString(),
             displayName: user.DisplayName,
             email: user.Email,
-            username: user.Username
+            username: user.Username,
+            isNewUser: isNewUser
         });
     } catch (err) {
         return res.status(500).json({ message: "Google Sync failed." });

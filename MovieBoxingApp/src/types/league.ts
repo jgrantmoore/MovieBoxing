@@ -18,6 +18,8 @@ export interface Team {
     BenchNumber: number;
     Picks: MoviePick[];
     IsActive: boolean;
+    StartDate: string;
+    EndDate: string;
 }
 
 export interface TopPerformer {
