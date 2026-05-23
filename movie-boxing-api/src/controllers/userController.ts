@@ -39,7 +39,7 @@ export const getTopPerformingMovies = async (req: Request, res: Response) => {
                   AND l."EndDate" >= NOW() 
                   AND l."StartDate" <= NOW()
                   AND tm."OrderDrafted" <= 5
-                ORDER BY m."MovieId" -- DISTINCT ON requires the first ORDER BY column to match
+                ORDER BY m."MovieId"
             )
             SELECT * 
             FROM UniqueUserMovies
