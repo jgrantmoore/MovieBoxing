@@ -183,7 +183,7 @@ export function isProfane(text: string): boolean {
     }
 
     // 2. Primary Zero-Tolerance Regex (Runs on compressed text for heavy obfuscation)
-    const zeroToleranceRegex = /(?:^|[^a-z])n+[\W_]*[i1l!|*a]*[\W_]*[gq]+[\W_]*[gq]*[\W_]*[aer3@*4]+[r]*(?:[^a-z]|$)/i;
+    const zeroToleranceRegex = /(?:^|[^a-z])n+[\W_]*[i1l!|*a]*[\W_]*[gq9]+[\W_]*[gq9]*[\W_]*[aer3@*4]+[r]*(?:[^a-z]|$)/i;
     const compressedText = lowerText.replace(/\s+/g, '');
 
     if (zeroToleranceRegex.test(compressedText) || zeroToleranceRegex.test(lowerText)) {
