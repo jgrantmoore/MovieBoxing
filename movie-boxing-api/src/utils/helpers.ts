@@ -173,19 +173,27 @@ export async function createMovieFromTMDBId(tmdbId: number) {
  * And 
  * Slurs
  */
-export function isProfane(text: string): any {
-    // 1. Zero-Tolerance Regex
-    const zeroToleranceRegex = /(?:^|[^a-z])n+[\W_]*[i1l!|*a]*[\W_]*[gq]+[\W_]*[gq]*[\W_]*[aer3@*4]+[r]*(?:[^a-z]|$)/i;
-    const compressedText = text.replace(/\s+/g, '').toLowerCase();
+export function isProfane(text: string): boolean {
+    const lowerText = text.toLowerCase();
 
-    if (zeroToleranceRegex.test(compressedText) || zeroToleranceRegex.test(text.toLowerCase())) {
+    // 1. Standalone check
+    const basicRegex = /\b n+ [\W_]* [gq]+ [\W_]* [a4*] \b/i;
+    if (basicRegex.test(lowerText)) {
+        return true;
+    }
+
+    // 2. Primary Zero-Tolerance Regex (Runs on compressed text for heavy obfuscation)
+    const zeroToleranceRegex = /(?:^|[^a-z])n+[\W_]*[i1l!|*a]*[\W_]*[gq]+[\W_]*[gq]*[\W_]*[aer3@*4]+[r]*(?:[^a-z]|$)/i;
+    const compressedText = lowerText.replace(/\s+/g, '');
+
+    if (zeroToleranceRegex.test(compressedText) || zeroToleranceRegex.test(lowerText)) {
         return true; 
     }
 
-    // 2. Normalization
+    // 3. Normalization (For the standard glin-profanity scanner)
     const sanitizedText = text.replace(/[*_~.$#@!\-]/g, '');
 
-    // 3. Evaluation
+    // 4. Evaluation
     const result = checkProfanity(sanitizedText, {
         severityLevels: true, 
         allowObfuscatedMatch: true,    
@@ -194,11 +202,9 @@ export function isProfane(text: string): any {
         enableContextAware: false,
     });
 
-    // If there is no profanity at all, return false early
     if (!result.containsProfanity) return false;
 
-    // Look through the matches. If ANY match has a severity of 3 or higher, return true.
-    // (Note: Check the documentation to see if your version uses 'severity', 'level', or 'score')
+    // Look through the matches for severity thresholds
     const hasSevereWords = result.profaneWords.some((match: any) => match.severity >= 2);
 
     return hasSevereWords;
