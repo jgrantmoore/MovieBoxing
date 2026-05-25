@@ -177,7 +177,7 @@ export function isProfane(text: string): boolean {
     const lowerText = text.toLowerCase();
 
     // 1. Standalone check
-    const basicRegex = /\b n+ [\W_]* [gq]+ [\W_]* [a4*] \b/i;
+    const basicRegex = /\bn+[\W_]*[gq]+[\W_]*[a4*]/i;
     if (basicRegex.test(lowerText)) {
         return true;
     }
