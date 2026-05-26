@@ -19,6 +19,8 @@ import { Team, TopPerformer } from '../../src/types/league';
 import { useAuth } from '../../src/context/AuthContext';
 import '../../global.css';
 import Link from 'expo-router/link';
+import { TourGuideZone, useTourGuideController } from "rn-tourguide";
+import { tutorialScrollBridge } from '../../src/utils/tutorialscrollbridge';
 
 export default function Dashboard() {
     const { session, loading: authLoading } = useAuth();
@@ -28,11 +30,21 @@ export default function Dashboard() {
     const [refreshing, setRefreshing] = useState(false);
     const [openBench, setOpenBench] = useState<Set<string>>(new Set());
 
-    // Ref to manage scrolling for multiple league lists
     const scrollRefs = useRef<{ [key: number]: ScrollView | null }>({});
-    // Inside your Dashboard component
     const scrollOffsets = useRef<{ [key: number]: number }>({});
     const router = useRouter();
+    const { start } = useTourGuideController();
+    const dashboardScrollRef = useRef<ScrollView>(null);
+
+    // Register scroll function into the bridge
+    useEffect(() => {
+        tutorialScrollBridge.scrollTo = (y: number) => {
+            dashboardScrollRef.current?.scrollTo({ y, animated: true });
+        };
+        return () => {
+            tutorialScrollBridge.scrollTo = null;
+        };
+    }, []);
 
     const fetchData = useCallback(async (showLoadingIndicator = true) => {
         const currentUserId = session?.user?.userId;
@@ -65,7 +77,6 @@ export default function Dashboard() {
         fetchData(false);
     }, [fetchData]);
 
-    // Async toggle to handle scroll-back before filtering
     const toggleBench = async (leagueId: number, leagueName: string) => {
         const currentX = scrollOffsets.current[leagueId] || 0;
         const isClosing = openBench.has(leagueName);
@@ -73,10 +84,7 @@ export default function Dashboard() {
         scrollRefs.current[leagueId]?.scrollTo({ x: currentX, animated: false });
 
         if (isClosing) {
-            // 1. Force scroll to start
-
             scrollRefs.current[leagueId]?.scrollTo({ x: 0, animated: true });
-            // 2. Wait for scroll to finish before removing items from DOM
             await new Promise(resolve => setTimeout(resolve, 300));
         }
 
@@ -108,9 +116,13 @@ export default function Dashboard() {
             refreshControl={
                 <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#dc2626" colors={["#dc2626"]} />
             }
+            ref={dashboardScrollRef}
         >
             {/* Header */}
-            <View className="mb-10">
+            <View
+                className="mb-10"
+                onLayout={(e) => { tutorialScrollBridge.sectionPositions[1] = e.nativeEvent.layout.y; }}
+            >
                 <Text className="text-5xl font-black uppercase italic tracking-tighter text-white">
                     YOUR <Text className="text-red-600">DASHBOARD</Text>
                 </Text>
@@ -119,256 +131,291 @@ export default function Dashboard() {
                 </Text>
             </View>
 
-            {/* Section 1: Top Performers (Staggered Load) */}
-            <View className="mb-12">
-                <Text className="text-xl font-black uppercase italic text-white mb-6 border-l-4 border-red-600 pl-3">
-                    Your Top Performers
-                </Text>
+            {/* Tour Entry Step */}
+            <TourGuideZone zone={1} text="This is a hello world example!" shape="rectangle">
+                <Text className="text-white mb-2">Hello world!</Text>
+            </TourGuideZone>
 
-                {dataLoading ? (
-                    <View className="py-4 items-center justify-center">
-                        <ActivityIndicator color="#dc2626" />
+            <View className="mb-6">
+                <TouchableOpacity onPress={() => start()}>
+                    <Text className='text-white font-mono text-xs uppercase tracking-wider bg-neutral-900 border border-neutral-800 px-4 py-3 rounded-xl text-center self-start'>
+                        ⚡ Start tour
+                    </Text>
+                </TouchableOpacity>
+            </View>
+
+            {/* Section 1: Top Performers */}
+            <View
+                className="mb-12"
+                collapsable={false}
+                onLayout={(e) => { tutorialScrollBridge.sectionPositions[2] = e.nativeEvent.layout.y; }}
+            >
+                <TourGuideZone zone={2} text="These are your top performers! Your highest grossing movies from active leagues will appear here!" shape="rectangle">
+                    <View>
+                        <Text className="text-xl font-black uppercase italic text-white mb-6 border-l-4 border-red-600 pl-3">
+                            Your Top Performers
+                        </Text>
+
+                        {dataLoading ? (
+                            <View className="py-4 items-center justify-center">
+                                <ActivityIndicator color="#dc2626" />
+                            </View>
+                        ) : (topMovies.length > 0) ? (
+                            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                                <View className="flex-row">
+                                    {topMovies.map((movie, index) => (
+                                        <Animated.View
+                                            key={`top-${movie.MovieId}`}
+                                            entering={FadeInLeft.damping(15).delay(index * 100)}
+                                            layout={LinearTransition.damping(15)}
+                                            style={{ marginRight: 12 }}
+                                        >
+                                            <MovieCard
+                                                movieId={movie.MovieId}
+                                                title={movie.Title}
+                                                posterUrl={movie.PosterUrl}
+                                                boxOffice={movie.BoxOffice}
+                                                releaseDate={movie.InternationalReleaseDate}
+                                                isBench={false}
+                                            />
+                                        </Animated.View>
+                                    ))}
+                                </View>
+                            </ScrollView>
+                        ) : (
+                            <View className="bg-neutral-900/50 rounded-3xl border-2 border-dashed border-neutral-800 p-12 items-center">
+                                <Text className="text-neutral-500 italic mb-4 text-center">No top performers found. Waiting for an active league.</Text>
+                                <Link href="/leagues/search" asChild>
+                                    <TouchableOpacity>
+                                        <Text className="text-red-600 font-black uppercase italic">Find a league →</Text>
+                                    </TouchableOpacity>
+                                </Link>
+                            </View>
+                        )}
                     </View>
-                ) : (topMovies.length > 0) ? (
-                    <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                        <View className="flex-row">
-                            {topMovies.map((movie, index) => (
-                                <Animated.View
-                                    key={`top-${movie.MovieId}`}
-                                    entering={FadeInLeft.damping(15).delay(index * 100)}
-                                    layout={LinearTransition.damping(15)}
-                                    style={{ marginRight: 12 }}
-                                >
-                                    <MovieCard
-                                        movieId={movie.MovieId}
-                                        title={movie.Title}
-                                        posterUrl={movie.PosterUrl}
-                                        boxOffice={movie.BoxOffice}
-                                        releaseDate={movie.InternationalReleaseDate}
-                                        isBench={false}
-                                    />
-                                </Animated.View>
-                            ))}
-                        </View>
-                    </ScrollView>
-                ) : (
-                    /* Empty State Fallback */
-                    <View className="bg-neutral-900/50 rounded-3xl border-2 border-dashed border-neutral-800 p-12 items-center">
-                        <Text className="text-neutral-500 italic mb-4 text-center">No top performers found. Waiting for an active league.</Text>
-                        <Link href="/leagues/search" asChild>
-                            <TouchableOpacity>
-                                <Text className="text-red-600 font-black uppercase italic">Find a league →</Text>
-                            </TouchableOpacity>
-                        </Link>
-                    </View>
-                )}
+                </TourGuideZone>
             </View>
 
             {/* Section 2: Active Leagues */}
-            <View className="space-y-8 mb-12">
-                <Text className="text-xl font-black uppercase italic text-white mb-6 border-l-4 border-red-600 pl-3">
-                    Active Teams
-                </Text>
+            <View
+                className="mb-12"
+                collapsable={false}
+                onLayout={(e) => { tutorialScrollBridge.sectionPositions[3] = e.nativeEvent.layout.y; }}
+            >
+                <TourGuideZone zone={3} text="These are your active leagues! All leagues that are not finished appear here!" shape="rectangle">
+                    <View className="space-y-8">
+                        <Text className="text-xl font-black uppercase italic text-white mb-6 border-l-4 border-red-600 pl-3">
+                            Active Teams
+                        </Text>
 
-                {dataLoading ? (
-                    <View className="py-8 items-center justify-center">
-                        <ActivityIndicator color="#dc2626" />
-                    </View>
-                ) : teams.length > 0 ? (
-                    teams.filter(team => team.IsActive).map((team) => {
-                        const isBenchOpen = openBench.has(team.LeagueName);
-                        const visiblePicks = team.Picks.filter(p => p.IsStarting || isBenchOpen);
-
-                        return (
-                            <View key={team.LeagueId} className="bg-neutral-900/30 rounded-3xl border border-neutral-800 p-5 mb-6">
-                                <View className="flex-row justify-between items-start mb-4">
-                                    <View className="flex-1 mr-4">
-                                        <TouchableOpacity onPress={() => handleLeaguePress(team.LeagueId)}>
-                                            <Text className="text-2xl font-black uppercase italic text-white leading-none">
-                                                {team.LeagueName}
-                                            </Text>
-                                            <Text className="text-l font-black uppercase italic text-red-600 leading-none">
-                                                {team.TeamName}
-                                            </Text>
-                                        </TouchableOpacity>
-                                    </View>
-                                </View>
-
-                                <View className="mx-[-20px]">
-                                    <ScrollView
-                                        horizontal
-                                        showsHorizontalScrollIndicator={false}
-                                        ref={(el) => { scrollRefs.current[team.LeagueId] = el; }}
-                                        onScroll={(event) => {
-                                            scrollOffsets.current[team.LeagueId] = event.nativeEvent.contentOffset.x;
-                                        }}
-                                        scrollEventThrottle={16}
-                                    >
-                                        <View className="flex-row px-5">
-                                            {visiblePicks.map((pick, index) => (
-                                                <Animated.View
-                                                    key={`${team.LeagueId}-${pick.MovieId}`}
-                                                    layout={LinearTransition.springify().damping(15).stiffness(100)}
-                                                    entering={!pick.IsStarting && isBenchOpen ? FadeInLeft.duration(200) : FadeInLeft.damping(15).delay(index * 50)}
-                                                    exiting={FadeOutRight.duration(200)}
-                                                    style={{ marginRight: 12 }}
-                                                >
-                                                    <MovieCard
-                                                        movieId={pick.MovieId}
-                                                        title={pick.Title}
-                                                        posterUrl={pick.PosterUrl}
-                                                        boxOffice={pick.BoxOffice}
-                                                        releaseDate={pick.ReleaseDate}
-                                                        isBench={!pick.IsStarting}
-                                                    />
-                                                </Animated.View>
-                                            ))}
-                                        </View>
-                                    </ScrollView>
-                                </View>
-
-                                <View className="flex-row gap-3 mt-6">
-                                    <TouchableOpacity
-                                        onPress={() => router.push({
-                                            pathname: "/(tabs)/leagues/[id]",
-                                            params: { id: team.LeagueId }
-                                        })}
-                                        activeOpacity={0.7}
-                                        className="flex-1 py-4 bg-neutral-800/50 border border-neutral-800 rounded-2xl items-center justify-center"
-                                    >
-                                        <Text className="text-neutral-400 text-[10px] font-black uppercase tracking-widest">
-                                            View League
-                                        </Text>
-                                    </TouchableOpacity>
-
-                                    <TouchableOpacity
-                                        onPress={() => toggleBench(team.LeagueId, team.LeagueName)}
-                                        activeOpacity={0.7}
-                                        className="flex-1 py-4 bg-neutral-800/50 border border-neutral-700/50 rounded-2xl items-center justify-center"
-                                    >
-                                        <Text className="text-neutral-400 text-[10px] font-black uppercase tracking-widest">
-                                            {isBenchOpen ? '← Hide Bench' : '→ View Bench'}
-                                        </Text>
-                                    </TouchableOpacity>
-                                </View>
+                        {dataLoading ? (
+                            <View className="py-8 items-center justify-center">
+                                <ActivityIndicator color="#dc2626" />
                             </View>
-                        );
-                    })
-                ) : (
-                    /* Empty State Fallback */
-                    <View className="bg-neutral-900/50 rounded-3xl border-2 border-dashed border-neutral-800 p-12 items-center">
-                        <Text className="text-neutral-500 italic mb-4">No active leagues found.</Text>
-                        <Link href="/leagues/search" asChild>
-                            <TouchableOpacity>
-                                <Text className="text-red-600 font-black uppercase italic">Find a league →</Text>
-                            </TouchableOpacity>
-                        </Link>
+                        ) : teams.length > 0 ? (
+                            teams.filter(team => team.IsActive).map((team) => {
+                                const isBenchOpen = openBench.has(team.LeagueName);
+                                const visiblePicks = team.Picks.filter(p => p.IsStarting || isBenchOpen);
+
+                                return (
+                                    <View key={team.LeagueId} className="bg-neutral-900/30 rounded-3xl border border-neutral-800 p-5 mb-6">
+                                        <View className="flex-row justify-between items-start mb-4">
+                                            <View className="flex-1 mr-4">
+                                                <TouchableOpacity onPress={() => handleLeaguePress(team.LeagueId)}>
+                                                    <Text className="text-2xl font-black uppercase italic text-white leading-none">
+                                                        {team.LeagueName}
+                                                    </Text>
+                                                    <Text className="text-l font-black uppercase italic text-red-600 leading-none">
+                                                        {team.TeamName}
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            </View>
+                                        </View>
+
+                                        <View className="mx-[-20px]">
+                                            <ScrollView
+                                                horizontal
+                                                showsHorizontalScrollIndicator={false}
+                                                ref={(el) => { scrollRefs.current[team.LeagueId] = el; }}
+                                                onScroll={(event) => {
+                                                    scrollOffsets.current[team.LeagueId] = event.nativeEvent.contentOffset.x;
+                                                }}
+                                                scrollEventThrottle={16}
+                                            >
+                                                <View className="flex-row px-5">
+                                                    {visiblePicks.map((pick, index) => (
+                                                        <Animated.View
+                                                            key={`${team.LeagueId}-${pick.MovieId}`}
+                                                            layout={LinearTransition.springify().damping(15).stiffness(100)}
+                                                            entering={!pick.IsStarting && isBenchOpen ? FadeInLeft.duration(200) : FadeInLeft.damping(15).delay(index * 50)}
+                                                            exiting={FadeOutRight.duration(200)}
+                                                            style={{ marginRight: 12 }}
+                                                        >
+                                                            <MovieCard
+                                                                movieId={pick.MovieId}
+                                                                title={pick.Title}
+                                                                posterUrl={pick.PosterUrl}
+                                                                boxOffice={pick.BoxOffice}
+                                                                releaseDate={pick.ReleaseDate}
+                                                                isBench={!pick.IsStarting}
+                                                            />
+                                                        </Animated.View>
+                                                    ))}
+                                                </View>
+                                            </ScrollView>
+                                        </View>
+
+                                        <View className="flex-row gap-3 mt-6">
+                                            <TouchableOpacity
+                                                onPress={() => router.push({
+                                                    pathname: "/(tabs)/leagues/[id]",
+                                                    params: { id: team.LeagueId }
+                                                })}
+                                                activeOpacity={0.7}
+                                                className="flex-1 py-4 bg-neutral-800/50 border border-neutral-800 rounded-2xl items-center justify-center"
+                                            >
+                                                <Text className="text-neutral-400 text-[10px] font-black uppercase tracking-widest">
+                                                    View League
+                                                </Text>
+                                            </TouchableOpacity>
+
+                                            <TouchableOpacity
+                                                onPress={() => toggleBench(team.LeagueId, team.LeagueName)}
+                                                activeOpacity={0.7}
+                                                className="flex-1 py-4 bg-neutral-800/50 border border-neutral-700/50 rounded-2xl items-center justify-center"
+                                            >
+                                                <Text className="text-neutral-400 text-[10px] font-black uppercase tracking-widest">
+                                                    {isBenchOpen ? '← Hide Bench' : '→ View Bench'}
+                                                </Text>
+                                            </TouchableOpacity>
+                                        </View>
+                                    </View>
+                                );
+                            })
+                        ) : (
+                            <View className="bg-neutral-900/50 rounded-3xl border-2 border-dashed border-neutral-800 p-12 items-center">
+                                <Text className="text-neutral-500 italic mb-4">No active leagues found.</Text>
+                                <Link href="/leagues/search" asChild>
+                                    <TouchableOpacity>
+                                        <Text className="text-red-600 font-black uppercase italic">Find a league →</Text>
+                                    </TouchableOpacity>
+                                </Link>
+                            </View>
+                        )}
                     </View>
-                )}
+                </TourGuideZone>
             </View>
 
             {/* Section 3: Ended Leagues */}
-            <View className="space-y-8 pb-20">
-                <Text className="text-xl font-black uppercase italic text-white mb-6 border-l-4 border-red-600 pl-3">
-                    Ended Leagues
-                </Text>
+            <View
+                className="pb-20"
+                collapsable={false}
+                onLayout={(e) => { tutorialScrollBridge.sectionPositions[4] = e.nativeEvent.layout.y; }}
+            >
+                <TourGuideZone zone={4} text="These are your ended leagues. All completed leagues appear here!" shape="rectangle">
+                    <View className="space-y-8">
+                        <Text className="text-xl font-black uppercase italic text-white mb-6 border-l-4 border-red-600 pl-3">
+                            Ended Leagues
+                        </Text>
 
-                {dataLoading ? (
-                    <View className="py-8 items-center justify-center">
-                        <ActivityIndicator color="#dc2626" />
-                    </View>
-                ) : teams.length > 0 ? (
-                    teams.filter(team => !team.IsActive).map((team) => {
-                        const isBenchOpen = openBench.has(team.LeagueName);
-                        const visiblePicks = team.Picks.filter(p => p.IsStarting || isBenchOpen);
-
-                        return (
-                            <View key={team.LeagueId} className="bg-neutral-900/30 rounded-3xl border border-neutral-800 p-5 mb-6">
-                                <View className="flex-row justify-between items-start mb-4">
-                                    <View className="flex-1 mr-4">
-                                        <TouchableOpacity onPress={() => handleLeaguePress(team.LeagueId)}>
-                                            <Text className="text-2xl font-black uppercase italic text-white leading-none">
-                                                {team.LeagueName}
-                                            </Text>
-                                            <Text className="text-l font-black uppercase italic text-red-600 leading-none">
-                                                {team.TeamName}
-                                            </Text>
-                                        </TouchableOpacity>
-                                    </View>
-                                </View>
-
-                                <View className="mx-[-20px]">
-                                    <ScrollView
-                                        horizontal
-                                        showsHorizontalScrollIndicator={false}
-                                        ref={(el) => { scrollRefs.current[team.LeagueId] = el; }}
-                                        onScroll={(event) => {
-                                            scrollOffsets.current[team.LeagueId] = event.nativeEvent.contentOffset.x;
-                                        }}
-                                        scrollEventThrottle={16}
-                                    >
-                                        <View className="flex-row px-5">
-                                            {visiblePicks.map((pick, index) => (
-                                                <Animated.View
-                                                    key={`${team.LeagueId}-${pick.MovieId}`}
-                                                    layout={LinearTransition.springify().damping(15).stiffness(100)}
-                                                    entering={!pick.IsStarting && isBenchOpen ? FadeInLeft.duration(200) : FadeInLeft.damping(15).delay(index * 50)}
-                                                    exiting={FadeOutRight.duration(200)}
-                                                    style={{ marginRight: 12 }}
-                                                >
-                                                    <MovieCard
-                                                        movieId={pick.MovieId}
-                                                        title={pick.Title}
-                                                        posterUrl={pick.PosterUrl}
-                                                        boxOffice={pick.BoxOffice}
-                                                        releaseDate={pick.ReleaseDate}
-                                                        isBench={!pick.IsStarting}
-                                                    />
-                                                </Animated.View>
-                                            ))}
-                                        </View>
-                                    </ScrollView>
-                                </View>
-
-                                <View className="flex-row gap-3 mt-6">
-                                    <TouchableOpacity
-                                        onPress={() => router.push({
-                                            pathname: "/(tabs)/leagues/[id]",
-                                            params: { id: team.LeagueId }
-                                        })}
-                                        activeOpacity={0.7}
-                                        className="flex-1 py-4 bg-neutral-800/50 border border-neutral-800 rounded-2xl items-center justify-center"
-                                    >
-                                        <Text className="text-neutral-400 text-[10px] font-black uppercase tracking-widest">
-                                            View League
-                                        </Text>
-                                    </TouchableOpacity>
-
-                                    <TouchableOpacity
-                                        onPress={() => toggleBench(team.LeagueId, team.LeagueName)}
-                                        activeOpacity={0.7}
-                                        className="flex-1 py-4 bg-neutral-800/50 border border-neutral-700/50 rounded-2xl items-center justify-center"
-                                    >
-                                        <Text className="text-neutral-400 text-[10px] font-black uppercase tracking-widest">
-                                            {isBenchOpen ? '← Hide Bench' : '→ View Bench'}
-                                        </Text>
-                                    </TouchableOpacity>
-                                </View>
+                        {dataLoading ? (
+                            <View className="py-8 items-center justify-center">
+                                <ActivityIndicator color="#dc2626" />
                             </View>
-                        );
-                    })
-                ) : (
-                    /* Empty State Fallback */
-                    <View className="bg-neutral-900/50 rounded-3xl border-2 border-dashed border-neutral-800 p-12 items-center">
-                        <Text className="text-neutral-500 italic mb-4">No ended leagues found.</Text>
-                        <Link href="/leagues/search" asChild>
-                            <TouchableOpacity>
-                                <Text className="text-red-600 font-black uppercase italic">Find a league →</Text>
-                            </TouchableOpacity>
-                        </Link>
+                        ) : teams.length > 0 ? (
+                            teams.filter(team => !team.IsActive).map((team) => {
+                                const isBenchOpen = openBench.has(team.LeagueName);
+                                const visiblePicks = team.Picks.filter(p => p.IsStarting || isBenchOpen);
+
+                                return (
+                                    <View key={team.LeagueId} className="bg-neutral-900/30 rounded-3xl border border-neutral-800 p-5 mb-6">
+                                        <View className="flex-row justify-between items-start mb-4">
+                                            <View className="flex-1 mr-4">
+                                                <TouchableOpacity onPress={() => handleLeaguePress(team.LeagueId)}>
+                                                    <Text className="text-2xl font-black uppercase italic text-white leading-none">
+                                                        {team.LeagueName}
+                                                    </Text>
+                                                    <Text className="text-l font-black uppercase italic text-red-600 leading-none">
+                                                        {team.TeamName}
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            </View>
+                                        </View>
+
+                                        <View className="mx-[-20px]">
+                                            <ScrollView
+                                                horizontal
+                                                showsHorizontalScrollIndicator={false}
+                                                ref={(el) => { scrollRefs.current[team.LeagueId] = el; }}
+                                                onScroll={(event) => {
+                                                    scrollOffsets.current[team.LeagueId] = event.nativeEvent.contentOffset.x;
+                                                }}
+                                                scrollEventThrottle={16}
+                                            >
+                                                <View className="flex-row px-5">
+                                                    {visiblePicks.map((pick, index) => (
+                                                        <Animated.View
+                                                            key={`${team.LeagueId}-${pick.MovieId}`}
+                                                            layout={LinearTransition.springify().damping(15).stiffness(100)}
+                                                            entering={!pick.IsStarting && isBenchOpen ? FadeInLeft.duration(200) : FadeInLeft.damping(15).delay(index * 50)}
+                                                            exiting={FadeOutRight.duration(200)}
+                                                            style={{ marginRight: 12 }}
+                                                        >
+                                                            <MovieCard
+                                                                movieId={pick.MovieId}
+                                                                title={pick.Title}
+                                                                posterUrl={pick.PosterUrl}
+                                                                boxOffice={pick.BoxOffice}
+                                                                releaseDate={pick.ReleaseDate}
+                                                                isBench={!pick.IsStarting}
+                                                            />
+                                                        </Animated.View>
+                                                    ))}
+                                                </View>
+                                            </ScrollView>
+                                        </View>
+
+                                        <View className="flex-row gap-3 mt-6">
+                                            <TouchableOpacity
+                                                onPress={() => router.push({
+                                                    pathname: "/(tabs)/leagues/[id]",
+                                                    params: { id: team.LeagueId }
+                                                })}
+                                                activeOpacity={0.7}
+                                                className="flex-1 py-4 bg-neutral-800/50 border border-neutral-800 rounded-2xl items-center justify-center"
+                                            >
+                                                <Text className="text-neutral-400 text-[10px] font-black uppercase tracking-widest">
+                                                    View League
+                                                </Text>
+                                            </TouchableOpacity>
+
+                                            <TouchableOpacity
+                                                onPress={() => toggleBench(team.LeagueId, team.LeagueName)}
+                                                activeOpacity={0.7}
+                                                className="flex-1 py-4 bg-neutral-800/50 border border-neutral-700/50 rounded-2xl items-center justify-center"
+                                            >
+                                                <Text className="text-neutral-400 text-[10px] font-black uppercase tracking-widest">
+                                                    {isBenchOpen ? '← Hide Bench' : '→ View Bench'}
+                                                </Text>
+                                            </TouchableOpacity>
+                                        </View>
+                                    </View>
+                                );
+                            })
+                        ) : (
+                            <View className="bg-neutral-900/50 rounded-3xl border-2 border-dashed border-neutral-800 p-12 items-center">
+                                <Text className="text-neutral-500 italic mb-4">No ended leagues found.</Text>
+                                <Link href="/leagues/search" asChild>
+                                    <TouchableOpacity>
+                                        <Text className="text-red-600 font-black uppercase italic">Find a league →</Text>
+                                    </TouchableOpacity>
+                                </Link>
+                            </View>
+                        )}
                     </View>
-                )}
+                </TourGuideZone>
             </View>
+
         </ScrollView>
     );
 }

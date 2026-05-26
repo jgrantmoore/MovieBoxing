@@ -174,19 +174,25 @@ export async function createMovieFromTMDBId(tmdbId: number) {
  * Slurs
  */
 export function isProfane(text: string): boolean {
-    const lowerText = text.toLowerCase().normalize("NFD");
+    const lowerText = text.toLowerCase()
+        .normalize("NFD")
+        .replace(/\p{Diacritic}/gu, "")
+        .replace(/[ğġ]/g, "g");
+    const noSpaceText = lowerText.replaceAll(" ", "");
+
+    console.log(noSpaceText);
 
     // 1. Standalone check
     const basicRegex = /\bn+[\W_]*[gq]+[\W_]*[a4*]/i;
-    if (basicRegex.test(lowerText)) {
+    if (basicRegex.test(lowerText) || basicRegex.test(noSpaceText)) {
         return true;
     }
 
     // 2. Primary Zero-Tolerance Regex (Runs on compressed text for heavy obfuscation)
-    const zeroToleranceRegex = /(?:^|[^a-z])(?:n|\\\/\\)+[\W_]*[i1l!|*a]*[\W_]*[gqğ9]+[\W_]*[gqğ9]*[\W_]*[aer3@*4]+[r]*(?:[^a-z]|$)/i;
+    const zeroToleranceRegex = /(?:^|[^a-z])(?:n|\\\/\\|\/\\\/)+[\W_]*[i1l!|*a]*[\W_]*[gqğġ9]+[\W_]*[gqğġ9]*[\W_]*[aer3@*4]+[r]*(?:[^a-z]|$)/i;
     const compressedText = lowerText.replace(/\s+/g, '');
 
-    if (zeroToleranceRegex.test(compressedText) || zeroToleranceRegex.test(lowerText)) {
+    if (zeroToleranceRegex.test(compressedText) || zeroToleranceRegex.test(lowerText) || zeroToleranceRegex.test(noSpaceText)) {
         return true; 
     }
 
