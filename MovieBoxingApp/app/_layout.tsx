@@ -10,6 +10,7 @@ import { DashboardTutorial } from '@/src/components/DashboardTutorial';
 // 1. Swapped out the copilot provider import
 import { TourGuideProvider } from 'rn-tourguide';
 import { TutorialTooltip } from '@/src/components/TutorialTooltip';
+import { tutorialScrollBridge } from '@/src/utils/tutorialscrollbridge';
 import "../global.css";
 
 function RootLayoutNav() {
@@ -18,6 +19,12 @@ function RootLayoutNav() {
   const [routedToRegister, setRoutedToRegister] = useState(false);
   const segments = useSegments();
   const router = useRouter();
+  const [preventOutside, setPreventOutside] = useState(true);
+
+  useEffect(() => {
+    tutorialScrollBridge.setPreventOutside = setPreventOutside;
+    return () => { tutorialScrollBridge.setPreventOutside = null; };
+  }, []);
 
   //Check if it's the first time the user has opened the app
   useEffect(() => {
@@ -107,9 +114,12 @@ function RootLayoutNav() {
           borderRadius: 24,
           padding: 0,
         }}
+        tooltipStyle={{
+          top: -90
+        }}
         // Avoid default rounded mask shapes overriding your square card sections
         verticalOffset={0}
-        preventOutsideInteraction={true}
+        preventOutsideInteraction={preventOutside}
       >
         <Stack
           screenOptions={{

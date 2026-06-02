@@ -118,6 +118,7 @@ export default function Dashboard() {
             }
             ref={dashboardScrollRef}
         >
+
             {/* Header */}
             <View
                 className="mb-10"
@@ -131,13 +132,15 @@ export default function Dashboard() {
                 </Text>
             </View>
 
-            {/* Tour Entry Step */}
-            <TourGuideZone zone={1} text="This is a hello world example!" shape="rectangle">
-                <Text className="text-white mb-2">Hello world!</Text>
-            </TourGuideZone>
+            <TourGuideZone zone={1} text="Welcome to MovieBoxing! Let's take a look around!" shape="rectangle"></TourGuideZone>
 
             <View className="mb-6">
-                <TouchableOpacity onPress={() => start()}>
+                <TouchableOpacity onPress={() => {
+                    tutorialScrollBridge.tourRunId += 1;
+                    tutorialScrollBridge.isTourRunning = true;
+                    tutorialScrollBridge.setIsTourRunning?.(true);
+                    start();
+                }}>
                     <Text className='text-white font-mono text-xs uppercase tracking-wider bg-neutral-900 border border-neutral-800 px-4 py-3 rounded-xl text-center self-start'>
                         ⚡ Start tour
                     </Text>

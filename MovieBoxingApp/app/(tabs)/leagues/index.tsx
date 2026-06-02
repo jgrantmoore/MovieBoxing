@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useContext, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useContext, useRef, useMemo, useCallback } from 'react';
 import {
     ScrollView,
     View,
@@ -18,12 +18,148 @@ import { apiRequest } from '../../../src/api/client';
 import { Team } from '../../../src/types/league';
 import { Plus, Search, ChevronDown } from 'lucide-react-native';
 import { RefreshContext } from '@/src/context/RefreshContext';
+import { TourGuideZone, useTourGuideController } from "rn-tourguide";
+import { tutorialScrollBridge } from '@/src/utils/tutorialscrollbridge';
+import { useFocusEffect } from '@react-navigation/native';
 import '../../../global.css';
+import { isReanimatedV2 } from 'react-native-draggable-flatlist/lib/typescript/constants';
 
-type SortOption = 
-    | 'START_ASC' | 'START_DESC' 
-    | 'END_ASC' | 'END_DESC' 
+type SortOption =
+    | 'START_ASC' | 'START_DESC'
+    | 'END_ASC' | 'END_DESC'
     | 'BOX_ASC' | 'BOX_DESC';
+
+const DUMMY_TEAMS: Team[] = [
+    {
+        "BenchNumber": 3,
+        "EndDate": "2026-12-31T00:00:00.000Z",
+        "IsActive": true,
+        "LeagueId": 8,
+        "LeagueName": "Bois Movie League 2026",
+        "Picks": [
+            {
+                "IsStarting": true,
+                "MovieId": 5,
+                "OrderDrafted": 1,
+                "PosterUrl": "/yyB2VJEW3an2xCdcYCPQhn9QERR.jpg",
+                "ReleaseDate": "2026-07-31T00:00:00.000Z",
+                "InternationalReleaseDate": "2026-07-31T00:00:00.000Z",
+                "Title": "Spider-Man: Brand New Day"
+            },
+            {
+                "IsStarting": true,
+                "MovieId": 6,
+                "OrderDrafted": 2,
+                "PosterUrl": "/cjTddWunz5IG6r1ZrhqtGKsVPxq.jpg",
+                "ReleaseDate": "2026-12-25T00:00:00.000Z",
+                "InternationalReleaseDate": "2026-12-25T00:00:00.000Z",
+                "Title": "Jumanji: Open World"
+            },
+            {
+                "BoxOffice": 608025726,
+                "IsStarting": true,
+                "MovieId": 7,
+                "OrderDrafted": 3,
+                "PosterUrl": "/xTI42pmsP5EDnvsNJPEDubwWBQO.jpg",
+                "ReleaseDate": "2026-05-01T00:00:00.000Z",
+                "InternationalReleaseDate": "2026-05-01T00:00:00.000Z",
+                "Title": "The Devil Wears Prada 2"
+            },
+            {
+                "BoxOffice": 128433064,
+                "IsStarting": true,
+                "MovieId": 8,
+                "OrderDrafted": 4,
+                "PosterUrl": "/89Dw1ujPlIPRLddhzNuJM4F401D.jpg",
+                "ReleaseDate": "2026-04-03T00:00:00.000Z",
+                "InternationalReleaseDate": "2026-04-03T00:00:00.000Z",
+                "Title": "The Drama"
+            },
+            {
+                "IsStarting": true,
+                "MovieId": 10,
+                "OrderDrafted": 5,
+                "PosterUrl": "/u9jha7bkttIrc5RO1TWeSn7QVyI.jpg",
+                "ReleaseDate": "2026-08-14T00:00:00.000Z",
+                "InternationalReleaseDate": "2026-08-14T00:00:00.000Z",
+                "Title": "The End of Oak Street"
+            },
+            {
+                "IsStarting": false,
+                "MovieId": 9,
+                "OrderDrafted": 6,
+                "PosterUrl": "/sr1sLOPAdlG5XLvZ8oGW9IBre.jpg",
+                "ReleaseDate": "2026-10-09T00:00:00.000Z",
+                "InternationalReleaseDate": "2026-10-09T00:00:00.000Z",
+                "Title": "The Social Reckoning"
+            },
+            {
+                "BoxOffice": 210000000,
+                "IsStarting": false,
+                "MovieId": 11,
+                "OrderDrafted": 7,
+                "PosterUrl": "/ov8vrRLZGoXHpYjSY9Vpv1tHJX7.jpg",
+                "ReleaseDate": "2026-03-18T00:00:00.000Z",
+                "InternationalReleaseDate": "2026-03-18T00:00:00.000Z",
+                "Title": "Dhurandhar: The Revenge"
+            },
+            {
+                "IsStarting": false,
+                "MovieId": 12,
+                "OrderDrafted": 8,
+                "PosterUrl": "/4tTrW9dXCByS5wt2pXVWb58zNjz.jpg",
+                "ReleaseDate": "2026-08-21T00:00:00.000Z",
+                "InternationalReleaseDate": "2026-08-21T00:00:00.000Z",
+                "Title": "Insidious: Out of the Further"
+            }
+        ],
+        "StartDate": "2026-01-25T00:00:00.000Z",
+        "StartingNumber": 5,
+        "TeamId": 5,
+        "TeamName": "Movie-Boxing: Brand New App"
+    },
+    {
+        "BenchNumber": 1,
+        "EndDate": "2026-04-28T00:00:00.000Z",
+        "IsActive": false,
+        "LeagueId": 10,
+        "LeagueName": "This league is over",
+        "Picks": [
+            {
+                "BoxOffice": 227000000,
+                "IsStarting": true,
+                "MovieId": 29,
+                "OrderDrafted": 1,
+                "PosterUrl": "/3Qud19bBUrrJAzy0Ilm8gRJlJXP.jpg",
+                "ReleaseDate": "2026-04-24T00:00:00.000Z",
+                "InternationalReleaseDate": "2026-04-24T00:00:00.000Z",
+                "Title": "Michael"
+            },
+            {
+                "IsStarting": true,
+                "MovieId": 50,
+                "OrderDrafted": 2,
+                "PosterUrl": "/lIsMeDbwntNXSUVHmWMMRXEZOVc.jpg",
+                "ReleaseDate": "2026-05-08T00:00:00.000Z",
+                "InternationalReleaseDate": "2026-05-08T00:00:00.000Z",
+                "Title": "Mortal Kombat II"
+            },
+            {
+                "IsStarting": false,
+                "MovieId": 33,
+                "OrderDrafted": 3,
+                "PosterUrl": "/6QtL9rl3Zb4d8qW6EJ4qO5hSSfU.jpg",
+                "ReleaseDate": "2026-05-08T00:00:00.000Z",
+                "InternationalReleaseDate": "2026-05-08T00:00:00.000Z",
+                "Title": "The Sheep Detectives"
+            }
+        ],
+        "StartDate": "2026-04-22T00:00:00.000Z",
+        "StartingNumber": 2,
+        "TeamId": 19,
+        "TeamName": "Finished Team"
+    }
+];
 
 export default function Leagues() {
     const [teams, setTeams] = useState<Team[]>([]);
@@ -33,6 +169,7 @@ export default function Leagues() {
     const [currentSort, setCurrentSort] = useState<SortOption>('START_DESC');
     const [showSortDropdown, setShowSortDropdown] = useState(false);
     const { refreshSignal } = useContext(RefreshContext);
+    const [displayTeams, setDisplayTeams] = useState<Team[]>([]);
 
     // Refs for scrolling logic
     const scrollRefs = useRef<{ [key: number]: ScrollView | null }>({});
@@ -40,11 +177,48 @@ export default function Leagues() {
 
     const STARTING_SLOTS = 5;
 
+    const { getCurrentStep } = useTourGuideController();
+    const tourAdvanced = useRef(false); // prevent double-firing
+
+    useEffect(() => {
+        console.log("tsb val changed: " + tutorialScrollBridge.isTourRunning)
+        if (tutorialScrollBridge.isTourRunning) {
+            setDisplayTeams(DUMMY_TEAMS);
+        } else {
+            setDisplayTeams(teams)
+        }
+
+    }, [tutorialScrollBridge.isTourRunning]);
+
+    //Auto advance the tutorial tooltip when active.
+    useFocusEffect(
+        useCallback(() => {
+            // Only run once loading is done and zones are painted
+            if (loading) return;
+            if (tourAdvanced.current) return;
+            if (getCurrentStep()?.order !== 5) return;
+            if (!tutorialScrollBridge.goToNext) return;
+
+            tourAdvanced.current = true;
+            const advance = tutorialScrollBridge.goToNext;
+            tutorialScrollBridge.goToNext = null;
+
+            // requestAnimationFrame ensures zones are measured before advancing
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                    advance();
+                });
+            });
+            tourAdvanced.current = false;
+        }, [loading, tourAdvanced.current, getCurrentStep()?.order, !tutorialScrollBridge.goToNext])
+    ); // only loading as dependency — fires exactly when data is ready
+
     const fetchLeagues = async (showLoadingIndicator = true) => {
         if (showLoadingIndicator) setLoading(true);
         try {
             const data = await apiRequest<Team[]>('/teams/my-teams');
             setTeams(data || []);
+            console.log(data[1].Picks)
         } catch (err) {
             console.error("Leagues fetch error:", err);
         } finally {
@@ -141,66 +315,71 @@ export default function Leagues() {
             <View className="px-6 py-8">
 
                 {/* Header Section */}
-                <View className="flex-row justify-between items-end mb-8">
-                    <View>
-                        <Text className="text-5xl font-black uppercase italic tracking-tighter text-white">
-                            YOUR <Text className="text-red-600">LEAGUES</Text>
-                        </Text>
-                        <Text className="text-neutral-500 font-mono uppercase tracking-widest text-[10px] mt-2">
-                            Manage your rosters
-                        </Text>
+                <TourGuideZone zone={6} text="This is your leagues page!" shape="rectangle">
+                    <View className="flex-row justify-between items-end mb-8">
+                        <View>
+                            <Text className="text-5xl font-black uppercase italic tracking-tighter text-white">
+                                YOUR <Text className="text-red-600">LEAGUES</Text>
+                            </Text>
+                            <Text className="text-neutral-500 font-mono uppercase tracking-widest text-[10px] mt-2">
+                                Manage your rosters
+                            </Text>
+                        </View>
                     </View>
-                </View>
+                </TourGuideZone>
 
                 {/* Dynamic Sorting Menu Dropdown */}
-                <View className="mb-6 z-50">
-                    <TouchableOpacity 
-                        onPress={() => setShowSortDropdown(!showSortDropdown)}
-                        activeOpacity={0.8}
-                        className="bg-neutral-900 border border-neutral-800 rounded-xl p-4 flex-row justify-between items-center"
-                    >
-                        <View>
-                            <Text className="text-neutral-500 font-mono uppercase text-[9px] tracking-widest mb-0.5">Sort Leagues By</Text>
-                            <Text className="text-white font-bold text-xs uppercase italic">{getSortLabel(currentSort)}</Text>
-                        </View>
-                        <ChevronDown size={16} color="#525252" />
-                    </TouchableOpacity>
-
-                    {showSortDropdown && (
-                        <View className="bg-neutral-900 border-x border-b border-neutral-800 rounded-b-xl mt-[-4px] overflow-hidden shadow-2xl">
-                            {(['START_DESC', 'START_ASC', 'END_DESC', 'END_ASC', 'BOX_DESC', 'BOX_ASC'] as SortOption[]).map((opt) => (
-                                <TouchableOpacity
-                                    key={opt}
-                                    onPress={() => {
-                                        setCurrentSort(opt);
-                                        setShowSortDropdown(false);
-                                    }}
-                                    className={`p-4 border-t border-neutral-800/50 ${currentSort === opt ? 'bg-neutral-800/40' : ''}`}
-                                >
-                                    <Text className={`text-xs font-black uppercase italic ${currentSort === opt ? 'text-red-600' : 'text-neutral-400'}`}>
-                                        {getSortLabel(opt)}
-                                    </Text>
-                                </TouchableOpacity>
-                            ))}
-                        </View>
-                    )}
-                </View>
-
-                {/* Quick Actions */}
-                <View className="flex-row gap-3 mb-12">
-                    <Link href="/leagues/search" asChild>
-                        <TouchableOpacity className="flex-1 bg-neutral-900 border border-neutral-800 p-4 rounded-2xl flex-row items-center justify-center">
-                            <Search size={18} color="#dc2626" />
-                            <Text className="text-white font-black uppercase italic ml-2 text-xs">Search</Text>
+                <TourGuideZone zone={7} text="Here you can sort through all of your leagues, as well as create and search for new ones!" shape="rectangle">
+                    <View className="mb-6 z-50">
+                        <TouchableOpacity
+                            onPress={() => setShowSortDropdown(!showSortDropdown)}
+                            activeOpacity={0.8}
+                            className="bg-neutral-900 border border-neutral-800 rounded-xl p-4 flex-row justify-between items-center"
+                        >
+                            <View>
+                                <Text className="text-neutral-500 font-mono uppercase text-[9px] tracking-widest mb-0.5">Sort Leagues By</Text>
+                                <Text className="text-white font-bold text-xs uppercase italic">{getSortLabel(currentSort)}</Text>
+                            </View>
+                            <ChevronDown size={16} color="#525252" />
                         </TouchableOpacity>
-                    </Link>
-                    <Link href="/leagues/create" asChild>
-                        <TouchableOpacity className="flex-1 bg-red-600 p-4 rounded-2xl flex-row items-center justify-center">
-                            <Plus size={18} color="white" />
-                            <Text className="text-white font-black uppercase italic ml-2 text-xs">Create</Text>
-                        </TouchableOpacity>
-                    </Link>
-                </View>
+
+                        {showSortDropdown && (
+                            <View className="bg-neutral-900 border-x border-b border-neutral-800 rounded-b-xl mt-[-4px] overflow-hidden shadow-2xl">
+                                {(['START_DESC', 'START_ASC', 'END_DESC', 'END_ASC', 'BOX_DESC', 'BOX_ASC'] as SortOption[]).map((opt) => (
+                                    <TouchableOpacity
+                                        key={opt}
+                                        onPress={() => {
+                                            setCurrentSort(opt);
+                                            setShowSortDropdown(false);
+                                        }}
+                                        className={`p-4 border-t border-neutral-800/50 ${currentSort === opt ? 'bg-neutral-800/40' : ''}`}
+                                    >
+                                        <Text className={`text-xs font-black uppercase italic ${currentSort === opt ? 'text-red-600' : 'text-neutral-400'}`}>
+                                            {getSortLabel(opt)}
+                                        </Text>
+                                    </TouchableOpacity>
+                                ))}
+                            </View>
+                        )}
+                    </View>
+
+
+                    {/* Quick Actions */}
+                    <View className="flex-row gap-3 mb-12">
+                        <Link href="/leagues/search" asChild>
+                            <TouchableOpacity className="flex-1 bg-neutral-900 border border-neutral-800 p-4 rounded-2xl flex-row items-center justify-center">
+                                <Search size={18} color="#dc2626" />
+                                <Text className="text-white font-black uppercase italic ml-2 text-xs">Search</Text>
+                            </TouchableOpacity>
+                        </Link>
+                        <Link href="/leagues/create" asChild>
+                            <TouchableOpacity className="flex-1 bg-red-600 p-4 rounded-2xl flex-row items-center justify-center">
+                                <Plus size={18} color="white" />
+                                <Text className="text-white font-black uppercase italic ml-2 text-xs">Create</Text>
+                            </TouchableOpacity>
+                        </Link>
+                    </View>
+                </TourGuideZone>
 
                 {/* Leagues List */}
                 <View className="space-y-12 pb-20">
@@ -278,7 +457,7 @@ export default function Leagues() {
                                             </View>
                                         </ScrollView>
                                     </View>
-                                    
+
                                     {/* Persistent Navigation & Toggle Actions */}
                                     <View className="flex-row gap-3 mt-6">
                                         <TouchableOpacity
