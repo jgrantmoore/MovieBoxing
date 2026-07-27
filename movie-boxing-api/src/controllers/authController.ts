@@ -125,14 +125,18 @@ export const login = async (req: Request, res: Response) => {
         const { rows } = await pool.query(query, [identifier]);
         const user = rows[0];
 
+        if (user && user.PasswordHash == null) {
+            return res.status(401).json({ message: "Invalid credentials. If you registered with a Google account, you must log in with Google." });
+        }
+
         if (!user || !(await bcrypt.compare(password, user.PasswordHash || user.passwordhash))) {
             return res.status(401).json({ message: "Invalid credentials." });
         }
 
-        // Optional: Block login if not verified (Uncomment if you want to force verification)
-        // if (!user.IsVerified && !user.isverified) {
-        //     return res.status(403).json({ message: "Please verify your email before logging in.", userId: user.UserId });
-        // }
+        // Block login if not verified
+        if (!user.IsVerified && !user.isverified) {
+            return res.status(403).json({ message: "Please verify your email before logging in.", userId: user.UserId });
+        }
 
         const accessToken = jwt.sign(
             { userId: user.UserId, name: user.DisplayName },
@@ -320,10 +324,24 @@ export const syncGoogleUser = async (req: Request, res: Response) => {
         const { rows } = await pool.query(checkQuery, [email.toLowerCase()]);
         
         let user;
+        let isNewUser = false;
         if (rows.length > 0) {
             user = rows[0];
         } else {
-            const placeholderUsername = email.split('@')[0] + '_google';
+            isNewUser = true;
+            let usernameFound = false;
+            let usernameAddition = 0;
+            while (!usernameFound) {
+                const usernameQuery = `SELECT * FROM "Users" WHERE "Username" = $1`;
+                const { rows } = await pool.query(usernameQuery, [email.split('@')[0]]);
+                if (rows.length > 0) {
+                    usernameAddition++;
+                } else {
+                    usernameFound = true;
+                }
+            }
+
+            const placeholderUsername = email.split('@')[0] + (usernameAddition > 0) ? String(usernameAddition) : '';
             const insertQuery = `
                 INSERT INTO "Users" ("Email", "DisplayName", "Username", "JoinDate", "PasswordHash", "IsVerified") 
                 VALUES ($1, $2, $3, NOW(), NULL, TRUE) 
@@ -347,7 +365,8 @@ export const syncGoogleUser = async (req: Request, res: Response) => {
             userId: userId.toString(),
             displayName: user.DisplayName,
             email: user.Email,
-            username: user.Username
+            username: user.Username,
+            isNewUser: isNewUser
         });
     } catch (err) {
         return res.status(500).json({ message: "Google Sync failed." });

@@ -80,8 +80,8 @@ export const localBoxOfficeUpdate = async (req: Request, res: Response) => {
  */
 export const searchMovies = async (req: Request, res: Response) => {
     const query = req.query.q as string;
-    // Extract LeagueId from the body
-    const { StartDate, EndDate, LeagueId } = req.body;
+    // Added ReleasePreference to the body destructuring
+    const { StartDate, EndDate, LeagueId, ReleasePreference = 'in' } = req.body;
 
     if (!query) {
         return res.status(400).send("Query parameter 'q' is required");
@@ -93,30 +93,73 @@ export const searchMovies = async (req: Request, res: Response) => {
     };
 
     try {
-        // 1. Search for movies matching the title
         const searchUrl = `https://api.themoviedb.org/3/search/movie?query=${encodeURIComponent(query)}&include_adult=false&language=en-US&page=1`;
         const searchRes = await fetch(searchUrl, { method: 'GET', headers });
         const searchData: any = await searchRes.json();
         const rawResults = searchData.results || [];
 
-        // 2. Filter by League Dates
-        const filteredList = rawResults.filter((movie: any) => {
-            if (!movie.release_date) return false;
-            const releaseDate = new Date(movie.release_date);
+        // 1. Fetch Release Dates for all results to apply logic
+        const detailedResults = await Promise.all(
+            rawResults.map(async (movie: any) => {
+                const releaseUrl = `https://api.themoviedb.org/3/movie/${movie.id}/release_dates`;
+                const releaseRes = await fetch(releaseUrl, { method: 'GET', headers });
+                const releaseData: any = await releaseRes.json();
+
+                const results = releaseData.results || [];
+                
+                // Helper to get all dates from specific types (2: Proportional, 3: Theatrical)
+                const getType2or3Dates = (entries: any[]) => entries.flatMap((entry: any) => 
+                    entry.release_dates.filter((rd: any) => rd.type === 2 || rd.type === 3).map((rd: any) => rd.release_date)
+                );
+
+                let selectedDate: string;
+
+                if (ReleasePreference.toLowerCase() === 'us') {
+                    // --- US PREFERENCE LOGIC ---
+                    const usEntry = results.find((r: any) => r.iso_3166_1 === 'US');
+                    const allDates = results.flatMap((r: any) => r.release_dates.map((rd: any) => rd.release_date));
+                    const sortedAll = allDates.sort((a: string, b: string) => new Date(a).getTime() - new Date(b).getTime());
+
+                    selectedDate = usEntry?.release_dates.find((rd: any) => rd.type === 3)?.release_date 
+                                   || usEntry?.release_dates[0]?.release_date 
+                                   || sortedAll[0] 
+                                   || movie.release_date;
+                } else {
+                    // --- INTERNATIONAL PREFERENCE LOGIC (Default) ---
+                    const allType2or3Dates = getType2or3Dates(results);
+                    
+                    if (allType2or3Dates.length > 0) {
+                        selectedDate = allType2or3Dates.sort((a: string, b: string) => 
+                            new Date(a).getTime() - new Date(b).getTime()
+                        )[0];
+                    } else {
+                        const allDates = results.flatMap((r: any) => r.release_dates.map((rd: any) => rd.release_date));
+                        selectedDate = allDates.sort((a: string, b: string) => 
+                            new Date(a).getTime() - new Date(b).getTime()
+                        )[0] || movie.release_date;
+                    }
+                }
+
+                return { ...movie, calculated_release_date: selectedDate };
+            })
+        );
+
+        // 2. Filter based on the chosen preference
+        const filteredList = detailedResults.filter((movie: any) => {
+            if (!movie.calculated_release_date) return false;
+            const releaseDate = new Date(movie.calculated_release_date);
             const afterStart = StartDate ? releaseDate >= new Date(StartDate) : true;
             const beforeEnd = EndDate ? releaseDate <= new Date(EndDate) : true;
             return afterStart && beforeEnd;
         });
 
-        // 3. Fetch Full Details + Check Ownership in Parallel
+        // 3. Final Hydration (Details + Ownership)
         const fullDetailResults = await Promise.all(
             filteredList.map(async (movie: any) => {
-                // A. Fetch TMDB Details
                 const detailUrl = `https://api.themoviedb.org/3/movie/${movie.id}?language=en-US`;
                 const detailRes = await fetch(detailUrl, { method: 'GET', headers });
                 const details = await detailRes.json();
 
-                // B. Check if movie is owned in this league (Only if LeagueId is provided)
                 let ownedBy = null;
                 if (LeagueId) {
                     const ownerQuery = `
@@ -136,7 +179,8 @@ export const searchMovies = async (req: Request, res: Response) => {
 
                 return {
                     ...details,
-                    OwnedBy: ownedBy // Will be null if leagueId missing or movie is free agent
+                    release_date: movie.calculated_release_date, // Return the date used for filtering
+                    OwnedBy: ownedBy 
                 };
             })
         );

@@ -2,7 +2,10 @@ import React from 'react';
 import { View, Text, ScrollView, TouchableOpacity, Alert } from 'react-native';
 import { useRouter, Stack } from 'expo-router';
 import { useAuth } from '@/src/context/AuthContext';
-import { LogOut, ChevronRight, Shield, User, Mail } from 'lucide-react-native';
+import * as SecureStore from 'expo-secure-store';
+import { LogOut, ChevronRight, Shield, User, Mail, HandHelping } from 'lucide-react-native';
+
+const TUTORIAL_DISMISSED_KEY = 'movieboxing_tutorial_dismissed';
 
 export default function AccountSettings() {
     const { logout, session } = useAuth();
@@ -24,6 +27,11 @@ export default function AccountSettings() {
                 }
             ]
         );
+    };
+
+    const handleViewTutorial = async () => {
+        await SecureStore.setItemAsync(TUTORIAL_DISMISSED_KEY, 'false');
+        router.navigate('/(tabs)');
     };
 
     const SettingItem = ({ icon, label, sublabel, onPress }: any) => (
@@ -81,6 +89,11 @@ export default function AccountSettings() {
                         icon={<Mail size={18} color="#dc2626" />}
                         label="Contact Us"
                         onPress={() => router.push('/contact')}
+                    />
+                    <SettingItem
+                        icon={<HandHelping size={18} color="#dc2626" />}
+                        label="View Tutorial"
+                        onPress={() => handleViewTutorial()}
                     />
                 </View>
 

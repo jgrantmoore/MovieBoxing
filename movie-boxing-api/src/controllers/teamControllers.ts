@@ -198,7 +198,7 @@ export const deleteTeam = async (req: Request, res: Response) => {
 
 /**
  * Fetch all teams for the logged-in user, including their movie picks.
- * Optimized for the "My Teams" dashboard.
+ * Optimized for the dashboard.
  * PROTECTED: Requires authenticateToken, requireAuth
  */
 export const getUserTeamsAndPicks = async (req: Request, res: Response) => {
@@ -213,17 +213,25 @@ export const getUserTeamsAndPicks = async (req: Request, res: Response) => {
                 l."LeagueName",
                 l."StartingNumber",
                 l."BenchNumber",
+                l."StartDate",
+                l."EndDate",
+                -- Returns true if today's date is strictly before EndDate, otherwise false
+                (CURRENT_DATE < l."EndDate"::date) AS "IsActive",
                 tm."MovieId",
                 tm."OrderDrafted",
                 tm."IsStarting",
                 m."Title",
                 m."PosterUrl",
-                m."BoxOffice",
-                m."USReleaseDate"
+                m."USReleaseDate",
+                -- Use frozen box office if snapshot exists, otherwise live data
+                COALESCE(lms."FrozenBoxOffice", m."BoxOffice") AS "DisplayBoxOffice"
             FROM "Teams" t
             LEFT JOIN "Leagues" l ON t."LeagueId" = l."LeagueId"
             LEFT JOIN "TeamMovies" tm ON t."TeamId" = tm."TeamId"
             LEFT JOIN "Movies" m ON tm."MovieId" = m."MovieId"
+            -- Join snapshot table matching movie data on the exact day the league ended
+            LEFT JOIN "LeagueMovieSnapshots" lms ON m."MovieId" = lms."MovieId" 
+                AND l."EndDate"::date = lms."SnapshotDate"
             WHERE t."OwnerUserId" = $1
             ORDER BY t."TeamId", tm."OrderDrafted" ASC
         `;
@@ -243,6 +251,9 @@ export const getUserTeamsAndPicks = async (req: Request, res: Response) => {
                     LeagueName: row.LeagueName || row.leaguename,
                     StartingNumber: row.StartingNumber || row.startingnumber,
                     BenchNumber: row.BenchNumber || row.benchnumber,
+                    IsActive: row.IsActive !== undefined ? row.IsActive : row.isactive,
+                    StartDate: row.StartDate,
+                    EndDate: row.EndDate,
                     Picks: []
                 });
             }
@@ -253,10 +264,11 @@ export const getUserTeamsAndPicks = async (req: Request, res: Response) => {
                     MovieId: movieId,
                     Title: row.Title || row.title,
                     PosterUrl: row.PosterUrl || row.posterurl,
-                    BoxOffice: row.BoxOffice || row.boxoffice,
+                    // Uses the coalesced display property now!
+                    BoxOffice: row.DisplayBoxOffice || row.displayboxoffice,
                     OrderDrafted: row.OrderDrafted || row.orderdrafted,
                     ReleaseDate: row.USReleaseDate || row.usreleasedate,
-                    IsStarting: row.IsStarting || row.isstarting
+                    IsStarting: row.IsStarting !== undefined ? row.IsStarting : row.isstarting
                 });
             }
         });

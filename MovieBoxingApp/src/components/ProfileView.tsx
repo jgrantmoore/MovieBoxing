@@ -6,7 +6,12 @@ import { useRouter } from 'expo-router';
 import { useAuth } from '../../src/context/AuthContext';
 import { TopPerformer } from '../types/league';
 import { MovieCard } from './MovieCard';
-``
+
+const formatCurrency = (rev: number) => {
+    if (rev >= 1000000000) return `$${(rev / 1000000000).toFixed(3)}B`;
+    return `$${(rev / 1000000).toFixed(1)}M`;
+};
+
 export default function ProfileView({ userId }: { userId: string | number }) {
     const [loading, setLoading] = useState(true);
     const [userInfo, setUserInfo] = useState<any>(null);
@@ -43,7 +48,7 @@ export default function ProfileView({ userId }: { userId: string | number }) {
             const data = await apiRequest(`/user/stats?id=${userId}`);
             setUserInfo(data);
             setStats([
-                { label: "Total Earnings", value: `$${data.TotalEarnings.toLocaleString()}`, icon: <Zap size={20} color="#facc15" /> },
+                { label: "Total Earnings", value: formatCurrency(data.TotalEarnings), icon: <Zap size={20} color="#facc15" /> },
                 { label: "Leagues Won", value: data.LeaguesWon, icon: <Trophy size={20} color="#dc2626" /> },
                 { label: "Total Trades", value: data.TotalTrades, icon: <Scale size={20} color="#3b82f6" /> },
                 { label: "Movies Picked", value: data.MovieCount, icon: <Film size={20} color="#a855f7" /> },
@@ -157,7 +162,7 @@ export default function ProfileView({ userId }: { userId: string | number }) {
 
                     {loading ? (
                         <ActivityIndicator color="#dc2626" />
-                    ) : (
+                    ) : (topMovies.length > 0) ? (
                         <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                             {topMovies.map((movie) => (
                                 <MovieCard
@@ -171,6 +176,11 @@ export default function ProfileView({ userId }: { userId: string | number }) {
                                 />
                             ))}
                         </ScrollView>
+                    ) : (
+                        /* Empty State Fallback */
+                        <View className="bg-neutral-900/50 rounded-3xl border-2 border-dashed border-neutral-800 p-12 items-center">
+                            <Text className="text-neutral-500 italic text-center">No top performers found. Waiting for an active league.</Text>
+                        </View>
                     )}
                 </View>
 
@@ -195,30 +205,39 @@ export default function ProfileView({ userId }: { userId: string | number }) {
                         <Text className="text-[8px] font-mono text-neutral-600 uppercase">{userInfo?.RecentLeagues?.length || 0} Active</Text>
                     </View>
 
-                    <View className="gap-y-4">
-                        {userInfo?.RecentLeagues?.map((league: any) => (
-                            <TouchableOpacity
-                                key={league.LeagueId}
-                                onPress={() => router.push(`/leagues/${league.LeagueId}`)}
-                                className="bg-neutral-900/30 border border-neutral-800/50 rounded-3xl p-5 flex-row items-center justify-between"
-                            >
-                                <View className="flex-row items-center flex-1">
-                                    <View className="h-12 w-12 bg-neutral-800 rounded-xl items-center justify-center">
-                                        <Text className="text-white font-black italic">L{league.LeagueId}</Text>
+
+                    {loading ? (
+                        <ActivityIndicator color="#dc2626" />
+                    ) : (userInfo?.RecenetLeagues?.length > 0) ? (
+                        <View className="gap-y-4">
+                            {userInfo?.RecentLeagues?.map((league: any) => (
+                                <TouchableOpacity
+                                    key={league.LeagueId}
+                                    onPress={() => router.push(`/leagues/${league.LeagueId}`)}
+                                    className="bg-neutral-900/30 border border-neutral-800/50 rounded-3xl p-5 flex-row items-center justify-between"
+                                >
+                                    <View className="flex-row items-center flex-1">
+                                        <View className="h-12 w-12 bg-neutral-800 rounded-xl items-center justify-center">
+                                            <Text className="text-white font-black italic">L{league.LeagueId}</Text>
+                                        </View>
+                                        <View className="ml-4 flex-1">
+                                            <Text className="text-lg font-black text-white uppercase italic tracking-tight" numberOfLines={1}>
+                                                {league.LeagueName}
+                                            </Text>
+                                            <Text className="text-[9px] font-mono text-neutral-500 uppercase font-bold">
+                                                Rank: #{league.PlayerRank} / {league.TotalPlayers} Players
+                                            </Text>
+                                        </View>
                                     </View>
-                                    <View className="ml-4 flex-1">
-                                        <Text className="text-lg font-black text-white uppercase italic tracking-tight" numberOfLines={1}>
-                                            {league.LeagueName}
-                                        </Text>
-                                        <Text className="text-[9px] font-mono text-neutral-500 uppercase font-bold">
-                                            Rank: #{league.PlayerRank} / {league.TotalPlayers} Players
-                                        </Text>
-                                    </View>
-                                </View>
-                                <ChevronRight size={20} color="#525252" />
-                            </TouchableOpacity>
-                        ))}
-                    </View>
+                                    <ChevronRight size={20} color="#525252" />
+                                </TouchableOpacity>
+                            ))}
+                        </View>
+                    ) : (
+                        <View className="bg-neutral-900/50 rounded-3xl border-2 border-dashed border-neutral-800 p-12 items-center">
+                            <Text className="text-neutral-500 italic text-center">No active leagues found.</Text>
+                        </View>
+                    )}
                 </View>
             </View>
         </ScrollView>

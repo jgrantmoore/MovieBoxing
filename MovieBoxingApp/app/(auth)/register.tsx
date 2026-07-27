@@ -14,6 +14,7 @@ import {
 import { useRouter, Stack } from 'expo-router';
 import { ChevronRight, AlertCircle, Check, Eye, EyeOff, User, Mail, Lock, ShieldCheck, RefreshCw } from 'lucide-react-native';
 import { useAuth } from '../../src/context/AuthContext';
+import { putRequest } from '../../src/api/client';
 
 const BoxingGloveL = require('../../assets/images/boxingloveL.png');
 const BoxingGloveR = require('../../assets/images/boxingloveR.png');
@@ -32,8 +33,11 @@ export default function Register() {
     const router = useRouter();
     const { login, loginWithGoogle } = useAuth();
 
-    // Verification State
+    // UI View States
     const [needsVerification, setNeedsVerification] = useState(false);
+    const [needsGoogleUsername, setNeedsGoogleUsername] = useState(false);
+    
+    // Data States
     const [verificationCode, setVerificationCode] = useState('');
     const [tempUserId, setTempUserId] = useState<number | null>(null);
     const [resendLoading, setResendLoading] = useState(false);
@@ -63,6 +67,7 @@ export default function Register() {
         setFormData(prev => ({ ...prev, [field]: value }));
     };
 
+    // Auto-check username availability (works for both standard and Google flows)
     useEffect(() => {
         const checkUsernameAvailability = async () => {
             const user = formData.username.trim();
@@ -125,7 +130,6 @@ export default function Register() {
                     setTempUserId(data.userId);
                     setNeedsVerification(true);
                 } else {
-                    // Fallback for auto-verified environments
                     await login(data.accessToken, data.refreshToken, data);
                 }
             } else {
@@ -185,12 +189,51 @@ export default function Register() {
 
     const handleGoogleLogin = async () => {
         setIsGoogleSubmitting(true);
+        setError(null);
         try {
-            await loginWithGoogle();
+            const result = await loginWithGoogle() as any;
+            
+            // Assuming your auth context returns the user or a flag indicating a new account
+            if (result && (result.isNewUser || !result.username)) {
+                setNeedsGoogleUsername(true);
+            } else {
+                // Normal login handling (redirect handled by context)
+            }
         } catch (err) {
             Alert.alert("Google Registration Failed", "Could not connect to Google services.");
         } finally {
             setIsGoogleSubmitting(false);
+        }
+    };
+
+    const handleUpdateUsername = async () => {
+        setError(null);
+        if (usernameStatus.available === false) {
+            setError(usernameStatus.message);
+            return;
+        }
+        if (formData.username.trim().length < 3) {
+            setError('Username must be at least 3 characters.');
+            return;
+        }
+
+        setLoading(true);
+        try {
+            // 1. call the putRequest helper passing a raw object payload.
+            const data = await putRequest<any>(`/user/update`, {
+                username: formData.username.trim().toLowerCase()
+            });
+
+            // 2. If putRequest encounters a non-200 status, it throws an error.
+            Alert.alert("Success!", "Your profile is set up.");
+            router.replace('/(tabs)'); 
+
+        } catch (err: any) {
+            // 3. putRequest helper throws an Error object with an attached status code
+            console.error("Username update failed:", err);
+            setError(err.message || "Failed to set username.");
+        } finally {
+            setLoading(false);
         }
     };
 
@@ -202,14 +245,14 @@ export default function Register() {
                 <View className="mb-10 items-center">
                     <HeaderLogo />
                     <Text className="text-5xl font-black uppercase italic tracking-tighter text-white">
-                        {needsVerification ? "VERIFY" : "REGISTER"}
+                        {needsGoogleUsername ? "PROFILE" : needsVerification ? "VERIFY" : "REGISTER"}
                     </Text>
                     <View className="h-1 w-12 bg-red-600 mt-2 self-center rounded-full" />
                 </View>
 
                 <View className="bg-neutral-900/50 border-2 border-neutral-800 rounded-[2.5rem] p-8 shadow-2xl">
                     
-                    {!needsVerification ? (
+                    {!needsVerification && !needsGoogleUsername ? (
                         <>
                             {/* Standard Registration Form */}
                             <View className="flex-row gap-x-3 mb-5">
@@ -307,8 +350,44 @@ export default function Register() {
                                 </Text>
                             </TouchableOpacity>
                         </>
+                    ) : needsGoogleUsername ? (
+                        /* Set Google Username UI */
+                        <View className="py-4">
+                            <View className="items-center mb-8">
+                                <View className="bg-red-600/10 p-4 rounded-full mb-4 border border-red-600/20">
+                                    <User color="#dc2626" size={40} strokeWidth={1.5} />
+                                </View>
+                                <Text className="text-white font-black italic uppercase text-xl text-center">Pick Your Fighter Name</Text>
+                                <Text className="text-neutral-500 text-xs text-center mt-2 font-bold px-6">
+                                    You're almost in! Choose a unique username to represent you in the leagues.
+                                </Text>
+                            </View>
+
+                            <View className="mb-8">
+                                <Text className="text-neutral-500 text-[9px] font-black uppercase mb-2 ml-1 tracking-widest">Username</Text>
+                                <View className={`bg-black border rounded-2xl flex-row items-center px-4 ${
+                                    usernameStatus.available === true ? 'border-green-500/50' :
+                                    usernameStatus.available === false ? 'border-red-600/50' : 'border-neutral-800'
+                                }`}>
+                                    <User color="#525252" size={16} />
+                                    <TextInput
+                                        className="flex-1 h-14 ml-3 text-white font-bold"
+                                        placeholder="movie_buff_99"
+                                        placeholderTextColor="#404040"
+                                        autoCapitalize="none"
+                                        value={formData.username}
+                                        onChangeText={(v) => updateField('username', v)}
+                                    />
+                                </View>
+                                {usernameStatus.message && (
+                                    <Text className={`text-[10px] font-bold italic mt-2 ml-2 ${usernameStatus.available ? 'text-green-500' : 'text-red-500'}`}>
+                                        {usernameStatus.message}
+                                    </Text>
+                                )}
+                            </View>
+                        </View>
                     ) : (
-                        /* Verification UI */
+                        /* Email Verification UI */
                         <View className="py-4">
                             <View className="items-center mb-8">
                                 <View className="bg-red-600/10 p-4 rounded-full mb-4 border border-red-600/20">
@@ -356,21 +435,21 @@ export default function Register() {
                     )}
 
                     <TouchableOpacity
-                        onPress={needsVerification ? handleVerify : handleRegister}
+                        onPress={needsGoogleUsername ? handleUpdateUsername : needsVerification ? handleVerify : handleRegister}
                         disabled={loading || isGoogleSubmitting}
                         className={`py-5 rounded-2xl flex-row items-center justify-center shadow-lg ${loading ? 'bg-neutral-800' : 'bg-red-600 shadow-red-900/40'}`}
                     >
                         {loading ? <ActivityIndicator color="white" /> : (
                             <>
                                 <Text className="text-white font-black uppercase italic text-lg mr-2">
-                                    {needsVerification ? "Verify Account" : "Step Into The Ring"}
+                                    {needsGoogleUsername ? "Save & Continue" : needsVerification ? "Verify Account" : "Step Into The Ring"}
                                 </Text>
                                 <ChevronRight color="white" size={20} strokeWidth={3} />
                             </>
                         )}
                     </TouchableOpacity>
 
-                    {!needsVerification && (
+                    {!needsVerification && !needsGoogleUsername && (
                         <>
                             <View className="flex-row items-center my-6">
                                 <View className="flex-1 h-[1px] bg-neutral-800" />
@@ -399,13 +478,17 @@ export default function Register() {
                 </View>
 
                 <TouchableOpacity 
-                    onPress={() => needsVerification ? setNeedsVerification(false) : router.replace('/login')} 
+                    onPress={() => {
+                        if (needsVerification) setNeedsVerification(false);
+                        else if (needsGoogleUsername) setNeedsGoogleUsername(false);
+                        else router.replace('/login');
+                    }} 
                     className="mt-8 items-center"
                 >
                     <Text className="text-neutral-500 font-bold text-xs uppercase tracking-widest">
-                        {needsVerification ? "BACK TO REGISTER" : "ALREADY REGISTERED? "}
+                        {(needsVerification || needsGoogleUsername) ? "BACK TO REGISTER" : "ALREADY REGISTERED? "}
                         <Text className="text-red-600 font-black italic underline">
-                            {needsVerification ? "CANCEL" : "LOGIN HERE"}
+                            {(needsVerification || needsGoogleUsername) ? "CANCEL" : "LOGIN HERE"}
                         </Text>
                     </Text>
                 </TouchableOpacity>

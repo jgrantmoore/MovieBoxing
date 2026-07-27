@@ -6,6 +6,11 @@ import { registerForPushNotificationsAsync } from '../src/utils/notifications';
 import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
 import { useColorScheme } from 'react-native';
 import { apiRequest } from '../src/api/client';
+import { DashboardTutorial } from '@/src/components/DashboardTutorial';
+// 1. Swapped out the copilot provider import
+import { TourGuideProvider } from 'rn-tourguide';
+import { TutorialTooltip } from '@/src/components/TutorialTooltip';
+import { tutorialScrollBridge } from '@/src/utils/tutorialscrollbridge';
 import "../global.css";
 
 function RootLayoutNav() {
@@ -14,6 +19,12 @@ function RootLayoutNav() {
   const [routedToRegister, setRoutedToRegister] = useState(false);
   const segments = useSegments();
   const router = useRouter();
+  const [preventOutside, setPreventOutside] = useState(true);
+
+  useEffect(() => {
+    tutorialScrollBridge.setPreventOutside = setPreventOutside;
+    return () => { tutorialScrollBridge.setPreventOutside = null; };
+  }, []);
 
   //Check if it's the first time the user has opened the app
   useEffect(() => {
@@ -93,19 +104,39 @@ function RootLayoutNav() {
 
   return (
     <ThemeProvider value={CustomTheme}>
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          gestureEnabled: true,
-          gestureDirection: 'horizontal',
-          animation: 'slide_from_right',
-          contentStyle: { backgroundColor: '#020617' },
+      {/* 2. Swapped Provider to TourGuideProvider */}
+      <TourGuideProvider
+        tooltipComponent={TutorialTooltip}
+        backdropColor="rgba(2, 6, 23, 0.85)"
+        // TourGuide provides a wrapperStyle configuration prop to zero-out padding/backgrounds
+        wrapperStyle={{
+          backgroundColor: 'transparent',
+          borderRadius: 24,
+          padding: 0,
         }}
+        tooltipStyle={{
+          top: -90
+        }}
+        // Avoid default rounded mask shapes overriding your square card sections
+        verticalOffset={0}
+        preventOutsideInteraction={preventOutside}
       >
-        {/* Define your privacy screen specifically if you want to customize it */}
-        <Stack.Screen name="privacy" options={{ headerShown: false }} />
-        <Stack.Screen name="contact" options={{ headerShown: false }} />
-      </Stack>
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            gestureEnabled: true,
+            gestureDirection: 'horizontal',
+            animation: 'slide_from_right',
+            contentStyle: { backgroundColor: '#020617' },
+          }}
+        >
+          {/* Define your privacy screen specifically if you want to customize it */}
+          <Stack.Screen name="privacy" options={{ headerShown: false }} />
+          <Stack.Screen name="contact" options={{ headerShown: false }} />
+        </Stack>
+      </TourGuideProvider>
+      {/* Tutorial Component */}
+      <DashboardTutorial page={segments} />
     </ThemeProvider>
   );
 }
