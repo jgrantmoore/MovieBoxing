@@ -82,6 +82,31 @@ export const FrontOfficeModal = ({
         }
     };
 
+    const handleSignMovie = async (movie: any) => {
+        if (isProcessing || swapSelection === null) return;
+
+        setIsProcessing(true);
+        try {
+            await apiRequest('/teams/replace', {
+                method: 'POST',
+                body: JSON.stringify({
+                    TeamId: team.TeamId,
+                    TMDBId: movie.id,
+                    Slot: swapSelection,
+                }),
+            });
+            Alert.alert("Success", `${movie.title} has been signed to your team!`);
+            setSwapSelection(null);
+            setSearchTerm("");
+            setSearchResults([]);
+        } catch (err) {
+            console.log(err);
+            Alert.alert("Error", "Failed to sign the movie.");
+        } finally {
+            setIsProcessing(false);
+        }
+    };
+
     const reset = (updated: boolean) => {
         if (isProcessing) return;
         setSwapSelection(null);
@@ -251,7 +276,26 @@ export const FrontOfficeModal = ({
                                     disabled={isProcessing || !!movie.OwnedBy}
                                     className={`flex-row items-center bg-black/40 p-3 rounded-2xl mb-3 border ${!!movie.OwnedBy ? 'border-neutral-900 opacity-60' : 'border-neutral-800'
                                         }`}
-                                    onPress={() => Alert.alert("Pickup", `Sign ${movie.title}?`)}
+                                    onPress={() => {
+                                        Alert.alert(
+                                            "Pickup",
+                                            `Sign ${movie.title}?`,
+                                            [
+                                                {
+                                                    text: "Cancel",
+                                                    style: "cancel", // Gives it a subtle/cancel appearance (especially on iOS)
+                                                },
+                                                {
+                                                    text: "OK",
+                                                    onPress: () => {
+                                                        // Put your logic here (e.g., call an API, update state)
+                                                        handleSignMovie(movie);
+                                                    },
+                                                },
+                                            ],
+                                            { cancelable: true } // Allows tapping outside the alert to close on Android
+                                        )
+                                    }}
                                 >
                                     <Image
                                         source={{ uri: `https://image.tmdb.org/t/p/w200${movie.poster_path}` }}

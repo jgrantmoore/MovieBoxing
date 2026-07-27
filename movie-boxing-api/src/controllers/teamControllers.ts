@@ -337,7 +337,7 @@ export const replaceMovie = async (req: Request, res: Response) => {
         // 2. Auth & League Context Check (Now fetching the occupant as well)
         const teamQuery = `
             SELECT 
-                l."LeagueId", l."StartingNumber", t."OwnerUserId",
+                l."LeagueId", l."StartingNumber", l."StartDate", t."OwnerUserId",
                 m."Title" AS "OccupantTitle", 
                 m."InternationalReleaseDate" AS "OccupantReleaseDate"
             FROM "Teams" t 
@@ -371,17 +371,28 @@ export const replaceMovie = async (req: Request, res: Response) => {
 
         await client.query('BEGIN');
 
-        // 4. Monthly Cooldown Check
+        // 0. Ensure league season has officially started
+        // (Assuming `leagueStartDate` is fetched from your DB or passed in)
+        if (new Date() < new Date(team.StartDate || team.startdate)) {
+            await client.query('ROLLBACK');
+            return res.status(400).send("Front Office Error: Free agency opens after the league start date.");
+        }
+
+        // 4. Monthly Cooldown Check (Calendar Month)
+        // Checks if a free agent was already signed in the current calendar month,
+        // explicitly ignoring initial draft picks.
         const cooldownQuery = `
             SELECT 1 FROM "TeamMovies" 
             WHERE "TeamId" = $1 
+            AND "AcquisitionType" = 'FREE_AGENT' -- Excludes draft picks
             AND EXTRACT(MONTH FROM "DateAdded") = EXTRACT(MONTH FROM NOW())
             AND EXTRACT(YEAR FROM "DateAdded") = EXTRACT(YEAR FROM NOW())
         `;
+
         const cooldownRes = await client.query(cooldownQuery, [TeamId]);
         if (cooldownRes.rows.length > 0) {
             await client.query('ROLLBACK');
-            return res.status(400).send("Front Office Error: You have already used your monthly free agent signing.");
+            return res.status(400).send("Front Office Error: You have already used your free agent signing for this month.");
         }
 
         // 5. Duplicate Check (League-wide)
