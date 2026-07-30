@@ -536,7 +536,7 @@ export const updateTeam = async (req: Request, res: Response) => {
         return res.status(400).send("Team name contains inappropriate language.");
     }
 
-    if (userId = 7) {
+    if (userId == 7) {
         return res.status(403).send("Nick, you have lost team naming privileges.");
     }
 
