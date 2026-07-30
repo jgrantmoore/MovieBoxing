@@ -215,6 +215,10 @@ export const updateUser = async (req: Request, res: Response) => {
         return res.status(400).send("Username contains inappropriate language.");
     }
 
+    if ((userId == 7) && (name || username)) {
+        return res.status(403).send("Nick, you have lost naming privileges.");
+    }
+
     try {
         const updateFields: string[] = [];
         const values: any[] = [];
