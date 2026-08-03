@@ -73,7 +73,33 @@ export default function LeagueDetails() {
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showWinnerPopup, setShowWinnerPopup] = useState(false);
-  const [showRules, setShowRules] = useState(false);
+  const [showSortDropdown, setShowSortDropdown] = useState(false);
+
+  type SortOption =
+    | "TEAM_ALPHA_ASC"
+    | "TEAM_ALPHA_DESC"
+    | "OWNER_ALPHA_ASC"
+    | "OWNER_ALPHA_DESC"
+    | "BOX_ASC"
+    | "BOX_DESC";
+  const [currentSort, setCurrentSort] = useState<SortOption>("BOX_DESC");
+
+  const getSortLabel = (opt: SortOption) => {
+    switch (opt) {
+      case "TEAM_ALPHA_ASC":
+        return "Team Name (A-Z)";
+      case "TEAM_ALPHA_DESC":
+        return "Team Name (Z-A)";
+      case "OWNER_ALPHA_ASC":
+        return "Owner Name (A-Z)";
+      case "OWNER_ALPHA_DESC":
+        return "Owner Name (Z-A)";
+      case "BOX_ASC":
+        return "Total Box Office (Lowest->Highest)";
+      case "BOX_DESC":
+        return "Total Box Office (Highest->Lowest)";
+    }
+  };
 
   // Refs for scrolling logic
   const parentFlatListRef = useRef<FlatList>(null);
@@ -223,6 +249,51 @@ export default function LeagueDetails() {
     }
   };
 
+  const STARTING_SLOTS = leagueInfo?.Rules?.Starting || 5;
+  const BENCH_SLOTS = leagueInfo?.Rules?.Bench || 3;
+  const TOTAL_SLOTS = STARTING_SLOTS + BENCH_SLOTS;
+
+  const sortedTeams = useMemo(() => {
+    return [...teams].sort((a: any, b: any) => {
+      const totalBoxOfficeA = (a.Picks || []).reduce(
+        (sum: number, p: MoviePick) => (p.OrderDrafted <= STARTING_SLOTS ? sum + (p.BoxOffice || 0) : sum),
+        0,
+      );
+      const totalBoxOfficeB = (b.Picks || []).reduce(
+        (sum: number, p: MoviePick) => (p.OrderDrafted <= STARTING_SLOTS ? sum + (p.BoxOffice || 0) : sum),
+        0,
+      );
+
+      switch (currentSort) {
+        case "TEAM_ALPHA_ASC":
+          return a.TeamName.localeCompare(b.TeamName);
+        case "TEAM_ALPHA_DESC":
+          return b.TeamName.localeCompare(a.TeamName);
+        case "OWNER_ALPHA_ASC":
+          return a.Owner.localeCompare(b.Owner);
+        case "OWNER_ALPHA_DESC":
+          return b.Owner.localeCompare(a.Owner);
+        case "BOX_ASC":
+          return totalBoxOfficeA - totalBoxOfficeB;
+        case "BOX_DESC":
+          return totalBoxOfficeB - totalBoxOfficeA;
+        default:
+          return 0;
+      }
+    });
+  }, [teams, currentSort]);
+
+  const jumpToMyTeam = () => {
+    const myTeamIndex = sortedTeams.findIndex((t) => t.OwnerUserId === Number(session?.user?.userId));
+
+    if (myTeamIndex !== -1) {
+      parentFlatListRef.current?.scrollToIndex({
+        index: myTeamIndex,
+        animated: true,
+      });
+    }
+  };
+
   if (loading || !leagueInfo) {
     return (
       <View className="flex-1 bg-slate-950 items-center justify-center">
@@ -231,17 +302,13 @@ export default function LeagueDetails() {
     );
   }
 
-  const STARTING_SLOTS = leagueInfo.Rules?.Starting || 5;
-  const BENCH_SLOTS = leagueInfo.Rules?.Bench || 3;
-  const TOTAL_SLOTS = STARTING_SLOTS + BENCH_SLOTS;
-
   return (
     <View className="flex-1 bg-slate-950">
       <Stack.Screen options={{ headerShown: false }} />
 
       <FlatList
         ref={parentFlatListRef}
-        data={activeTab === "teams" ? teams : []}
+        data={activeTab === "teams" ? sortedTeams : []}
         keyExtractor={(item) => item.TeamId.toString()}
         showsVerticalScrollIndicator={true}
         contentContainerStyle={{ paddingBottom: 100 }}
@@ -392,6 +459,61 @@ export default function LeagueDetails() {
                 </Text>
               </View>
             )}
+            {activeTab === "teams" && teams.length > 1 && leagueInfo.HasDrafted && (
+              <View className="flex-row gap-3">
+                <View className="mb-6 z-50">
+                  <TouchableOpacity
+                    onPress={jumpToMyTeam}
+                    activeOpacity={0.8}
+                    className="bg-neutral-900 border border-neutral-800 rounded-xl p-4 flex-row items-center gap-4">
+                    <Text className="text-neutral-500 text-center font-black italic uppercase tracking-widest text-xs">
+                      My Team
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+                <View className="mb-6 z-50">
+                  <TouchableOpacity
+                    onPress={() => setShowSortDropdown(!showSortDropdown)}
+                    activeOpacity={0.8}
+                    className="bg-neutral-900 border border-neutral-800 rounded-xl p-4 flex-row items-center gap-2">
+                    <View className="flex-row items-end gap-2">
+                      <Text className="text-white font-bold text-xs uppercase italic text-center">
+                        {getSortLabel(currentSort)}
+                      </Text>
+                    </View>
+                    <ChevronDown size={16} color="#525252" />
+                  </TouchableOpacity>
+
+                  {showSortDropdown && (
+                    <View className="bg-neutral-900 border-x border-b border-neutral-800 rounded-b-xl mt-[-4px] overflow-hidden shadow-2xl">
+                      {(
+                        [
+                          "TEAM_ALPHA_ASC",
+                          "TEAM_ALPHA_DESC",
+                          "OWNER_ALPHA_ASC",
+                          "OWNER_ALPHA_DESC",
+                          "BOX_DESC",
+                          "BOX_ASC",
+                        ] as SortOption[]
+                      ).map((opt) => (
+                        <TouchableOpacity
+                          key={opt}
+                          onPress={() => {
+                            setCurrentSort(opt);
+                            setShowSortDropdown(false);
+                          }}
+                          className={`p-4 border-t border-neutral-800/50 ${currentSort === opt ? "bg-neutral-800/40" : ""}`}>
+                          <Text
+                            className={`text-xs font-black uppercase italic ${currentSort === opt ? "text-red-600" : "text-neutral-400"}`}>
+                            {getSortLabel(opt)}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                    </View>
+                  )}
+                </View>
+              </View>
+            )}
           </View>
         }
         renderItem={({ item: team }) => {
@@ -407,8 +529,8 @@ export default function LeagueDetails() {
             <View className="px-6">
               <View
                 className={`bg-neutral-900/30 border rounded-[2.5rem] p-6 mb-8 ${isUser ? "border-red-600/50 bg-red-950/5" : "border-neutral-800"}`}>
-                <View className="flex-row justify-between items-start mb-6">
-                  <View className="flex-1">
+                <View className="flex-row justify-between items-start mb-6 gap-2">
+                  <View className="flex-1 ">
                     <View className="flex-col gap-1 justify-center items-start">
                       {isUser && (
                         <View className="bg-red-600 rounded-full px-2 py-0.5">
@@ -723,9 +845,6 @@ const ReleaseOrderView = ({
 };
 
 const LeaderboardView = ({ leaderboard }: { leaderboard: any[] }) => {
-  const [rankings, setRankings] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-
   return (
     <View>
       {leaderboard.map((player, index) => {
