@@ -10,6 +10,7 @@ interface MovieCardProps {
   boxOffice?: number;
   releaseDate?: string | null;
   compact?: boolean ; // Optional prop to control compact styling
+  isSelected?: boolean; // Optional prop to indicate if the card is selected
 }
 
 const { width } = Dimensions.get('window');
@@ -21,7 +22,8 @@ export const MovieCard: React.FC<MovieCardProps> = ({
   posterUrl = null, 
   boxOffice = 0, 
   releaseDate = null ,
-  compact = false
+  compact = false,
+  isSelected = false
 }) => {
   const isEmpty = movieId === 0;
   
@@ -46,15 +48,16 @@ export const MovieCard: React.FC<MovieCardProps> = ({
     const oneMonthFromNow = new Date();
     oneMonthFromNow.setMonth(now.getMonth() + 1);
 
-    if (relDateUTC <= now) {
+    if (relDateUTC <= now && !isSelected) {
       borderClass = "border-green-500/40 bg-green-500/10";
-    } else if (relDateUTC <= oneMonthFromNow) {
+    } else if (relDateUTC <= oneMonthFromNow && !isSelected) {
       borderClass = "border-orange-500/40 bg-orange-500/10";
     }
+    borderClass = isSelected ? "border-[2.5px] border-red-600 bg-red-600/10" : borderClass;
   }
 
   return (
-    <View className={`p-3 rounded-3xl border ${borderClass} mr-1`} style={compact ? { width: 110 } : { width: 120 }}>
+    <View className={`p-3 rounded-3xl border ${borderClass} mr-1 `} style={compact ? { width: 110 } : { width: 120 }} >
       <View className="w-full aspect-[2/3] bg-black rounded-2xl overflow-hidden items-center justify-center relative border border-neutral-800">
         {posterUrl ? (
           <Image 
