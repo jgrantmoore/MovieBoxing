@@ -87,7 +87,7 @@ export const MovieCard: React.FC<MovieCardProps> = ({
         </Text>
       </View>
 
-      <View className="mt-2 pt-2 border-t border-neutral-800/50 flex-row justify-between items-center">
+      <View className="mt-0 pt-1 border-t border-neutral-800/50 flex-row justify-between items-center">
         <Text className={`font-mono font-black text-sm ${isEmpty ? 'text-neutral-700' : 'text-white'}`}>
           {formatRevenue(boxOffice)}
         </Text>
