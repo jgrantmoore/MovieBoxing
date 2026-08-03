@@ -19,7 +19,7 @@ import { Team } from '../../../src/types/league';
 import { Plus, Search, ChevronDown } from 'lucide-react-native';
 import { RefreshContext } from '@/src/context/RefreshContext';
 import { TourGuideZone, useTourGuideController } from "rn-tourguide";
-import { tutorialScrollBridge } from '@/src/utils/tutorialscrollbridge';
+import { tutorialScrollBridge } from '@/src/utils/tutorialScrollBridge';
 import { useFocusEffect } from '@react-navigation/native';
 import '../../../global.css';
 import { isReanimatedV2 } from 'react-native-draggable-flatlist/lib/typescript/constants';

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, Image, TouchableOpacity, Dimensions } from 'react-native';
 import { X, Trophy, Clapperboard, Swords } from 'lucide-react-native';
-import * as SecureStore from 'expo-secure-store';
+import { storage } from '../utils/storage';
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
 
 const BoxingGloveL = require('../../assets/images/boxingloveL.png');
@@ -15,7 +15,7 @@ export const DashboardTutorial = (page: any) => {
   // Check if user has already dismissed the onboarding tutorial
   useEffect(() => {
     const checkTutorialStatus = async () => {
-      const isDismissed = await SecureStore.getItemAsync(TUTORIAL_DISMISSED_KEY);
+      const isDismissed = await storage.getItemAsync(TUTORIAL_DISMISSED_KEY);
       
       if (isDismissed == 'false') {
         setIsVisible(true);
@@ -26,7 +26,7 @@ export const DashboardTutorial = (page: any) => {
 
   const handleDismiss = async () => {
     setIsVisible(false);
-    await SecureStore.setItemAsync(TUTORIAL_DISMISSED_KEY, 'true');
+    await storage.setItemAsync(TUTORIAL_DISMISSED_KEY, 'true');
   };
 
   if (!isVisible) return null;

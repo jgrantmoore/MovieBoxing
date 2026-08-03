@@ -1,4 +1,4 @@
-import * as SecureStore from 'expo-secure-store';
+import { storage } from '@/src/utils/storage';
 
 const BASE_URL = 'https://api.movieboxing.com/api';
 
@@ -7,7 +7,7 @@ export const apiRequest = async <T = any>(
   options: RequestInit = {}
 ): Promise<T> => {
   // 1. Use the updated key name 'accessToken'
-  let token = await SecureStore.getItemAsync('accessToken');
+  let token = await storage.getItemAsync('accessToken');
 
   const headers: HeadersInit = {
     'Content-Type': 'application/json',
@@ -22,7 +22,7 @@ export const apiRequest = async <T = any>(
 
   // 2. HANDLE 401 (Token Expired)
   if (response.status === 401) {
-    const refreshToken = await SecureStore.getItemAsync('refreshToken');
+    const refreshToken = await storage.getItemAsync('refreshToken');
 
     if (refreshToken) {
       try {
@@ -37,7 +37,7 @@ export const apiRequest = async <T = any>(
           const { accessToken } = await refreshRes.json();
 
           // Save the new token
-          await SecureStore.setItemAsync('accessToken', accessToken);
+          await storage.setItemAsync('accessToken', accessToken);
 
           // 3. RETRY the original request with the new token
           const retryHeaders: HeadersInit = {
@@ -88,7 +88,7 @@ export const putRequest = async <T = any>(
   options: RequestInit = {}
 ): Promise<T> => {
   // 1. Use the updated key name 'accessToken'
-  let token = await SecureStore.getItemAsync('accessToken');
+  let token = await storage.getItemAsync('accessToken');
 
   const headers: HeadersInit = {
     'Content-Type': 'application/json',
@@ -108,7 +108,7 @@ export const putRequest = async <T = any>(
 
   // 2. HANDLE 401 (Token Expired)
   if (response.status === 401) {
-    const refreshToken = await SecureStore.getItemAsync('refreshToken');
+    const refreshToken = await storage.getItemAsync('refreshToken');
 
     if (refreshToken) {
       try {
@@ -123,7 +123,7 @@ export const putRequest = async <T = any>(
           const { accessToken } = await refreshRes.json();
 
           // Save the new token
-          await SecureStore.setItemAsync('accessToken', accessToken);
+          await storage.setItemAsync('accessToken', accessToken);
 
           // 3. RETRY the original request with the new token
           const retryHeaders: HeadersInit = {
@@ -172,9 +172,9 @@ export const putRequest = async <T = any>(
 
 // Helper to clean up on total failure
 const clearAuthAndRedirect = async () => {
-  await SecureStore.deleteItemAsync('accessToken');
-  await SecureStore.deleteItemAsync('refreshToken');
-  await SecureStore.deleteItemAsync('userData');
+  await storage.deleteItemAsync('accessToken');
+  await storage.deleteItemAsync('refreshToken');
+  await storage.deleteItemAsync('userData');
   // Optional: You could use an Event Emitter or a global navigation ref 
   // to push to /login here.
 };

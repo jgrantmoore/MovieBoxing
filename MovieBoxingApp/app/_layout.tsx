@@ -1,6 +1,6 @@
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { AuthProvider, useAuth } from '../src/context/AuthContext';
-import * as SecureStore from 'expo-secure-store';
+import { storage } from '../src/utils/storage';
 import { useEffect, useState } from 'react';
 import { registerForPushNotificationsAsync } from '../src/utils/notifications';
 import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
@@ -10,7 +10,7 @@ import { DashboardTutorial } from '@/src/components/DashboardTutorial';
 // 1. Swapped out the copilot provider import
 import { TourGuideProvider } from 'rn-tourguide';
 import { TutorialTooltip } from '@/src/components/TutorialTooltip';
-import { tutorialScrollBridge } from '@/src/utils/tutorialscrollbridge';
+import { tutorialScrollBridge } from '@/src/utils/tutorialScrollBridge';
 import "../global.css";
 
 function RootLayoutNav() {
@@ -30,13 +30,13 @@ function RootLayoutNav() {
   useEffect(() => {
     const checkFirstLaunch = async () => {
       try {
-        const hasOpened = await SecureStore.getItemAsync('HAS_OPENED_BEFORE');
+        const hasOpened = await storage.getItemAsync('HAS_OPENED_BEFORE');
 
         if (hasOpened === null) {
           // It's the first time!
           setIsFirstLaunch(true);
           // Mark as opened for next time
-          await SecureStore.setItemAsync('HAS_OPENED_BEFORE', 'true');
+          await storage.setItemAsync('HAS_OPENED_BEFORE', 'true');
         } else {
           setIsFirstLaunch(false);
         }

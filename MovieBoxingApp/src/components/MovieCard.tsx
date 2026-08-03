@@ -54,7 +54,7 @@ export const MovieCard: React.FC<MovieCardProps> = ({
   }
 
   return (
-    <View className={`p-3 rounded-3xl border ${borderClass} mr-3`} style={compact ? { width: 110 } : { width: 120 }}>
+    <View className={`p-3 rounded-3xl border ${borderClass} mr-1`} style={compact ? { width: 110 } : { width: 120 }}>
       <View className="w-full aspect-[2/3] bg-black rounded-2xl overflow-hidden items-center justify-center relative border border-neutral-800">
         {posterUrl ? (
           <Image 

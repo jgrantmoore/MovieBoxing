@@ -1,7 +1,7 @@
 import React, { forwardRef, useEffect } from 'react';
 import { View, Text, TouchableOpacity } from 'react-native';
 import { TooltipProps } from 'rn-tourguide';
-import { tutorialScrollBridge } from '../utils/tutorialscrollbridge';
+import { tutorialScrollBridge } from '../utils/tutorialScrollBridge';
 
 export const TutorialTooltip = forwardRef<View, TooltipProps>((props, ref) => {
     const {

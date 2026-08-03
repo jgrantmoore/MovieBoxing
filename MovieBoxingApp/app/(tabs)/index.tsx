@@ -20,7 +20,7 @@ import { useAuth } from '../../src/context/AuthContext';
 import '../../global.css';
 import Link from 'expo-router/link';
 import { TourGuideZone, useTourGuideController } from "rn-tourguide";
-import { tutorialScrollBridge } from '../../src/utils/tutorialscrollbridge';
+import { tutorialScrollBridge } from '../../src/utils/tutorialScrollBridge';
 
 export default function Dashboard() {
     const { session, loading: authLoading } = useAuth();
@@ -112,7 +112,7 @@ export default function Dashboard() {
 
     return (
         <ScrollView
-            className="flex-1 bg-slate-950 px-6 py-8"
+            className="flex-1 bg-slate-950 px-3 py-8"
             refreshControl={
                 <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#dc2626" colors={["#dc2626"]} />
             }

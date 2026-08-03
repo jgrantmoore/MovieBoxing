@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, ScrollView, TouchableOpacity, Alert } from 'react-native';
 import { useRouter, Stack } from 'expo-router';
 import { useAuth } from '@/src/context/AuthContext';
-import * as SecureStore from 'expo-secure-store';
+import { storage } from '@/src/utils/storage';
 import { LogOut, ChevronRight, Shield, User, Mail, HandHelping } from 'lucide-react-native';
 
 const TUTORIAL_DISMISSED_KEY = 'movieboxing_tutorial_dismissed';
@@ -30,7 +30,7 @@ export default function AccountSettings() {
     };
 
     const handleViewTutorial = async () => {
-        await SecureStore.setItemAsync(TUTORIAL_DISMISSED_KEY, 'false');
+        await storage.setItemAsync(TUTORIAL_DISMISSED_KEY, 'false');
         router.navigate('/(tabs)');
     };
 
