@@ -737,11 +737,19 @@ const LeaderboardView = ({ leaderboard }: { leaderboard: any[] }) => {
         return (
           <View
             key={player.TeamId}
-            className={`rounded-[2rem] p-6 mb-4 border-2 ${isFirst ? "bg-red-600 border-red-500" : "bg-neutral-900/40 border-neutral-800"}`}>
+            className={`rounded-[2rem] py-6 pr-6 pl-4 mb-4 border-2 ${isFirst ? "bg-red-600 border-red-500" : "bg-neutral-900/40 border-neutral-800"}`}>
             <TouchableOpacity
               onPress={() => router.push(`/profile/${player.OwnerUserId}`)}
-              className="flex-row justify-between items-center">
-              <View className="flex-1 pr-4">
+              className="flex-row justify-between items-center gap-4">
+              <Text className="text-xl font-black text-white opacity-40 uppercase italic" numberOfLines={2}>
+                #{index + 1}
+              </Text>
+              <View className="flex-1">
+                <Text
+                  className={`text-[10px] uppercase font-bold tracking-tight ${isFirst ? "text-white/70" : "text-neutral-500"}`}
+                  numberOfLines={1}>
+                  {player.OwnerName || "N/A"}
+                </Text>
                 <Text className="text-xl font-black text-white uppercase italic" numberOfLines={2}>
                   {player.TeamName}
                 </Text>
@@ -754,7 +762,7 @@ const LeaderboardView = ({ leaderboard }: { leaderboard: any[] }) => {
               <View className="shrink-0 items-end">
                 <Text className="text-2xl font-mono font-black text-white">{formatCurrency(player.TotalRevenue)}</Text>
                 <Text
-                  className={`text-[9px] font-bold uppercase tracking-tighter ${isFirst ? "text-white/50" : "text-neutral-600"}`}>
+                  className={`text-[10px] font-bold uppercase tracking-tighter ${isFirst ? "text-white/50" : "text-neutral-600"}`}>
                   Active Movies: {player.ReleasedCount}
                 </Text>
               </View>
