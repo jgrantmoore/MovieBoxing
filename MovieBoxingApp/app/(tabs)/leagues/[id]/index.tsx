@@ -41,11 +41,7 @@ import { useAuth } from "@/src/context/AuthContext";
 import { LeagueSettingsModal } from "@/src/components/LeagueSettingsModal";
 import { TradeModal } from "@/src/components/TradeModal";
 import LeagueRules from "@/src/components/leagueRules";
-
-const formatCurrency = (rev: number) => {
-  if (rev >= 1000000000) return `$${(rev / 1000000000).toFixed(3)}B`;
-  return `$${(rev / 1000000).toFixed(1)}M`;
-};
+import { formatCurrency } from "@/src/utils/formatCurrency";
 
 const formatCommaCurrency = (rev: number) => {
   return `$${rev.toLocaleString()}`;
@@ -306,6 +302,11 @@ export default function LeagueDetails() {
               startingSlots={STARTING_SLOTS}
               benchSlots={BENCH_SLOTS}
               adminName={leagueInfo.AdminName}
+              startDate={new Date(leagueInfo.StartDate).toLocaleDateString("en-US", {
+                month: "short",
+                day: "numeric",
+                timeZone: "UTC",
+              })}
               endDate={new Date(leagueInfo.EndDate).toLocaleDateString("en-US", {
                 month: "short",
                 day: "numeric",
@@ -724,11 +725,6 @@ const ReleaseOrderView = ({
 const LeaderboardView = ({ leaderboard }: { leaderboard: any[] }) => {
   const [rankings, setRankings] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
-
-  const formatCurrency = (rev: number) => {
-    if (rev >= 1000000000) return `$${(rev / 1000000000).toFixed(3)}B`;
-    return `$${(rev / 1000000).toFixed(1)}M`;
-  };
 
   return (
     <View>

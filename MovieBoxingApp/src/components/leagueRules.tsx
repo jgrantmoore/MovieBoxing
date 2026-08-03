@@ -12,10 +12,11 @@ type CollapsibleRulesProps = {
   startingSlots: number;
   benchSlots: number;
   adminName: string;
+  startDate: string;
   endDate: string;
 };
 
-export default function CollapsibleRules({ startingSlots, benchSlots, adminName, endDate }: CollapsibleRulesProps) {
+export default function CollapsibleRules({ startingSlots, benchSlots, adminName, startDate, endDate }: CollapsibleRulesProps) {
   const [showRules, setShowRules] = useState(false);
 
   const toggleRules = () => {
@@ -46,6 +47,11 @@ export default function CollapsibleRules({ startingSlots, benchSlots, adminName,
           <RuleItem icon={<Trophy size={16} color="#dc2626" />} label="Starters" value={startingSlots} />
           <RuleItem icon={<Armchair size={16} color="#dc2626" />} label="Bench" value={benchSlots} />
           <RuleItem icon={<Users size={16} color="#dc2626" />} label="Admin" value={adminName} />
+          <RuleItem
+            icon={<Calendar size={16} color="#dc2626" />}
+            label="Starts"
+            value={startDate}
+          />
           <RuleItem
             icon={<Calendar size={16} color="#dc2626" />}
             label="Ends"

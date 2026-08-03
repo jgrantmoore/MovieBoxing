@@ -112,7 +112,7 @@ export default function Dashboard() {
 
     return (
         <ScrollView
-            className="flex-1 bg-slate-950 px-3 py-8"
+            className="flex-1 bg-slate-950 px-3 "
             refreshControl={
                 <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#dc2626" colors={["#dc2626"]} />
             }
@@ -121,7 +121,7 @@ export default function Dashboard() {
 
             {/* Header */}
             <View
-                className="mb-10"
+                className="pt-6 mb-10"
                 onLayout={(e) => { tutorialScrollBridge.sectionPositions[1] = e.nativeEvent.layout.y; }}
             >
                 <Text className="text-5xl font-black uppercase italic tracking-tighter text-white">
@@ -141,8 +141,8 @@ export default function Dashboard() {
                     tutorialScrollBridge.setIsTourRunning?.(true);
                     start();
                 }}>
-                    <Text className='text-white font-mono text-xs uppercase tracking-wider bg-neutral-900 border border-neutral-800 px-4 py-3 rounded-xl text-center self-start'>
-                        ⚡ Start tour
+                    <Text className='text-white font-bold italic w-full text-xs uppercase tracking-wider bg-neutral-900 border border-neutral-800 px-4 py-3 rounded-xl text-center self-start'>
+                        ⚡ New Here? Start your Tour
                     </Text>
                 </TouchableOpacity>
             </View>
@@ -206,7 +206,7 @@ export default function Dashboard() {
                 onLayout={(e) => { tutorialScrollBridge.sectionPositions[3] = e.nativeEvent.layout.y; }}
             >
                 <TourGuideZone zone={3} text="These are your active leagues! All leagues that are not finished appear here!" shape="rectangle">
-                    <View className="space-y-8">
+                    <View className="">
                         <Text className="text-xl font-black uppercase italic text-white mb-6 border-l-4 border-red-600 pl-3">
                             Active Teams
                         </Text>
@@ -316,7 +316,7 @@ export default function Dashboard() {
                 onLayout={(e) => { tutorialScrollBridge.sectionPositions[4] = e.nativeEvent.layout.y; }}
             >
                 <TourGuideZone zone={4} text="These are your ended leagues. All completed leagues appear here!" shape="rectangle">
-                    <View className="space-y-8">
+                    <View className="">
                         <Text className="text-xl font-black uppercase italic text-white mb-6 border-l-4 border-red-600 pl-3">
                             Ended Leagues
                         </Text>

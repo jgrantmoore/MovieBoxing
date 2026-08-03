@@ -23,6 +23,7 @@ import { tutorialScrollBridge } from '@/src/utils/tutorialScrollBridge';
 import { useFocusEffect } from '@react-navigation/native';
 import '../../../global.css';
 import { isReanimatedV2 } from 'react-native-draggable-flatlist/lib/typescript/constants';
+import { formatCurrency } from '@/src/utils/formatCurrency';
 
 type SortOption =
     | 'START_ASC' | 'START_DESC'
@@ -246,14 +247,14 @@ export default function Leagues() {
     // Client-side sorting logic computed dynamically
     const sortedTeams = useMemo(() => {
         return [...teams].sort((a: any, b: any) => {
-            const dateA = new Date(a.StartDate || a.startdate || 0).getDate();
-            const dateB = new Date(b.StartDate || b.startdate || 0).getDate();
-            const endA = new Date(a.EndDate || a.enddate || 0).getDate();
-            const endB = new Date(b.EndDate || b.enddate || 0).getDate();
+            const startDateA = Number(new Date(a.StartDate));
+            const startDateB = Number(new Date(b.StartDate));
+            const endA = Number(new Date(a.EndDate || a.enddate || 0));
+            const endB = Number(new Date(b.EndDate || b.enddate || 0));
 
             switch (currentSort) {
-                case 'START_ASC': return dateA - dateB;
-                case 'START_DESC': return dateB - dateA;
+                case 'START_ASC': return startDateA - startDateB;
+                case 'START_DESC': return startDateB - startDateA;
                 case 'END_ASC': return endA - endB;
                 case 'END_DESC': return endB - endA;
                 case 'BOX_ASC': return getTeamTotalBoxOffice(a) - getTeamTotalBoxOffice(b);
@@ -393,7 +394,7 @@ export default function Leagues() {
                                 : team.StartingNumber;
 
                             return (
-                                <View key={team.TeamId} className="mb-10">
+                                <View key={team.TeamId} className="">
                                     <TouchableOpacity
                                         onPress={() => router.push({
                                             pathname: "/(tabs)/leagues/[id]",
@@ -412,7 +413,7 @@ export default function Leagues() {
 
                                             <View className="items-end">
                                                 <Text className="text-xl font-mono font-black text-red-600">
-                                                    ${(totalBoxOffice / 1000000).toFixed(1)}M
+                                                    {formatCurrency(totalBoxOffice)}
                                                 </Text>
                                                 <Text className="text-[8px] text-neutral-600 uppercase font-bold tracking-widest">Team Total</Text>
                                             </View>
