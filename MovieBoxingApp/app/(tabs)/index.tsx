@@ -21,6 +21,7 @@ import '../../global.css';
 import Link from 'expo-router/link';
 import { TourGuideZone, useTourGuideController } from "rn-tourguide";
 import { tutorialScrollBridge } from '@/src/utils/tutorialScrollBridge';
+import { Button } from '@react-navigation/elements';
 
 export default function Dashboard() {
     const { session, loading: authLoading } = useAuth();
@@ -134,14 +135,16 @@ export default function Dashboard() {
 
             <TourGuideZone zone={1} text="Welcome to MovieBoxing! Let's take a look around!" shape="rectangle"></TourGuideZone>
 
-            <View className="mb-6">
+            <View className="mb-6 w-full">
                 <TouchableOpacity onPress={() => {
                     tutorialScrollBridge.tourRunId += 1;
                     tutorialScrollBridge.isTourRunning = true;
                     tutorialScrollBridge.setIsTourRunning?.(true);
                     start();
-                }}>
-                    <Text className='text-white font-bold italic w-full text-xs uppercase tracking-wider bg-neutral-900 border border-neutral-800 px-4 py-3 rounded-xl text-center self-start'>
+                }}
+                    className='flex flex-row w-full justify-center items-center'
+                >
+                    <Text className='text-white font-bold italic w-fit text-xs uppercase tracking-wider bg-neutral-900 border border-neutral-800 px-4 py-3 rounded-xl '>
                         ⚡ New Here? Start your Tour
                     </Text>
                 </TouchableOpacity>

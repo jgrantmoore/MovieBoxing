@@ -5,7 +5,6 @@ import { Platform } from 'react-native';
 // Configure how the app behaves when a notification is received while the app is foregrounded
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
-    shouldShowAlert: true,
     shouldPlaySound: true,
     shouldSetBadge: false,
     shouldShowBanner: true,

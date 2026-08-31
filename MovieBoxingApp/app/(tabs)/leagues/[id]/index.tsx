@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import {
   View,
   Text,
@@ -12,7 +12,7 @@ import {
   Modal,
   Share,
 } from "react-native";
-import { useLocalSearchParams, Stack, useRouter, router } from "expo-router";
+import { useLocalSearchParams, Stack, useRouter, router, useFocusEffect } from "expo-router";
 import Animated, { LinearTransition, FadeInLeft, FadeOutRight } from "react-native-reanimated";
 import {
   ArrowLeft,
@@ -42,6 +42,7 @@ import { LeagueSettingsModal } from "@/src/components/LeagueSettingsModal";
 import { TradeModal } from "@/src/components/TradeModal";
 import LeagueRules from "@/src/components/leagueRules";
 import { formatCurrency } from "@/src/utils/formatCurrency";
+import { updateTeamPickNotifications } from "@/src/utils/teamNotificationScheduler";
 
 const formatCommaCurrency = (rev: number) => {
   return `$${rev.toLocaleString()}`;
@@ -55,6 +56,7 @@ export default function LeagueDetails() {
   // Data States
   const [leagueInfo, setLeagueInfo] = useState<LeagueData | null>(null);
   const [teams, setTeams] = useState<LeagueTeam[]>([]);
+  const [myTeam, setMyTeam] = useState<LeagueTeam | null>(null);
   const [releaseSchedule, setReleaseSchedule] = useState<any[]>([]);
   const [leaderboard, setLeaderboard] = useState<any[]>([]);
   const [tradeHistory, setTradeHistory] = useState<any[]>([]);
@@ -95,9 +97,9 @@ export default function LeagueDetails() {
       case "OWNER_ALPHA_DESC":
         return "Owner Name (Z-A)";
       case "BOX_ASC":
-        return "Total Box Office (Lowest->Highest)";
+        return "Total Box Office (Lowest -> Highest)";
       case "BOX_DESC":
-        return "Total Box Office (Highest->Lowest)";
+        return "Total Box Office (Highest -> Lowest)";
     }
   };
 
@@ -140,9 +142,10 @@ export default function LeagueDetails() {
     }
   };
 
-  const onRefresh = () => {
+  const onRefresh = async () => {
     setRefreshing(true);
     fetchLeagueData(false);
+    await updateTeamPickNotifications(myTeam || ({} as LeagueTeam));
   };
 
   const handleBack = () => router.back();
@@ -293,6 +296,16 @@ export default function LeagueDetails() {
       });
     }
   };
+
+  useFocusEffect(
+    useCallback(() => {
+      const myTeam = sortedTeams.find((t) => t.OwnerUserId === Number(session?.user?.userId));
+      setMyTeam(myTeam || null);
+      if (myTeam) {
+        updateTeamPickNotifications(myTeam);
+      }
+    }, [sortedTeams, session?.user?.userId])
+  );
 
   if (loading || !leagueInfo) {
     return (
@@ -460,58 +473,64 @@ export default function LeagueDetails() {
               </View>
             )}
             {activeTab === "teams" && teams.length > 1 && leagueInfo.HasDrafted && (
-              <View className="flex-row gap-3">
-                <View className="mb-6 z-50">
+              <View className="flex-row gap-3 mb-6 z-30">
+                <View className="flex-[1] items-stretch">
                   <TouchableOpacity
                     onPress={jumpToMyTeam}
                     activeOpacity={0.8}
-                    className="bg-neutral-900 border border-neutral-800 rounded-xl p-4 flex-row items-center gap-4">
+                    className="bg-neutral-900 border border-neutral-800 rounded-xl p-4 flex-row items-center justify-center gap-4 h-[52px] wrap">
                     <Text className="text-neutral-500 text-center font-black italic uppercase tracking-widest text-xs">
                       My Team
                     </Text>
                   </TouchableOpacity>
                 </View>
-                <View className="mb-6 z-50">
+                <View className="flex-[2] z-30">
                   <TouchableOpacity
                     onPress={() => setShowSortDropdown(!showSortDropdown)}
                     activeOpacity={0.8}
-                    className="bg-neutral-900 border border-neutral-800 rounded-xl p-4 flex-row items-center gap-2">
-                    <View className="flex-row items-end gap-2">
-                      <Text className="text-white font-bold text-xs uppercase italic text-center">
-                        {getSortLabel(currentSort)}
-                      </Text>
-                    </View>
+                    className="bg-neutral-900 border border-neutral-800 rounded-xl px-3 flex-row items-center justify-between gap-2 h-[52px]">
+                    <Text
+                      className="text-white font-bold text-xs uppercase italic text-center flex-1 shrink"
+                      numberOfLines={2}
+                      adjustsFontSizeToFit={true}
+                      minimumFontScale={0.8}>
+                      {getSortLabel(currentSort)}
+                    </Text>
                     <ChevronDown size={16} color="#525252" />
                   </TouchableOpacity>
+                </View>
 
-                  {showSortDropdown && (
-                    <View className="bg-neutral-900 border-x border-b border-neutral-800 rounded-b-xl mt-[-4px] overflow-hidden shadow-2xl">
-                      {(
-                        [
-                          "TEAM_ALPHA_ASC",
-                          "TEAM_ALPHA_DESC",
-                          "OWNER_ALPHA_ASC",
-                          "OWNER_ALPHA_DESC",
-                          "BOX_DESC",
-                          "BOX_ASC",
-                        ] as SortOption[]
-                      ).map((opt) => (
+                <Modal
+                  visible={showSortDropdown}
+                  transparent={true}
+                  animationType="fade"
+                  onRequestClose={() => setShowSortDropdown(false)}
+                  className="flex-0"
+                >
+
+                  <TouchableOpacity
+                    style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "center", padding: 24 }}
+                    activeOpacity={1}
+                    onPress={() => setShowSortDropdown(false)}>
+                    <View className="bg-neutral-900 border border-neutral-800 rounded-2xl overflow-hidden">
+                      <Text className='text-2xl font-black text-white uppercase italic leading-none pt-5 p-3'>Sort teams by:</Text>
+                      {(["TEAM_ALPHA_ASC", "TEAM_ALPHA_DESC", "OWNER_ALPHA_ASC", "OWNER_ALPHA_DESC", "BOX_DESC", "BOX_ASC"] as SortOption[]).map((opt) => (
                         <TouchableOpacity
                           key={opt}
                           onPress={() => {
                             setCurrentSort(opt);
                             setShowSortDropdown(false);
                           }}
-                          className={`p-4 border-t border-neutral-800/50 ${currentSort === opt ? "bg-neutral-800/40" : ""}`}>
-                          <Text
-                            className={`text-xs font-black uppercase italic ${currentSort === opt ? "text-red-600" : "text-neutral-400"}`}>
+                          className={`p-4 border-b border-neutral-800 ${currentSort === opt ? "bg-neutral-800" : ""}`}>
+                          <Text className={`text-sm font-black uppercase italic ${currentSort === opt ? "text-red-600" : "text-white"}`}>
                             {getSortLabel(opt)}
                           </Text>
                         </TouchableOpacity>
                       ))}
                     </View>
-                  )}
-                </View>
+                  </TouchableOpacity>
+                </Modal>
+
               </View>
             )}
           </View>
@@ -554,14 +573,12 @@ export default function LeagueDetails() {
                         <TouchableOpacity
                           onPress={() => setIsFrontOfficeOpen(true)}
                           disabled={!leagueInfo.HasDrafted}
-                          className={`px-4 py-2 rounded-xl flex-row items-center ${
-                            leagueInfo.HasDrafted ? "bg-red-600" : "bg-neutral-800 opacity-50"
-                          }`}>
+                          className={`px-4 py-2 rounded-xl flex-row items-center ${leagueInfo.HasDrafted ? "bg-red-600" : "bg-neutral-800 opacity-50"
+                            }`}>
                           <Pencil size={14} color={leagueInfo.HasDrafted ? "white" : "#737373"} />
                           <Text
-                            className={`text-[10px] font-black uppercase italic ml-2 ${
-                              leagueInfo.HasDrafted ? "text-white" : "text-neutral-500"
-                            }`}>
+                            className={`text-[10px] font-black uppercase italic ml-2 ${leagueInfo.HasDrafted ? "text-white" : "text-neutral-500"
+                              }`}>
                             Front Office
                           </Text>
                         </TouchableOpacity>
@@ -576,14 +593,12 @@ export default function LeagueDetails() {
                             setIsTradeModalOpen(true);
                           }}
                           disabled={!leagueInfo.HasDrafted}
-                          className={`px-4 py-2 rounded-xl flex-row items-center ${
-                            leagueInfo.HasDrafted ? "bg-red-600" : "bg-neutral-800 opacity-50"
-                          }`}>
+                          className={`px-4 py-2 rounded-xl flex-row items-center ${leagueInfo.HasDrafted ? "bg-red-600" : "bg-neutral-800 opacity-50"
+                            }`}>
                           <ArrowRightLeft size={14} color={leagueInfo.HasDrafted ? "white" : "#737373"} />
                           <Text
-                            className={`text-[10px] font-black uppercase italic ml-2 ${
-                              leagueInfo.HasDrafted ? "text-white" : "text-neutral-500"
-                            }`}>
+                            className={`text-[10px] font-black uppercase italic ml-2 ${leagueInfo.HasDrafted ? "text-white" : "text-neutral-500"
+                              }`}>
                             Propose Trade
                           </Text>
                         </TouchableOpacity>
@@ -727,7 +742,7 @@ export default function LeagueDetails() {
                     return scoreB - scoreA;
                   })[0]
                   ?.Picks?.reduce((sum, p) => (p.OrderDrafted <= STARTING_SLOTS ? sum + (p.BoxOffice || 0) : sum), 0) ||
-                  0,
+                0,
               )}
             </Text>
 
