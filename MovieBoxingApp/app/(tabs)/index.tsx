@@ -20,7 +20,7 @@ import { useAuth } from '../../src/context/AuthContext';
 import '../../global.css';
 import Link from 'expo-router/link';
 import { TourGuideZone, useTourGuideController } from "rn-tourguide";
-import { tutorialScrollBridge } from '../../src/utils/tutorialscrollbridge';
+import { tutorialScrollBridge } from '@/src/utils/tutorialScrollBridge';
 
 export default function Dashboard() {
     const { session, loading: authLoading } = useAuth();
