@@ -394,7 +394,7 @@ export default function Leagues() {
                                 : team.StartingNumber;
 
                             return (
-                                <View key={team.TeamId} className="">
+                                <View key={team.TeamId} className="mb-8">
                                     <TouchableOpacity
                                         onPress={() => router.push({
                                             pathname: "/(tabs)/leagues/[id]",

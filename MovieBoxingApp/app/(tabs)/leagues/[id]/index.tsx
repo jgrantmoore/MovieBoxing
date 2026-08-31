@@ -463,7 +463,7 @@ export default function LeagueDetails() {
               </View>
             )}
             {activeTab === "teams" && !leagueInfo.HasDrafted && !leagueInfo.IsDrafting && teams.length > 1 && (
-              <View className="bg-neutral-900/30 border border-neutral-800 rounded-3xl p-6 items-center justify-center mt-4">
+              <View className="bg-neutral-900/30 border border-neutral-800 rounded-3xl p-6 items-center justify-center my-4">
                 <Text className="text-neutral-500 text-center font-black italic uppecase tracking-widest text-lg">
                   WAITING FOR ADMIN
                 </Text>
