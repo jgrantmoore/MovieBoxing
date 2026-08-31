@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import * as SecureStore from 'expo-secure-store';
+import { storage } from '../utils/storage';
 import { GoogleSignin, statusCodes } from '../utils/googleAuth';
 
 interface User {
@@ -33,9 +33,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
         async function loadStorage() {
             try {
-                const accessToken = await SecureStore.getItemAsync('accessToken');
-                const refreshToken = await SecureStore.getItemAsync('refreshToken');
-                const userData = await SecureStore.getItemAsync('userData');
+                const accessToken = await storage.getItemAsync('accessToken');
+                const refreshToken = await storage.getItemAsync('refreshToken');
+                const userData = await storage.getItemAsync('userData');
 
                 if (!refreshToken || !userData) {
                     setLoading(false);
@@ -53,7 +53,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
                     if (response.ok) {
                         const data = await response.json();
-                        await SecureStore.setItemAsync('accessToken', data.accessToken);
+                        await storage.setItemAsync('accessToken', data.accessToken);
                         setSession({ accessToken: data.accessToken, user: parsedUser });
                     } else {
                         await logout();
@@ -76,12 +76,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const login = async (accessToken: string, refreshToken: string, user: any) => {
         try {
             const userString = JSON.stringify(user);
-            await SecureStore.setItemAsync('accessToken', accessToken);
-            await SecureStore.setItemAsync('refreshToken', refreshToken);
-            await SecureStore.setItemAsync('userData', userString);
+            await storage.setItemAsync('accessToken', accessToken);
+            await storage.setItemAsync('refreshToken', refreshToken);
+            await storage.setItemAsync('userData', userString);
             setSession({ accessToken, user });
         } catch (err) {
-            console.error("SecureStore Save Error:", err);
+            console.error("storage Save Error:", err);
         }
     };
 
@@ -124,7 +124,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 email: responseData.email
             };
 
-            // Call your context's login function to save to SecureStore and update state
+            // Call your context's login function to save to storage and update state
             await login(
                 responseData.accessToken, 
                 responseData.refreshToken, 
@@ -146,7 +146,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const logout = async () => {
         try {
-            const refreshToken = await SecureStore.getItemAsync('refreshToken');
+            const refreshToken = await storage.getItemAsync('refreshToken');
 
             // Logout from Google nativeside as well so they can switch accounts
             const currentUser = GoogleSignin.getCurrentUser();
@@ -164,9 +164,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         } catch (e) {
             console.error("Server-side logout failed", e);
         } finally {
-            await SecureStore.deleteItemAsync('accessToken');
-            await SecureStore.deleteItemAsync('refreshToken');
-            await SecureStore.deleteItemAsync('userData');
+            await storage.deleteItemAsync('accessToken');
+            await storage.deleteItemAsync('refreshToken');
+            await storage.deleteItemAsync('userData');
             setSession(null);
         }
     };

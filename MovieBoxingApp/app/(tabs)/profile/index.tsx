@@ -1,4 +1,4 @@
-import { ActivityIndicator } from 'react-native/Libraries/Components/ActivityIndicator/ActivityIndicator';
+import { ActivityIndicator } from 'react-native';
 import ProfileView from '../../../src/components/ProfileView';
 import { useAuth } from '../../../src/context/AuthContext';
 import { useRouter } from 'expo-router';

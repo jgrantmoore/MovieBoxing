@@ -422,10 +422,10 @@ export const replaceMovie = async (req: Request, res: Response) => {
         );
 
         const insertQuery = `
-            INSERT INTO "TeamMovies" ("TeamId", "MovieId", "DateAdded", "IsStarting", "OrderDrafted", "LeagueId")
-            VALUES ($1, $2, NOW(), $3, $4, $5)
+            INSERT INTO "TeamMovies" ("TeamId", "MovieId", "DateAdded", "IsStarting", "OrderDrafted", "LeagueId", "AcquisitionType")
+            VALUES ($1, $2, NOW(), $3, $4, $5, $6)
         `;
-        await client.query(insertQuery, [TeamId, internalMovieId, IsStarting, Slot, leagueId]);
+        await client.query(insertQuery, [TeamId, internalMovieId, IsStarting, Slot, leagueId, 'FREE_AGENT']);
 
         await client.query('COMMIT');
         return res.status(200).send("Transaction Complete! Movie swapped.");
@@ -534,6 +534,10 @@ export const updateTeam = async (req: Request, res: Response) => {
 
     if (isProfane(TeamName)) {
         return res.status(400).send("Team name contains inappropriate language.");
+    }
+
+    if (userId == 7) {
+        return res.status(403).send("Nick, you have lost team naming privileges.");
     }
 
     try {

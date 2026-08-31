@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { Trophy, Home, User, ArrowRightLeft } from 'lucide-react-native';
 import { TourGuideZone } from 'rn-tourguide';
-import { tutorialScrollBridge } from '../utils/tutorialscrollbridge';
+import { tutorialScrollBridge } from '../utils/tutorialScrollBridge';
 
 const ICONS: Record<string, (color: string) => React.ReactNode> = {
     index: (color) => <Home color={color} size={24} />,
