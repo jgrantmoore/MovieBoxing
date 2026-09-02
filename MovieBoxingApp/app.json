@@ -65,6 +65,12 @@
             "./assets/sounds/draft_alarm.wav"
           ]
         }
+      ],
+      [
+        "react-native-google-mobile-ads",
+        {
+          "iosAppId": "ca-app-pub-1695673969939729~5384495053"
+        }
       ]
     ],
     "experiments": {

@@ -12,10 +12,11 @@ import { TourGuideProvider } from 'rn-tourguide';
 import { TutorialTooltip } from '@/src/components/TutorialTooltip';
 import { tutorialScrollBridge } from '@/src/utils/tutorialScrollBridge';
 import "../global.css";
+import { FirstLaunchProvider, useFirstLaunch } from '@/src/context/FirstLaunchContext';
 
 function RootLayoutNav() {
   const { session, loading } = useAuth();
-  const [isFirstLaunch, setIsFirstLaunch] = useState<boolean | null>(null);
+  const { isFirstLaunch } = useFirstLaunch();
   const [routedToRegister, setRoutedToRegister] = useState(false);
   const segments = useSegments();
   const router = useRouter();
@@ -24,28 +25,6 @@ function RootLayoutNav() {
   useEffect(() => {
     tutorialScrollBridge.setPreventOutside = setPreventOutside;
     return () => { tutorialScrollBridge.setPreventOutside = null; };
-  }, []);
-
-  //Check if it's the first time the user has opened the app
-  useEffect(() => {
-    const checkFirstLaunch = async () => {
-      try {
-        const hasOpened = await storage.getItemAsync('HAS_OPENED_BEFORE');
-
-        if (hasOpened === null) {
-          // It's the first time!
-          setIsFirstLaunch(true);
-          // Mark as opened for next time
-          await storage.setItemAsync('HAS_OPENED_BEFORE', 'true');
-        } else {
-          setIsFirstLaunch(false);
-        }
-      } catch (e) {
-        setIsFirstLaunch(false);
-      }
-    };
-
-    checkFirstLaunch();
   }, []);
 
   useEffect(() => {
@@ -144,7 +123,9 @@ function RootLayoutNav() {
 export default function RootLayout() {
   return (
     <AuthProvider>
-      <RootLayoutNav />
+      <FirstLaunchProvider>
+        <RootLayoutNav />
+      </FirstLaunchProvider>
     </AuthProvider>
   );
 }

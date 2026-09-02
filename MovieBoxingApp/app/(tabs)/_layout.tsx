@@ -1,11 +1,21 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Tabs } from 'expo-router';
 import { Trophy, Home, User, ArrowRightLeft } from 'lucide-react-native';
 import { HeaderLogo } from '../../src/components/HeaderLogo';
 import { TourGuideZone } from 'rn-tourguide';
 import { AppTabBar } from '../../src/components/AppTabBar';
+import mobileAds, { BannerAd, BannerAdSize, TestIds } from 'react-native-google-mobile-ads';
+import { View } from 'react-native';
 
 export default function TabLayout() {
+
+  const adUnitId = __DEV__ ? TestIds.ADAPTIVE_BANNER : 'ca-app-pub-xxxxxxxxxxxxx/yyyyyyyyyyyyyy';
+
+  useEffect(() => {
+    // Initialize the SDK once at startup
+    mobileAds().initialize();
+  }, []);
+
   return (
     <Tabs
       tabBar={(props) => <AppTabBar {...props} />}
@@ -71,6 +81,15 @@ export default function TabLayout() {
           href: null, // <--- Makes it not show in tab bar
         }}
       />
+      <View className='flex-1 justify-end items-center'>
+        <BannerAd
+          unitId={adUnitId}
+          size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
+          requestOptions={{
+            requestNonPersonalizedAdsOnly: true,
+          }}
+        />
+      </View>
     </Tabs>
   );
 }

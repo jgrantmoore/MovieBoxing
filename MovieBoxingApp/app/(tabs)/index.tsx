@@ -22,9 +22,11 @@ import Link from 'expo-router/link';
 import { TourGuideZone, useTourGuideController } from "rn-tourguide";
 import { tutorialScrollBridge } from '@/src/utils/tutorialScrollBridge';
 import { Button } from '@react-navigation/elements';
+import { useFirstLaunch } from '@/src/context/FirstLaunchContext';
 
 export default function Dashboard() {
     const { session, loading: authLoading } = useAuth();
+    const { isFirstLaunch } = useFirstLaunch();
     const [teams, setTeams] = useState<Team[]>([]);
     const [topMovies, setTopMovies] = useState<TopPerformer[]>([]);
     const [dataLoading, setDataLoading] = useState(true);
@@ -135,20 +137,23 @@ export default function Dashboard() {
 
             <TourGuideZone zone={1} text="Welcome to MovieBoxing! Let's take a look around!" shape="rectangle"></TourGuideZone>
 
-            <View className="mb-6 w-full">
-                <TouchableOpacity onPress={() => {
-                    tutorialScrollBridge.tourRunId += 1;
-                    tutorialScrollBridge.isTourRunning = true;
-                    tutorialScrollBridge.setIsTourRunning?.(true);
-                    start();
-                }}
-                    className='flex flex-row w-full justify-center items-center'
-                >
-                    <Text className='text-white font-bold italic w-fit text-xs uppercase tracking-wider bg-neutral-900 border border-neutral-800 px-4 py-3 rounded-xl '>
-                        ⚡ New Here? Start your Tour
-                    </Text>
-                </TouchableOpacity>
-            </View>
+            {isFirstLaunch && (
+                <View className="mb-6 w-full">
+                    <TouchableOpacity onPress={() => {
+                        tutorialScrollBridge.tourRunId += 1;
+                        tutorialScrollBridge.isTourRunning = true;
+                        tutorialScrollBridge.setIsTourRunning?.(true);
+                        start();
+                    }}
+                        className='flex flex-row w-full justify-center items-center'
+                    >
+                        <Text className='text-white font-bold italic w-fit text-xs uppercase tracking-wider bg-neutral-900 border border-neutral-800 px-4 py-3 rounded-xl '>
+                            🥊 New Here? Start your Tour 🥊
+                        </Text>
+                    </TouchableOpacity>
+                </View>
+            )}
+
 
             {/* Section 1: Top Performers */}
             <View
