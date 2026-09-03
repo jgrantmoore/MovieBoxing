@@ -138,7 +138,7 @@ export default function Dashboard() {
 
             <TourGuideZone zone={1} text="Welcome to MovieBoxing! Let's take a look around!" shape="rectangle"></TourGuideZone>
 
-            {isFirstLaunch || true && (
+            {isFirstLaunch && false && (
                 <View className="mb-6 w-full">
                     <TouchableOpacity onPress={() => {
                         tutorialScrollBridge.tourRunId += 1;
