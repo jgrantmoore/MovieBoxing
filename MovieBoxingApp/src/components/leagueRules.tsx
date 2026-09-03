@@ -27,17 +27,17 @@ export default function CollapsibleRules({ startingSlots, benchSlots, adminName,
   };
 
   return (
-    <View className="bg-neutral-900/30 border border-neutral-800 rounded-3xl p-4 mb-8">
+    <View className="rounded-xl py-2 mb-4 ">
       {/* Header / Toggle Button */}
-      <TouchableOpacity onPress={toggleRules} activeOpacity={0.7} className="flex-row items-center justify-between">
-        <Text className="text-white opacity-40 font-semibold text-base uppercase pl-2 italic">League Rules</Text>
+      <TouchableOpacity onPress={toggleRules} activeOpacity={0.7} className="flex-row items-center justify-start gap-2">
+        <Text className="text-white opacity-40 font-semibold text-sm uppercase italic">League Rules</Text>
         <View
           style={{
             transform: [{ rotate: showRules ? "0deg" : "-90deg" }],
           }}
           className="transition-transform duration-125"
         >
-          <ChevronDown size={20} color="#dc2626" />
+          <ChevronDown size={18} color="#dc2626" />
         </View>
       </TouchableOpacity>
 

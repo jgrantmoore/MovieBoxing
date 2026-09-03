@@ -39,7 +39,7 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/images/Icon-iOS-Default-1024x1024@1x.png",
+          "image": "./assets/images/movieboxing-iOS-Default-1024x1024@1x.png",
           "imageWidth": 200,
           "resizeMode": "contain",
           "backgroundColor": "#020618",
@@ -69,7 +69,8 @@
       [
         "react-native-google-mobile-ads",
         {
-          "iosAppId": "ca-app-pub-1695673969939729~5384495053"
+          "iosAppId": "ca-app-pub-1695673969939729~5384495053",
+          "androidAppId": "ca-app-pub-1695673969939729~5384495053"
         }
       ]
     ],

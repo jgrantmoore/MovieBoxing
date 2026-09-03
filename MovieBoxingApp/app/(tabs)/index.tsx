@@ -137,7 +137,7 @@ export default function Dashboard() {
 
             <TourGuideZone zone={1} text="Welcome to MovieBoxing! Let's take a look around!" shape="rectangle"></TourGuideZone>
 
-            {isFirstLaunch && (
+            {isFirstLaunch || true && (
                 <View className="mb-6 w-full">
                     <TouchableOpacity onPress={() => {
                         tutorialScrollBridge.tourRunId += 1;
@@ -147,9 +147,10 @@ export default function Dashboard() {
                     }}
                         className='flex flex-row w-full justify-center items-center'
                     >
-                        <Text className='text-white font-bold italic w-fit text-xs uppercase tracking-wider bg-neutral-900 border border-neutral-800 px-4 py-3 rounded-xl '>
-                            🥊 New Here? Start your Tour 🥊
-                        </Text>
+                        <View className='flex-row items-center justifiy-center gap-2 text-white font-bold italic w-fit text-xs uppercase tracking-wider bg-neutral-900 border border-neutral-800 px-4 py-3 rounded-xl '>
+                            <Text className='-scale-x-100 text-xs inline-block'>🥊 </Text>
+                            <Text className='text-white font-bold italic w-fit text-xs uppercase tracking-wider'>New Here? Start your Tour 🥊</Text>
+                        </View>Ï
                     </TouchableOpacity>
                 </View>
             )}

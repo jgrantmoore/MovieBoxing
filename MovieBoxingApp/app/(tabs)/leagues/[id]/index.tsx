@@ -328,7 +328,7 @@ export default function LeagueDetails() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#dc2626" />}
         ListHeaderComponent={
           <View className="px-6 pt-8">
-            <View className={`flex-row justify-between items-start ${leagueInfo.WinnerId ? "mb-0" : "mb-8"}`}>
+            <View className={`flex-row justify-between items-start ${leagueInfo.WinnerId ? "mb-0" : "mb-3"}`}>
               <View className="flex-1">
                 <View className="flex-row justify-start items-end mb-2 gap-3">
                   <TouchableOpacity
@@ -356,7 +356,9 @@ export default function LeagueDetails() {
                     <Text className="text-white font-black w-full text-center">Join League</Text>
                   </TouchableOpacity>
                 )}
+
               </View>
+              
               <View className="flex-col gap-3">
                 <TouchableOpacity onPress={onShare} className="bg-neutral-800 p-3 rounded-xl border border-neutral-700">
                   <ShareIcon size={20} color="white" />
@@ -370,6 +372,21 @@ export default function LeagueDetails() {
                 )}
               </View>
             </View>
+            <LeagueRules
+                startingSlots={STARTING_SLOTS}
+                benchSlots={BENCH_SLOTS}
+                adminName={leagueInfo.AdminName}
+                startDate={new Date(leagueInfo.StartDate).toLocaleDateString("en-US", {
+                  month: "short",
+                  day: "numeric",
+                  timeZone: "UTC",
+                })}
+                endDate={new Date(leagueInfo.EndDate).toLocaleDateString("en-US", {
+                  month: "short",
+                  day: "numeric",
+                  timeZone: "UTC",
+                })}
+              />
 
             {leagueInfo.WinnerId && (
               <View className="flex-row items-center mb-4">
@@ -378,21 +395,7 @@ export default function LeagueDetails() {
               </View>
             )}
 
-            <LeagueRules
-              startingSlots={STARTING_SLOTS}
-              benchSlots={BENCH_SLOTS}
-              adminName={leagueInfo.AdminName}
-              startDate={new Date(leagueInfo.StartDate).toLocaleDateString("en-US", {
-                month: "short",
-                day: "numeric",
-                timeZone: "UTC",
-              })}
-              endDate={new Date(leagueInfo.EndDate).toLocaleDateString("en-US", {
-                month: "short",
-                day: "numeric",
-                timeZone: "UTC",
-              })}
-            />
+
 
             <View className="flex-row bg-neutral-900 rounded-2xl p-1 mb-6">
               <TabBtn
@@ -933,7 +936,7 @@ const TradesHistoryView = ({ history }: { history: any[] }) => {
         const status = getStatusDetails(trade.Status);
         return (
           <View
-            key={trade.ProposalId + "tradehistory"}
+            key={trade.ProposalId + "tradehistory" + status}
             className="bg-neutral-900/40 border border-neutral-800 rounded-[2rem] p-6 mb-4">
             {/* Status Badge */}
             <View className="flex-row justify-between items-center mb-4">
