@@ -43,6 +43,7 @@ import { TradeModal } from "@/src/components/TradeModal";
 import LeagueRules from "@/src/components/leagueRules";
 import { formatCurrency } from "@/src/utils/formatCurrency";
 import { updateTeamPickNotifications } from "@/src/utils/teamNotificationScheduler";
+import InlineAd from "@/src/components/InlineAd";
 
 const formatCommaCurrency = (rev: number) => {
   return `$${rev.toLocaleString()}`;
@@ -326,6 +327,7 @@ export default function LeagueDetails() {
         showsVerticalScrollIndicator={true}
         contentContainerStyle={{ paddingBottom: 100 }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#dc2626" />}
+        removeClippedSubviews={true}
         ListHeaderComponent={
           <View className="px-6 pt-8">
             <View className={`flex-row justify-between items-start ${leagueInfo.WinnerId ? "mb-0" : "mb-3"}`}>
@@ -358,7 +360,7 @@ export default function LeagueDetails() {
                 )}
 
               </View>
-              
+
               <View className="flex-col gap-3">
                 <TouchableOpacity onPress={onShare} className="bg-neutral-800 p-3 rounded-xl border border-neutral-700">
                   <ShareIcon size={20} color="white" />
@@ -373,20 +375,20 @@ export default function LeagueDetails() {
               </View>
             </View>
             <LeagueRules
-                startingSlots={STARTING_SLOTS}
-                benchSlots={BENCH_SLOTS}
-                adminName={leagueInfo.AdminName}
-                startDate={new Date(leagueInfo.StartDate).toLocaleDateString("en-US", {
-                  month: "short",
-                  day: "numeric",
-                  timeZone: "UTC",
-                })}
-                endDate={new Date(leagueInfo.EndDate).toLocaleDateString("en-US", {
-                  month: "short",
-                  day: "numeric",
-                  timeZone: "UTC",
-                })}
-              />
+              startingSlots={STARTING_SLOTS}
+              benchSlots={BENCH_SLOTS}
+              adminName={leagueInfo.AdminName}
+              startDate={new Date(leagueInfo.StartDate).toLocaleDateString("en-US", {
+                month: "short",
+                day: "numeric",
+                timeZone: "UTC",
+              })}
+              endDate={new Date(leagueInfo.EndDate).toLocaleDateString("en-US", {
+                month: "short",
+                day: "numeric",
+                timeZone: "UTC",
+              })}
+            />
 
             {leagueInfo.WinnerId && (
               <View className="flex-row items-center mb-4">
@@ -397,7 +399,7 @@ export default function LeagueDetails() {
 
 
 
-            <View className="flex-row bg-neutral-900 rounded-2xl p-1 mb-6">
+            <View className="flex-row sticky top-20vw bg-neutral-900 rounded-2xl p-1 mb-6">
               <TabBtn
                 active={activeTab === "teams"}
                 label="Teams"
@@ -476,7 +478,7 @@ export default function LeagueDetails() {
               </View>
             )}
             {activeTab === "teams" && teams.length > 1 && leagueInfo.HasDrafted && (
-              <View className="flex-row gap-3 mb-6 z-30">
+              <View className="flex-row gap-3 mb-5 z-30">
                 <View className="flex-[1] items-stretch">
                   <TouchableOpacity
                     onPress={jumpToMyTeam}
@@ -538,7 +540,7 @@ export default function LeagueDetails() {
             )}
           </View>
         }
-        renderItem={({ item: team }) => {
+        renderItem={({ item: team, index, array }) => {
           const isUser = team.OwnerUserId === Number(session?.user?.userId);
           const isBenchOpen = openBench.has(team.TeamId);
           const totalBoxOffice = (team.Picks || []).reduce(
@@ -547,10 +549,21 @@ export default function LeagueDetails() {
           );
           const displaySlots = isBenchOpen ? TOTAL_SLOTS : STARTING_SLOTS;
 
+          // Total items in list
+          const totalTeams = array ? array.length : teams.length;
+
+          // Show ad after item 1 if single team, or after every 2nd team (index 1, 3, 5...)
+          const shouldShowAd = totalTeams === 1 || (index + 1) % 2 === 0;
+
+          // Item has an ad directly above it if index > 0 and index is even (index 2, 4, 6...)
+          const isAdDirectlyAbove = index > 0 && index % 2 === 0;
+
           return (
             <View className="px-6">
               <View
-                className={`bg-neutral-900/30 border rounded-[2.5rem] p-6 mb-8 ${isUser ? "border-red-600/50 bg-red-950/5" : "border-neutral-800"}`}>
+                className={`bg-neutral-900/30 border rounded-[2.5rem] p-6 mb-8 ${isAdDirectlyAbove ? "mt-8" : "mt-0"
+                  } ${isUser ? "border-red-600/50 bg-red-950/5" : "border-neutral-800"}`}
+              >
                 <View className="flex-row justify-between items-start mb-6 gap-2">
                   <View className="flex-1 ">
                     <View className="flex-col gap-1 justify-center items-start">
@@ -565,7 +578,8 @@ export default function LeagueDetails() {
                     </View>
                     <TouchableOpacity
                       className="text-neutral-500 font-mono text-[10px] mt-1 uppercase tracking-widest"
-                      onPress={() => router.navigate(`/profile/${team.OwnerUserId}`)}>
+                      onPress={() => router.navigate(`/profile/${team.OwnerUserId}`)}
+                    >
                       <Text className="text-white font-bold text-[10px] mt-1 uppercase italic tracking-widest">
                         Manager: {team.Owner}
                       </Text>
@@ -577,11 +591,13 @@ export default function LeagueDetails() {
                           onPress={() => setIsFrontOfficeOpen(true)}
                           disabled={!leagueInfo.HasDrafted}
                           className={`px-4 py-2 rounded-xl flex-row items-center ${leagueInfo.HasDrafted ? "bg-red-600" : "bg-neutral-800 opacity-50"
-                            }`}>
+                            }`}
+                        >
                           <Pencil size={14} color={leagueInfo.HasDrafted ? "white" : "#737373"} />
                           <Text
                             className={`text-[10px] font-black uppercase italic ml-2 ${leagueInfo.HasDrafted ? "text-white" : "text-neutral-500"
-                              }`}>
+                              }`}
+                          >
                             Front Office
                           </Text>
                         </TouchableOpacity>
@@ -597,11 +613,13 @@ export default function LeagueDetails() {
                           }}
                           disabled={!leagueInfo.HasDrafted}
                           className={`px-4 py-2 rounded-xl flex-row items-center ${leagueInfo.HasDrafted ? "bg-red-600" : "bg-neutral-800 opacity-50"
-                            }`}>
+                            }`}
+                        >
                           <ArrowRightLeft size={14} color={leagueInfo.HasDrafted ? "white" : "#737373"} />
                           <Text
                             className={`text-[10px] font-black uppercase italic ml-2 ${leagueInfo.HasDrafted ? "text-white" : "text-neutral-500"
-                              }`}>
+                              }`}
+                          >
                             Propose Trade
                           </Text>
                         </TouchableOpacity>
@@ -609,8 +627,12 @@ export default function LeagueDetails() {
                     )}
                   </View>
                   <View className="items-end">
-                    <Text className="text-xl font-mono font-black text-white">{formatCurrency(totalBoxOffice)}</Text>
-                    <Text className="text-[8px] text-neutral-600 uppercase font-bold tracking-widest">Team Total</Text>
+                    <Text className="text-xl font-mono font-black text-white">
+                      {formatCurrency(totalBoxOffice)}
+                    </Text>
+                    <Text className="text-[8px] text-neutral-600 uppercase font-bold tracking-widest">
+                      Team Total
+                    </Text>
                   </View>
                 </View>
 
@@ -624,7 +646,8 @@ export default function LeagueDetails() {
                     onScroll={(event) => {
                       scrollOffsets.current[team.TeamId] = event.nativeEvent.contentOffset.x;
                     }}
-                    scrollEventThrottle={16}>
+                    scrollEventThrottle={16}
+                  >
                     <View className="flex-row px-4">
                       {Array.from({ length: displaySlots }).map((_, idx) => {
                         const slot = idx + 1;
@@ -635,7 +658,8 @@ export default function LeagueDetails() {
                             layout={LinearTransition.damping(15)}
                             entering={FadeInLeft.damping(15).delay(idx * 50)}
                             exiting={FadeOutRight.duration(200)}
-                            style={{ marginRight: 12 }}>
+                            style={{ marginRight: 12 }}
+                          >
                             <MovieCard
                               movieId={pick?.MovieId || 0}
                               title={pick?.Title || "Open Slot"}
@@ -654,12 +678,17 @@ export default function LeagueDetails() {
                 <TouchableOpacity
                   onPress={() => toggleBench(team.TeamId)}
                   activeOpacity={0.7}
-                  className="mt-6 py-4 bg-neutral-800/50 border border-neutral-700/50 rounded-2xl items-center">
+                  className="mt-6 py-4 bg-neutral-800/50 border border-neutral-700/50 rounded-2xl items-center"
+                >
                   <Text className="text-neutral-400 text-[10px] font-black uppercase tracking-widest">
                     {isBenchOpen ? "← Hide Benched Movies" : "→ View Full Roster"}
                   </Text>
                 </TouchableOpacity>
               </View>
+
+              {/* Conditionally Render Ad */}
+              {shouldShowAd && <InlineAd key={`ad-${team.TeamId}-${index}`} />}
+              
             </View>
           );
         }}

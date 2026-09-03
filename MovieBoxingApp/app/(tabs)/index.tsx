@@ -23,6 +23,7 @@ import { TourGuideZone, useTourGuideController } from "rn-tourguide";
 import { tutorialScrollBridge } from '@/src/utils/tutorialScrollBridge';
 import { Button } from '@react-navigation/elements';
 import { useFirstLaunch } from '@/src/context/FirstLaunchContext';
+import InlineAd from '@/src/components/InlineAd';
 
 export default function Dashboard() {
     const { session, loading: authLoading } = useAuth();
@@ -124,7 +125,7 @@ export default function Dashboard() {
 
             {/* Header */}
             <View
-                className="pt-6 mb-10"
+                className="pt-6 mb-8"
                 onLayout={(e) => { tutorialScrollBridge.sectionPositions[1] = e.nativeEvent.layout.y; }}
             >
                 <Text className="text-5xl font-black uppercase italic tracking-tighter text-white">
@@ -158,7 +159,7 @@ export default function Dashboard() {
 
             {/* Section 1: Top Performers */}
             <View
-                className="mb-12"
+                className="mb-6"
                 collapsable={false}
                 onLayout={(e) => { tutorialScrollBridge.sectionPositions[2] = e.nativeEvent.layout.y; }}
             >
@@ -208,11 +209,13 @@ export default function Dashboard() {
                 </TourGuideZone>
             </View>
 
+            <InlineAd />
+
             {/* Section 2: Active Leagues */}
             <View
-                className="mb-12"
+                className="mt-2 mb-12"
                 collapsable={false}
-                onLayout={(e) => { tutorialScrollBridge.sectionPositions[3] = e.nativeEvent.layout.y; }}
+                onLayout={(e) => { tutorialScrollBridge.sectionPositions[3] = e.nativeEvent.layout.y + 80; }}
             >
                 <TourGuideZone zone={3} text="These are your active leagues! All leagues that are not finished appear here!" shape="rectangle">
                     <View className="">

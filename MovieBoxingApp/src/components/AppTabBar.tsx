@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { View, TouchableOpacity, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { Trophy, Home, User, ArrowRightLeft } from 'lucide-react-native';
 import { TourGuideZone } from 'rn-tourguide';
 import { tutorialScrollBridge } from '../utils/tutorialScrollBridge';
+import mobileAds, { BannerAd, BannerAdSize, TestIds } from 'react-native-google-mobile-ads';
 
 const ICONS: Record<string, (color: string) => React.ReactNode> = {
     index: (color) => <Home color={color} size={24} />,
@@ -23,102 +24,113 @@ const LABELS: Record<string, string> = {
 export function AppTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
     const insets = useSafeAreaInsets();
     const TAB_ORDER = ['index', 'leagues', 'trades/index', 'profile/index'];
+    const adUnitId = __DEV__ ? TestIds.ADAPTIVE_BANNER : 'ca-app-pub-xxxxxxxxxxxxx/yyyyyyyyyyyyyy';
+
+    useEffect(() => {
+        // Initialize the SDK once at startup
+        mobileAds().initialize();
+    }, []);
 
     return (
+        /* Outer container stacks the navigation bar vertically above the banner ad */
         <View style={{
-            flexDirection: 'row',
             backgroundColor: '#020617',
             borderTopColor: '#1e293b',
             borderTopWidth: 1,
-            height: 60 + (insets.bottom > 0 ? insets.bottom / 2 : 0), // Added fixed height
-            paddingTop: 8,
-            paddingBottom: insets.bottom || 8,
         }}>
-            {TAB_ORDER.map((routeName) => {
-                const route = state.routes.find(r => r.name === routeName);
-                if (!route) return null;
+            {/* 1. Tab Bar Row */}
+            <View style={{
+                flexDirection: 'row',
+                height: 60,
+                paddingTop: 8,
+            }}>
+                {TAB_ORDER.map((routeName) => {
+                    const route = state.routes.find(r => r.name === routeName);
+                    if (!route) return null;
 
-                const isFocused = state.routes[state.index]?.name === route.name;
-                const color = isFocused ? '#dc2626' : '#525252';
-                const label = LABELS[route.name];
+                    const isFocused = state.routes[state.index]?.name === route.name;
+                    const color = isFocused ? '#dc2626' : '#525252';
+                    const label = LABELS[route.name];
 
-                const onPress = () => {
-                    const event = navigation.emit({
-                        type: 'tabPress',
-                        target: route.key,
-                        canPreventDefault: true,
-                    });
-                    if (!isFocused && !event.defaultPrevented) {
-                        navigation.navigate(route.name);
-                    }
-                };
-
-                const buttonContent = (
-                    <TouchableOpacity
-                        onPress={onPress}
-                        // Added alignItems and justifyContent to center the content vertically
-                        style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}
-                    >
-                        {ICONS[route.name]?.(color)}
-                        <Text style={{
-                            color,
-                            fontSize: 10,
-                            marginTop: 4,
-                            fontWeight: '700',
-                            textAlign: 'center'
-                        }}>
-                            {label}
-                        </Text>
-                    </TouchableOpacity>
-                );
-
-                if (route.name === 'leagues') {
-                    const handleLeaguesPress = () => {
-                        onPress();
-                        const nextSent = false;
-                        while (!isFocused && !nextSent) {
-
+                    const onPress = () => {
+                        const event = navigation.emit({
+                            type: 'tabPress',
+                            target: route.key,
+                            canPreventDefault: true,
+                        });
+                        if (!isFocused && !event.defaultPrevented) {
+                            navigation.navigate(route.name);
                         }
-                        if (tutorialScrollBridge.goToNext) {
-                            // Tour is active on step 5 — advance it then navigate
-                            tutorialScrollBridge.goToNext();
-                        }
-
                     };
 
-                    return (
-                        <TourGuideZone
-                            key={route.key}
-                            zone={5}
-                            text="Check out the leagues page!"
-                            shape="rectangle"
-                            style={{ flex: 1 }}
+                    const buttonContent = (
+                        <TouchableOpacity
+                            onPress={onPress}
+                            style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}
                         >
-                            <TouchableOpacity
-                                onPress={onPress}
-                                style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}
-                            >
-                                {ICONS[route.name]?.(color)}
-                                <Text style={{
-                                    color,
-                                    fontSize: 10,
-                                    marginTop: 4,
-                                    fontWeight: '700',
-                                    textAlign: 'center'
-                                }}>
-                                    {label}
-                                </Text>
-                            </TouchableOpacity>
-                        </TourGuideZone>
+                            {ICONS[route.name]?.(color)}
+                            <Text style={{
+                                color,
+                                fontSize: 10,
+                                marginTop: 4,
+                                fontWeight: '700',
+                                textAlign: 'center'
+                            }}>
+                                {label}
+                            </Text>
+                        </TouchableOpacity>
                     );
-                }
 
-                return (
-                    <View key={route.key} style={{ flex: 1 }}>
-                        {buttonContent}
-                    </View>
-                );
-            })}
+                    if (route.name === 'leagues') {
+                        return (
+                            <TourGuideZone
+                                key={route.key}
+                                zone={5}
+                                text="Check out the leagues page!"
+                                shape="rectangle"
+                                style={{ flex: 1 }}
+                            >
+                                <TouchableOpacity
+                                    onPress={onPress}
+                                    style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}
+                                >
+                                    {ICONS[route.name]?.(color)}
+                                    <Text style={{
+                                        color,
+                                        fontSize: 10,
+                                        marginTop: 4,
+                                        fontWeight: '700',
+                                        textAlign: 'center'
+                                    }}>
+                                        {label}
+                                    </Text>
+                                </TouchableOpacity>
+                            </TourGuideZone>
+                        );
+                    }
+
+                    return (
+                        <View key={route.key} style={{ flex: 1 }}>
+                            {buttonContent}
+                        </View>
+                    );
+                })}
+            </View>
+
+            {/* 2. Banner Ad Section directly below */}
+            <View style={{ 
+                width: '100%', 
+                alignItems: 'center', 
+                paddingBottom: 10, 
+            }}>
+                <BannerAd
+                    unitId={adUnitId}
+                    size={BannerAdSize.BANNER}
+                    requestOptions={{
+                        requestNonPersonalizedAdsOnly: true,
+                    }}
+                />
+            </View>
         </View>
     );
 }
