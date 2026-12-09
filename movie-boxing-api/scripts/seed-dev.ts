@@ -1,0 +1,286 @@
+/**
+ * Seeds the DEVELOPMENT database with a small, realistic data set.
+ *
+ *   npm run seed:dev          (expects dev DB vars in the environment)
+ *   railway run -e development --service "MovieBoxing API" -- npm run seed:dev
+ *
+ * This script DELETES every row in the database before inserting. It is guarded
+ * three ways so it cannot be pointed at production:
+ *   1. the environment must identify itself as development
+ *   2. NODE_ENV must not be "production"
+ *   3. the database must contain no user outside the seed email domain
+ * Guard 3 is the real backstop: production has real users, so it aborts there
+ * even if the first two are somehow satisfied.
+ *
+ * Test credentials are documented in seed/README.md. They are deliberately
+ * well-known and must never be used for an account on a real deployment.
+ */
+import { pool } from '../src/config/db.js';
+import { createMovieFromTMDBId } from '../src/utils/helpers.js';
+import bcrypt from 'bcrypt';
+
+const SEED_EMAIL_DOMAIN = 'seed.test';
+const SEED_PASSWORD = 'DevPassword123!';
+const MOVIE_COUNT = 20;
+const STARTING_SLOTS = 3;
+const BENCH_SLOTS = 1;
+
+const log = (msg: string) => console.log(`[seed] ${msg}`);
+const fail = (msg: string): never => {
+    console.error(`\n[seed] REFUSING TO RUN: ${msg}\n`);
+    process.exit(1);
+};
+
+/** Fails unless we are certainly pointed at a development database. */
+async function assertDevelopmentTarget() {
+    const railwayEnv = process.env.RAILWAY_ENVIRONMENT_NAME;
+    const declared = process.env.SEED_TARGET === 'dev';
+
+    if (railwayEnv !== 'development' && !declared) {
+        fail(
+            `environment is not development (RAILWAY_ENVIRONMENT_NAME=${railwayEnv ?? 'unset'}). ` +
+            `Run via "railway run -e development", or set SEED_TARGET=dev for a local database.`
+        );
+    }
+    if (process.env.NODE_ENV === 'production') {
+        fail('NODE_ENV is "production".');
+    }
+
+    // The backstop: refuse if this database holds anyone who is not a seed user.
+    const { rows } = await pool.query(
+        `SELECT COUNT(*)::int AS n FROM "Users" WHERE "Email" NOT LIKE $1`,
+        [`%@${SEED_EMAIL_DOMAIN}`]
+    );
+    if (rows[0].n > 0) {
+        fail(
+            `this database holds ${rows[0].n} user(s) outside @${SEED_EMAIL_DOMAIN}. ` +
+            `That looks like real data, so it is not a seedable development database.`
+        );
+    }
+
+    log(`target confirmed: ${process.env.DB_HOST}:${process.env.DB_PORT}/${process.env.DB_NAME}`);
+}
+
+async function wipe() {
+    await pool.query(`
+        TRUNCATE TABLE
+            "TradeProposals", "TeamMovies", "DraftPlans", "LeagueMovieSnapshots",
+            "Teams", "Leagues", "VerificationCodes", "RefreshTokens",
+            "ContactRequests", "Movies", "Users"
+        RESTART IDENTITY CASCADE
+    `);
+    log('existing rows cleared');
+}
+
+async function seedUsers() {
+    const hash = await bcrypt.hash(SEED_PASSWORD, 12);
+    const people = [
+        { username: 'admin', name: 'Dev Admin' },
+        { username: 'rival', name: 'Rival Rita' },
+        { username: 'bench', name: 'Benchwarmer Bob' },
+    ];
+
+    const ids: number[] = [];
+    for (const p of people) {
+        const { rows } = await pool.query(
+            `INSERT INTO "Users" ("Email", "PasswordHash", "DisplayName", "JoinDate", "Username", "IsVerified")
+             VALUES ($1, $2, $3, NOW(), $4, TRUE)
+             RETURNING "UserId"`,
+            [`${p.username}@${SEED_EMAIL_DOMAIN}`, hash, p.name, p.username]
+        );
+        ids.push(rows[0].UserId);
+    }
+
+    // ADMIN_USER_IDS is set to "1" in the dev environment, so the admin must be UserId 1.
+    if (ids[0] !== 1) {
+        fail(`admin user got UserId ${ids[0]}, expected 1 — ADMIN_USER_IDS=1 would not match.`);
+    }
+    log(`users: ${ids.length} created (admin=UserId ${ids[0]})`);
+    return ids;
+}
+
+/** TMDB ids for movies releasing from tomorrow onward. */
+async function discoverUpcomingTmdbIds(): Promise<number[]> {
+    const key = process.env.TMDB_API_KEY;
+    if (!key) {
+        log('TMDB_API_KEY not set — falling back to synthetic movies');
+        return [];
+    }
+
+    const from = new Date(Date.now() + 86400_000).toISOString().slice(0, 10);
+    const to = new Date(Date.now() + 240 * 86400_000).toISOString().slice(0, 10);
+    const url =
+        `https://api.themoviedb.org/3/discover/movie` +
+        `?include_adult=false&language=en-US&sort_by=popularity.desc` +
+        `&primary_release_date.gte=${from}&primary_release_date.lte=${to}`;
+
+    try {
+        const res = await fetch(url, {
+            headers: { accept: 'application/json', Authorization: `Bearer ${key}` },
+        });
+        if (!res.ok) {
+            log(`TMDB discover failed (${res.status}) — falling back to synthetic movies`);
+            return [];
+        }
+        const data: any = await res.json();
+        return (data.results || []).slice(0, MOVIE_COUNT).map((m: any) => m.id);
+    } catch (err) {
+        log(`TMDB discover errored (${err}) — falling back to synthetic movies`);
+        return [];
+    }
+}
+
+async function seedSyntheticMovies() {
+    const titles = [
+        'Knockout Nights', 'The Final Reel', 'Popcorn Kingdom', 'Last Call at Midnight',
+        'Silver Screen Saints', 'The Understudy', 'Neon Harbour', 'Paper Tigers',
+        'A Quiet Opening', 'Grandstand', 'The Long Intermission', 'Bitter Orange',
+        'Hollow Crown', 'Second Billing', 'Matinee', 'The Cutting Room',
+        'Afterglow', 'Static', 'The Booking Agent', 'Closing Credits',
+    ].slice(0, MOVIE_COUNT);
+
+    for (const [i, title] of titles.entries()) {
+        const release = new Date(Date.now() + (14 + i * 7) * 86400_000).toISOString().slice(0, 10);
+        await pool.query(
+            `INSERT INTO "Movies"
+                ("TMDBId", "Title", "Description", "USReleaseDate", "InternationalReleaseDate",
+                 "PosterUrl", "Budget", "BoxOffice", "Status", "DataRecent")
+             VALUES ($1, $2, $3, $4, $4, NULL, 0, 0, 'Post Production', TRUE)`,
+            [900000 + i, title, 'Synthetic seed movie.', release]
+        );
+    }
+    log(`movies: ${titles.length} synthetic rows created`);
+}
+
+async function seedMovies() {
+    const tmdbIds = await discoverUpcomingTmdbIds();
+
+    if (tmdbIds.length === 0) {
+        await seedSyntheticMovies();
+    } else {
+        let ok = 0;
+        for (const id of tmdbIds) {
+            try {
+                await createMovieFromTMDBId(id);
+                ok++;
+            } catch (err) {
+                log(`  skipped TMDB id ${id}: ${err}`);
+            }
+            await new Promise(r => setTimeout(r, 120)); // be polite to TMDB
+        }
+        log(`movies: ${ok} fetched from TMDB`);
+        if (ok === 0) await seedSyntheticMovies();
+    }
+
+    const { rows } = await pool.query(
+        `SELECT "MovieId", "USReleaseDate", "InternationalReleaseDate"
+         FROM "Movies" ORDER BY "USReleaseDate"`
+    );
+    if (rows.length === 0) fail('no movies were created');
+    return rows;
+}
+
+const asDate = (d: Date) => d.toISOString().slice(0, 10);
+
+async function seedLeague(opts: {
+    name: string;
+    adminUserId: number;
+    memberIds: number[];
+    startDate: string;
+    endDate: string;
+    drafted: boolean;
+    movieIds: number[];
+}) {
+    const { rows: leagueRows } = await pool.query(
+        `INSERT INTO "Leagues"
+            ("LeagueName", "AdminUserId", "StartDate", "EndDate", "StartingNumber", "BenchNumber",
+             "JoinPasswordHash", "PreferredReleaseDate", "FreeAgentsAllowed", "HasDrafted",
+             "IsDrafting", "DraftUsersTurn")
+         VALUES ($1, $2, $3, $4, $5, $6, NULL, 'us', TRUE, $7, FALSE, $8)
+         RETURNING "LeagueId"`,
+        [
+            opts.name, opts.adminUserId, opts.startDate, opts.endDate,
+            STARTING_SLOTS, BENCH_SLOTS, opts.drafted, opts.drafted ? 0 : 1,
+        ]
+    );
+    const leagueId = leagueRows[0].LeagueId;
+
+    const teamIds: number[] = [];
+    for (const [i, userId] of opts.memberIds.entries()) {
+        const { rows } = await pool.query(
+            `INSERT INTO "Teams" ("LeagueId", "OwnerUserId", "TeamName", "DraftOrder")
+             VALUES ($1, $2, $3, $4) RETURNING "TeamId"`,
+            [leagueId, userId, `Team ${String.fromCharCode(65 + i)}`, i + 1]
+        );
+        teamIds.push(rows[0].TeamId);
+    }
+
+    if (opts.drafted) {
+        const perTeam = STARTING_SLOTS + BENCH_SLOTS;
+        let cursor = 0;
+        for (const teamId of teamIds) {
+            for (let slot = 1; slot <= perTeam; slot++) {
+                const movieId = opts.movieIds[cursor++];
+                if (movieId === undefined) fail('not enough movies to fill the drafted league');
+                await pool.query(
+                    `INSERT INTO "TeamMovies"
+                        ("TeamId", "MovieId", "DateAdded", "IsStarting", "OrderDrafted", "LeagueId", "AcquisitionType")
+                     VALUES ($1, $2, NOW(), $3, $4, $5, 'DRAFT')`,
+                    [teamId, movieId, slot <= STARTING_SLOTS, slot, leagueId]
+                );
+            }
+        }
+    }
+
+    log(`league "${opts.name}" (LeagueId ${leagueId}): ${teamIds.length} teams, drafted=${opts.drafted}`);
+    return { leagueId, teamIds };
+}
+
+async function main() {
+    await assertDevelopmentTarget();
+    await wipe();
+
+    const [adminId, rivalId, benchId] = await seedUsers();
+    const movies = await seedMovies();
+    const movieIds = movies.map((m: any) => m.MovieId);
+
+    // Span the league windows around the movies that were actually created, so
+    // every seeded movie passes pickMovie's "release date inside the league
+    // window" check. TMDB's per-country theatrical dates don't always match the
+    // primary release date we filtered discover on, so some land in the past.
+    const releases = movies.map((m: any) => new Date(m.USReleaseDate).getTime());
+    const firstRelease = new Date(Math.min(...releases) - 86400_000);
+    const lastRelease = new Date(Math.max(...releases) + 86400_000);
+    const monthAgo = new Date(Date.now() - 30 * 86400_000);
+
+    await seedLeague({
+        name: 'Draft Night (ready to draft)',
+        adminUserId: adminId,
+        memberIds: [adminId, rivalId, benchId],
+        startDate: asDate(firstRelease),
+        endDate: asDate(lastRelease),
+        drafted: false,
+        movieIds: [],
+    });
+
+    await seedLeague({
+        name: 'Summer Season (mid-season)',
+        adminUserId: adminId,
+        memberIds: [adminId, rivalId, benchId],
+        // Started in the past so free agency is open, but no later than the
+        // earliest release, so the whole catalogue is in window here too.
+        startDate: asDate(firstRelease < monthAgo ? firstRelease : monthAgo),
+        endDate: asDate(lastRelease),
+        drafted: true,
+        movieIds: movieIds,
+    });
+
+    log('done. Credentials are in seed/README.md');
+    await pool.end();
+}
+
+main().catch(async err => {
+    console.error('[seed] failed:', err);
+    await pool.end();
+    process.exit(1);
+});

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react-native';
 import { apiRequest } from '@/src/api/client';
 import { useAuth } from '@/src/context/AuthContext';
+import { API_ORIGIN } from '@/src/config';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -149,7 +150,7 @@ export default function DraftArena() {
 
     // 2. Socket Connection (Real-time updates)
     useEffect(() => {
-        const socketUrl = "https://api.movieboxing.com";
+        const socketUrl = API_ORIGIN;
         socketRef.current = io(socketUrl, {
             transports: ["websocket"],
             forceNew: true

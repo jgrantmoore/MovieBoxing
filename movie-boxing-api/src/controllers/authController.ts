@@ -7,17 +7,56 @@ import { OAuth2Client } from 'google-auth-library';
 import { Resend } from 'resend';
 import { isProfane } from '../utils/helpers.js';
 
-const googleClient = new OAuth2Client(process.env.GOOGLE_WEB_CLIENT_ID);
+/**
+ * The Google OAuth client ids this API will accept ID tokens for.
+ *
+ * This list IS the security boundary. google-auth-library only checks the
+ * token's audience when one is supplied — pass undefined and it accepts any
+ * token Google ever signed, for any application, which would let anyone who
+ * can obtain a user's ID token from an unrelated app sign in as them here.
+ *
+ * Comma-separated. GOOGLE_WEB_CLIENT_ID is still read so existing deployments
+ * keep working. These are public values: they already ship inside the mobile
+ * and web bundles.
+ */
+export const googleAudiences = (process.env.GOOGLE_CLIENT_IDS || process.env.GOOGLE_WEB_CLIENT_ID || '')
+    .split(',')
+    .map(id => id.trim())
+    .filter(Boolean);
+
+if (googleAudiences.length === 0) {
+    console.error(
+        'CRITICAL: no Google client ids configured. Set GOOGLE_CLIENT_IDS ' +
+        '(comma-separated) or GOOGLE_WEB_CLIENT_ID. Google sign-in will be refused.'
+    );
+}
+
+const googleClient = new OAuth2Client(googleAudiences[0]);
 const resend = new Resend(process.env.RESEND_API_KEY);
+
+// Brute-force protection for email verification codes.
+// In-memory: resets on restart and is per-instance, which is acceptable for a single API instance.
+const MAX_VERIFY_ATTEMPTS = 5;
+const RESEND_COOLDOWN_MS = 60 * 1000;
+const failedVerifyAttempts = new Map<number, number>();
+const lastCodeSentAt = new Map<number, number>();
 
 /**
  * HELPER: Generate and Send Verification Code
+ * Invalidates any earlier unused codes so only the newest one works.
  */
 const sendVerificationCode = async (userId: number, email: string) => {
-    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    const code = crypto.randomInt(100000, 1000000).toString();
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000); // 15 Minutes
 
-    // 1. Store in DB
+    // 1. Invalidate older codes, then store the new one
+    await pool.query(
+        `UPDATE "VerificationCodes" SET "Used" = TRUE WHERE "UserId" = $1 AND "Used" = FALSE`,
+        [userId]
+    );
+    failedVerifyAttempts.delete(userId);
+    lastCodeSentAt.set(userId, Date.now());
+
     await pool.query(
         `INSERT INTO "VerificationCodes" ("UserId", "Code", "ExpiresAt") VALUES ($1, $2, $3)`,
         [userId, code, expiresAt]
@@ -212,27 +251,16 @@ export const register = async (req: Request, res: Response) => {
         const result = await pool.query(insertQuery, [parsedEmail, hashedPassword, name, parsedUsername]);
         const newUser = result.rows[0];
 
-        // NEW: Send Verification Email
-        await sendVerificationCode(newUser.UserId, newUser.Email);
+        // Send Verification Email. If sending fails the account still exists,
+        // so let the client continue to the verify screen and use "resend code".
+        try {
+            await sendVerificationCode(newUser.UserId, newUser.Email);
+        } catch (sendErr) {
+            console.error('Verification email failed to send:', sendErr);
+        }
 
-        const accessToken = jwt.sign(
-            { userId: newUser.UserId, name: newUser.DisplayName },
-            process.env.JWT_SECRET!,
-            { expiresIn: '15m' }
-        );
-
-        const refreshToken = crypto.randomBytes(40).toString('hex');
-        const expiresAt = new Date();
-        expiresAt.setDate(expiresAt.getDate() + 30);
-
-        await pool.query(
-            `INSERT INTO "RefreshTokens" ("UserId", "Token", "ExpiresAt") VALUES ($1, $2, $3)`,
-            [newUser.UserId, refreshToken, expiresAt]
-        );
-
+        // No session tokens are issued until the email is verified (see verifyEmail + login).
         return res.status(201).json({
-            accessToken,
-            refreshToken,
             userId: newUser.UserId,
             displayName: newUser.DisplayName,
             username: newUser.Username,
@@ -256,24 +284,46 @@ export const verifyEmail = async (req: Request, res: Response) => {
         return res.status(400).json({ message: "User ID and code are required." });
     }
 
+    const numericUserId = Number(userId);
+    if (!Number.isInteger(numericUserId) || !/^\d{6}$/.test(String(code))) {
+        return res.status(400).json({ message: "Invalid or expired code." });
+    }
+
+    if ((failedVerifyAttempts.get(numericUserId) || 0) >= MAX_VERIFY_ATTEMPTS) {
+        return res.status(429).json({ message: "Too many attempts. Request a new code." });
+    }
+
     try {
         const query = `
             SELECT * FROM "VerificationCodes" 
             WHERE "UserId" = $1 AND "Code" = $2 AND "Used" = FALSE AND "ExpiresAt" > NOW()
             ORDER BY "ExpiresAt" DESC LIMIT 1
         `;
-        const { rows } = await pool.query(query, [userId, code]);
+        const { rows } = await pool.query(query, [numericUserId, String(code)]);
         const validCode = rows[0];
 
         if (!validCode) {
+            const attempts = (failedVerifyAttempts.get(numericUserId) || 0) + 1;
+            failedVerifyAttempts.set(numericUserId, attempts);
+
+            if (attempts >= MAX_VERIFY_ATTEMPTS) {
+                // Burn every outstanding code so guessing can't continue; the user must request a new one.
+                await pool.query(
+                    `UPDATE "VerificationCodes" SET "Used" = TRUE WHERE "UserId" = $1 AND "Used" = FALSE`,
+                    [numericUserId]
+                );
+                return res.status(429).json({ message: "Too many attempts. Request a new code." });
+            }
             return res.status(400).json({ message: "Invalid or expired code." });
         }
+
+        failedVerifyAttempts.delete(numericUserId);
 
         // 1. Mark code as used
         await pool.query('UPDATE "VerificationCodes" SET "Used" = TRUE WHERE "Id" = $1', [validCode.Id]);
 
         // 2. Mark user as verified
-        await pool.query('UPDATE "Users" SET "IsVerified" = TRUE WHERE "UserId" = $1', [userId]);
+        await pool.query('UPDATE "Users" SET "IsVerified" = TRUE WHERE "UserId" = $1', [numericUserId]);
 
         return res.status(200).json({ message: "Account successfully verified!" });
     } catch (err) {
@@ -286,7 +336,16 @@ export const verifyEmail = async (req: Request, res: Response) => {
  * Resend Verification Code
  */
 export const resendCode = async (req: Request, res: Response) => {
-    const { userId } = req.body;
+    const userId = Number(req.body.userId);
+
+    if (!Number.isInteger(userId) || userId <= 0) {
+        return res.status(400).json({ message: "User ID is required." });
+    }
+
+    const lastSent = lastCodeSentAt.get(userId);
+    if (lastSent && Date.now() - lastSent < RESEND_COOLDOWN_MS) {
+        return res.status(429).json({ message: "Please wait a minute before requesting another code." });
+    }
 
     try {
         const userQuery = `SELECT "Email", "IsVerified" FROM "Users" WHERE "UserId" = $1`;
@@ -294,11 +353,12 @@ export const resendCode = async (req: Request, res: Response) => {
         const user = rows[0];
 
         if (!user) return res.status(404).json({ message: "User not found." });
-        if (user.IsVerified || user.isverified) return res.status(400).json({ message: "Account already verified." });
+        if (user.IsVerified) return res.status(400).json({ message: "Account already verified." });
 
         await sendVerificationCode(userId, user.Email);
         return res.status(200).json({ message: "New code sent to your email." });
     } catch (err) {
+        console.error('Resend code failed:', err);
         return res.status(500).json({ message: "Failed to resend code." });
     }
 };
@@ -309,16 +369,38 @@ export const resendCode = async (req: Request, res: Response) => {
 export const syncGoogleUser = async (req: Request, res: Response) => {
     const { token } = req.body;
 
+    if (!token) {
+        return res.status(400).json({ message: "Google token is required." });
+    }
+
+    // Fail closed. Verifying with no audience would accept tokens issued to
+    // any Google OAuth client, so refuse outright rather than check nothing.
+    if (googleAudiences.length === 0) {
+        console.error('CRITICAL: refusing Google sign-in, no client ids configured.');
+        return res.status(503).json({ message: "Google sign-in is not configured on this server." });
+    }
+
+    let payload;
     try {
         const ticket = await googleClient.verifyIdToken({
             idToken: token,
-            audience: process.env.GOOGLE_WEB_CLIENT_ID,
+            audience: googleAudiences,
         });
-        const payload = ticket.getPayload();
+        payload = ticket.getPayload();
+    } catch (err: any) {
+        // Bad signature, expired, or issued to an OAuth client we don't accept.
+        console.warn(`Google token rejected: ${err?.message}`);
+        return res.status(401).json({ message: "Invalid Google token." });
+    }
+
+    try {
         const email = payload?.email;
         const name = payload?.name;
 
         if (!email) return res.status(400).json({ message: "Email required from Google." });
+        if (payload?.email_verified !== true) {
+            return res.status(400).json({ message: "Your Google email address is not verified." });
+        }
 
         const checkQuery = `SELECT * FROM "Users" WHERE "Email" = $1`;
         const { rows } = await pool.query(checkQuery, [email.toLowerCase()]);
@@ -329,19 +411,27 @@ export const syncGoogleUser = async (req: Request, res: Response) => {
             user = rows[0];
         } else {
             isNewUser = true;
-            let usernameFound = false;
-            let usernameAddition = 0;
-            while (!usernameFound) {
-                const usernameQuery = `SELECT * FROM "Users" WHERE "Username" = $1`;
-                const { rows } = await pool.query(usernameQuery, [email.split('@')[0]]);
-                if (rows.length > 0) {
-                    usernameAddition++;
-                } else {
-                    usernameFound = true;
+
+            // Derive a placeholder username from the email prefix, matching register's rules
+            // (letters, numbers, underscores; 3-50 chars), then append a number until it's free.
+            let base = email.split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '_').slice(0, 40);
+            if (base.length < 3) base = (base + '_user').slice(0, 40);
+
+            let placeholderUsername: string | null = null;
+            for (let suffix = 0; suffix < 50; suffix++) {
+                const candidate = suffix === 0 ? base : `${base}${suffix}`;
+                const { rows: taken } = await pool.query(
+                    `SELECT 1 FROM "Users" WHERE "Username" = $1`,
+                    [candidate]
+                );
+                if (taken.length === 0) {
+                    placeholderUsername = candidate;
+                    break;
                 }
             }
-
-            const placeholderUsername = email.split('@')[0] + (usernameAddition > 0) ? String(usernameAddition) : '';
+            if (!placeholderUsername) {
+                placeholderUsername = `${base.slice(0, 30)}_${crypto.randomInt(100000, 1000000)}`;
+            }
             const insertQuery = `
                 INSERT INTO "Users" ("Email", "DisplayName", "Username", "JoinDate", "PasswordHash", "IsVerified") 
                 VALUES ($1, $2, $3, NOW(), NULL, TRUE) 
@@ -369,6 +459,7 @@ export const syncGoogleUser = async (req: Request, res: Response) => {
             isNewUser: isNewUser
         });
     } catch (err) {
+        console.error('Google sync failed:', err);
         return res.status(500).json({ message: "Google Sync failed." });
     }
 };
@@ -438,7 +529,7 @@ export const refresh = async (req: Request, res: Response) => {
             SELECT rt.*, u."DisplayName" 
             FROM "RefreshTokens" rt
             JOIN "Users" u ON rt."UserId" = u."UserId"
-            WHERE rt."Token" = $1 AND rt."ExpiresAt" > NOW()
+            WHERE rt."Token" = $1 AND rt."ExpiresAt" > NOW() AND u."IsVerified" = TRUE
         `;
         const { rows } = await pool.query(query, [refreshToken]);
         const session = rows[0];

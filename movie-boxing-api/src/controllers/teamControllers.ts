@@ -8,6 +8,7 @@ import * as bcrypt from 'bcrypt';
  * PROTECTED: Requires authenticateToken, requireAuth
  */
 export const assignMovie = async (req: Request, res: Response) => {
+    const userId = req.user!.userId;
     const { TeamId, TMDBId, SlotNumber } = req.body;
 
     if (!TeamId || !TMDBId || !SlotNumber) {
@@ -17,15 +18,11 @@ export const assignMovie = async (req: Request, res: Response) => {
     const client = await pool.connect();
 
     try {
-        // 1. Resolve Movie: Find or create in Postgres via helper
-        const movie = await getMovieData(TMDBId);
-        const internalMovieId = movie.MovieId || movie.movieid;
-
-        // 2. Get League Context
+        // 1. Get League Context (and verify the caller is the league admin)
         const contextQuery = `
-            SELECT l."LeagueId", l."StartingNumber" 
-            FROM "Teams" t 
-            JOIN "Leagues" l ON t."LeagueId" = l."LeagueId" 
+            SELECT l."LeagueId", l."StartingNumber", l."BenchNumber", l."AdminUserId"
+            FROM "Teams" t
+            JOIN "Leagues" l ON t."LeagueId" = l."LeagueId"
             WHERE t."TeamId" = $1
         `;
         const contextResult = await client.query(contextQuery, [TeamId]);
@@ -35,9 +32,24 @@ export const assignMovie = async (req: Request, res: Response) => {
             return res.status(404).send("League/Team context not found.");
         }
 
-        const leagueId = league.LeagueId || league.leagueid;
-        const startingNumber = league.StartingNumber || league.startingnumber;
-        const IsStarting = SlotNumber <= startingNumber ? true : false;
+        if (Number(league.AdminUserId) !== userId) {
+            return res.status(403).send("Only the league admin can assign movies.");
+        }
+
+        const leagueId = league.LeagueId;
+        const startingNumber = Number(league.StartingNumber);
+        const rosterSize = startingNumber + Number(league.BenchNumber);
+        const slot = Number(SlotNumber);
+
+        if (!Number.isInteger(slot) || slot < 1 || slot > rosterSize) {
+            return res.status(400).send(`SlotNumber must be between 1 and ${rosterSize}.`);
+        }
+
+        const IsStarting = slot <= startingNumber;
+
+        // 2. Resolve Movie: Find or create in Postgres via helper
+        const movie = await getMovieData(TMDBId);
+        const internalMovieId = movie.MovieId || movie.movieid;
 
         // 3. Start Transaction
         await client.query('BEGIN');
@@ -57,7 +69,7 @@ export const assignMovie = async (req: Request, res: Response) => {
         // 5. Delete existing occupant of the slot
         await client.query(
             'DELETE FROM "TeamMovies" WHERE "TeamId" = $1 AND "OrderDrafted" = $2',
-            [TeamId, SlotNumber]
+            [TeamId, slot]
         );
 
         // 6. Insert new assignment
@@ -69,14 +81,14 @@ export const assignMovie = async (req: Request, res: Response) => {
             TeamId,
             internalMovieId,
             IsStarting,
-            SlotNumber,
+            slot,
             leagueId
         ]);
 
         await client.query('COMMIT');
         return res.status(200).json({
             success: true,
-            message: `Successfully assigned ${movie.Title || movie.title} to slot ${SlotNumber}.`
+            message: `Successfully assigned ${movie.Title || movie.title} to slot ${slot}.`
         });
 
     } catch (error: any) {
@@ -444,15 +456,32 @@ export const replaceMovie = async (req: Request, res: Response) => {
  * Rule: A movie cannot move from Bench to Starter if it has already premiered.
  */
 export const swapMovies = async (req: Request, res: Response) => {
+    const userId = req.user!.userId;
     const { TeamId, Slot1, Slot2 } = req.body;
 
     if (!TeamId || Slot1 === undefined || Slot2 === undefined) {
         return res.status(400).send("Missing TeamId, Slot1, or Slot2");
     }
 
+    if (Number(Slot1) === Number(Slot2)) {
+        return res.status(400).send("Choose two different slots to swap.");
+    }
+
     const client = await pool.connect();
 
     try {
+        // 0. Only the team owner may reshuffle their roster
+        const ownerRes = await client.query(
+            'SELECT "OwnerUserId" FROM "Teams" WHERE "TeamId" = $1',
+            [TeamId]
+        );
+        if (ownerRes.rows.length === 0) {
+            return res.status(404).send("Team not found.");
+        }
+        if (Number(ownerRes.rows[0].OwnerUserId) !== userId) {
+            return res.status(403).send("You do not have Front Office authority for this team.");
+        }
+
         // 1. Get starting limit (and validate existence)
         const contextQuery = `
             SELECT l."StartingNumber", tm."OrderDrafted", m."InternationalReleaseDate", m."Title"

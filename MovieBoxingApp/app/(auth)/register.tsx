@@ -15,6 +15,7 @@ import { useRouter, Stack } from 'expo-router';
 import { ChevronRight, AlertCircle, Check, Eye, EyeOff, User, Mail, Lock, ShieldCheck, RefreshCw } from 'lucide-react-native';
 import { useAuth } from '../../src/context/AuthContext';
 import { putRequest } from '../../src/api/client';
+import { API_BASE } from '../../src/config';
 
 const BoxingGloveL = require('../../assets/images/boxingloveL.png');
 const BoxingGloveR = require('../../assets/images/boxingloveR.png');
@@ -77,7 +78,7 @@ export default function Register() {
             }
             setUsernameStatus(prev => ({ ...prev, loading: true }));
             try {
-                const response = await fetch('https://api.movieboxing.com/api/auth/check-username', {
+                const response = await fetch(`${API_BASE}/auth/check-username`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ username: user })
@@ -113,7 +114,7 @@ export default function Register() {
 
         setLoading(true);
         try {
-            const response = await fetch('https://api.movieboxing.com/api/auth/register', {
+            const response = await fetch(`${API_BASE}/auth/register`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -151,7 +152,7 @@ export default function Register() {
         setLoading(true);
         setError(null);
         try {
-            const response = await fetch('https://api.movieboxing.com/api/auth/verify-email', {
+            const response = await fetch(`${API_BASE}/auth/verify-email`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ userId: tempUserId, code: verificationCode })
@@ -174,7 +175,7 @@ export default function Register() {
     const handleResend = async () => {
         setResendLoading(true);
         try {
-            await fetch('https://api.movieboxing.com/api/auth/resend-code', {
+            await fetch(`${API_BASE}/auth/resend-code`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ userId: tempUserId })

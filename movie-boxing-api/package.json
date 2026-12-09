@@ -7,7 +7,9 @@
   "scripts": {
     "build": "tsc",
     "start": "node dist/index.js",
-    "dev": "tsx watch src/index.ts"
+    "dev": "tsx watch src/index.ts",
+    "seed:dev": "tsx scripts/seed-dev.ts",
+    "smoke:p0": "node scripts/smoke-p0.mjs"
   },
   "keywords": [],
   "author": "",

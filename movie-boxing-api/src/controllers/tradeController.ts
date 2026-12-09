@@ -6,13 +6,34 @@ import { pool } from '../config/db.js';
  * POST /api/trades/create
  */
 export const createTrade = async (req: Request, res: Response) => {
-    const { ProposingTeamId, TargetTeamId, OfferedMovieId, RequestedMovieId, Incentive } = req.body;
+    const userId = req.user!.userId;
+    const ProposingTeamId = Number(req.body.ProposingTeamId);
+    const TargetTeamId = Number(req.body.TargetTeamId);
+    const OfferedMovieId = Number(req.body.OfferedMovieId);
+    const RequestedMovieId = Number(req.body.RequestedMovieId);
+    const { Incentive } = req.body;
 
     if (!ProposingTeamId || !TargetTeamId || !OfferedMovieId || !RequestedMovieId) {
         return res.status(400).send("Missing required fields for trade proposal.");
     }
 
+    if (ProposingTeamId === TargetTeamId) {
+        return res.status(400).send("A team cannot trade with itself.");
+    }
+
     try {
+        // Only the owner of the proposing team may offer its movies
+        const ownerRes = await pool.query(
+            'SELECT "OwnerUserId" FROM "Teams" WHERE "TeamId" = $1',
+            [ProposingTeamId]
+        );
+        if (ownerRes.rows.length === 0) {
+            return res.status(404).send("Proposing team not found.");
+        }
+        if (Number(ownerRes.rows[0].OwnerUserId) !== userId) {
+            return res.status(403).send("You can only propose trades for your own team.");
+        }
+
         const verificationQuery = `
             SELECT tm."TeamId", tm."MovieId", t."LeagueId", l."StartDate", l."EndDate"
             FROM "TeamMovies" tm

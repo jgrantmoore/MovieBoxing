@@ -1,0 +1,183 @@
+/**
+ * Smoke tests for the P0 security fixes, run against a live API.
+ *
+ *   npm run seed:dev && npm run smoke:p0
+ *
+ * Defaults to the development API. Override with SMOKE_BASE. It MUTATES the
+ * database it points at (starts a draft, makes picks, registers a user), so
+ * never aim it at production; re-run the seed afterwards to reset.
+ *
+ * Expects the seeded data: admin=UserId 1, rival=UserId 2, league 1 ready to
+ * draft, league 2 mid-season. See seed/README.md.
+ */
+const BASE = process.env.SMOKE_BASE || 'https://movieboxing-api-development.up.railway.app/api';
+const PW = 'DevPassword123!';
+
+let pass = 0, fail = 0;
+const check = (name, ok, detail = '') => {
+    console.log(`${ok ? ' PASS' : ' FAIL'}  ${name}${detail ? `  -> ${detail}` : ''}`);
+    ok ? pass++ : fail++;
+};
+
+async function req(path, { method = 'GET', token, body } = {}) {
+    const res = await fetch(`${BASE}${path}`, {
+        method,
+        headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: body ? JSON.stringify(body) : undefined,
+    });
+    const text = await res.text();
+    let json; try { json = JSON.parse(text); } catch { /* text body */ }
+    return { status: res.status, text, json };
+}
+
+const login = async (username) => {
+    const r = await req('/auth/login', { method: 'POST', body: { username, password: PW } });
+    if (r.status !== 200) throw new Error(`login ${username} failed: ${r.status} ${r.text}`);
+    return r.json;
+};
+
+const main = async () => {
+    console.log(`\nTarget: ${BASE}\n`);
+
+    const admin = await login('admin');
+    const rival = await login('rival');
+    console.log(`logged in: admin=${admin.userId} rival=${rival.userId}\n`);
+
+    // Find the two seeded leagues and the teams in them
+    const ready = await req('/leagues?id=1', { token: admin.accessToken });
+    const mid = await req('/leagues?id=2', { token: admin.accessToken });
+    const adminTeamReady = ready.json.Teams.find(t => String(t.OwnerUserId) === String(admin.userId));
+    const rivalTeamMid = mid.json.Teams.find(t => String(t.OwnerUserId) === String(rival.userId));
+    const adminTeamMid = mid.json.Teams.find(t => String(t.OwnerUserId) === String(admin.userId));
+
+    console.log('--- MB-001 roster endpoints ---');
+    let r = await req('/teams/swap', { method: 'POST', body: { TeamId: rivalTeamMid.TeamId, Slot1: 1, Slot2: 4 } });
+    check('swap with no token is rejected', r.status === 401, `${r.status} ${r.text.slice(0, 60)}`);
+
+    r = await req('/teams/swap', { method: 'POST', token: admin.accessToken, body: { TeamId: rivalTeamMid.TeamId, Slot1: 1, Slot2: 4 } });
+    check("swap on another user's team is rejected", r.status === 403, `${r.status} ${r.text.slice(0, 60)}`);
+
+    // Slots 1 and 2 are both starters, so this does not cross the start/bench
+    // line and is not blocked by the "already released" rule.
+    r = await req('/teams/swap', { method: 'POST', token: admin.accessToken, body: { TeamId: adminTeamMid.TeamId, Slot1: 1, Slot2: 2 } });
+    check('swap on your own team still works', r.status === 200, `${r.status} ${r.text.slice(0, 60)}`);
+
+    r = await req('/teams/assign-movie', { method: 'POST', token: rival.accessToken, body: { TeamId: adminTeamMid.TeamId, TMDBId: 1003596, SlotNumber: 1 } });
+    check('assign-movie by a non-admin is rejected', r.status === 403, `${r.status} ${r.text.slice(0, 60)}`);
+
+    console.log('\n--- MB-002 trades ---');
+    const adminPick = adminTeamMid.Picks[0], rivalPick = rivalTeamMid.Picks[0];
+    r = await req('/trades/create', {
+        method: 'POST', token: rival.accessToken,
+        body: {
+            ProposingTeamId: adminTeamMid.TeamId,   // not the caller's team
+            TargetTeamId: rivalTeamMid.TeamId,
+            OfferedMovieId: adminPick.MovieId,
+            RequestedMovieId: rivalPick.MovieId,
+        },
+    });
+    check("cannot propose a trade for someone else's team", r.status === 403, `${r.status} ${r.text.slice(0, 60)}`);
+
+    r = await req('/trades/create', {
+        method: 'POST', token: rival.accessToken,
+        body: {
+            ProposingTeamId: rivalTeamMid.TeamId, TargetTeamId: rivalTeamMid.TeamId,
+            OfferedMovieId: rivalPick.MovieId, RequestedMovieId: rivalPick.MovieId,
+        },
+    });
+    check('self-trade is rejected', r.status === 400, `${r.status} ${r.text.slice(0, 60)}`);
+
+    console.log('\n--- MB-003 draft start ---');
+    r = await req('/drafts/start', { method: 'POST', body: { leagueId: 1 } });
+    check('start draft with no token is rejected', r.status === 401, `${r.status} ${r.text.slice(0, 60)}`);
+
+    r = await req('/drafts/start', { method: 'POST', token: rival.accessToken, body: { leagueId: 1 } });
+    check('start draft by a non-admin is rejected', r.status === 403, `${r.status} ${r.text.slice(0, 60)}`);
+
+    r = await req('/drafts/start', { method: 'POST', token: admin.accessToken, body: { leagueId: 1, newOrder: [{ teamId: 999999, order: 1 }] } });
+    check('start draft with a bogus order is rejected', r.status === 400, `${r.status} ${r.text.slice(0, 60)}`);
+
+    r = await req('/drafts/start', { method: 'POST', token: admin.accessToken, body: { leagueId: 1 } });
+    check('admin can start the draft', r.status === 200, `${r.status} ${r.text.slice(0, 60)}`);
+
+    r = await req('/drafts/start', { method: 'POST', token: admin.accessToken, body: { leagueId: 1 } });
+    check('starting an already-started draft is rejected', r.status === 409, `${r.status} ${r.text.slice(0, 60)}`);
+
+    console.log('\n--- MB-004 concurrent picks ---');
+    const movies = (await req('/movies')).json;
+    const [m1, m2] = movies.slice(0, 2);
+    const [a, b] = await Promise.all([
+        req('/drafts/pick', { method: 'POST', token: admin.accessToken, body: { TeamId: adminTeamReady.TeamId, tmdbId: m1.TMDBId } }),
+        req('/drafts/pick', { method: 'POST', token: admin.accessToken, body: { TeamId: adminTeamReady.TeamId, tmdbId: m2.TMDBId } }),
+    ]);
+    const okCount = [a, b].filter(x => x.status === 201).length;
+    check('two simultaneous picks yield exactly one success', okCount === 1, `statuses ${a.status}/${b.status}`);
+
+    const after = await req('/leagues?id=1', { token: admin.accessToken });
+    const picksNow = after.json.Teams.find(t => t.TeamId === adminTeamReady.TeamId).Picks.length;
+    check('exactly one pick was recorded', picksNow === 1, `team has ${picksNow} pick(s)`);
+    check('turn advanced by exactly one', Number(after.json.DraftUsersTurn) === 2, `DraftUsersTurn=${after.json.DraftUsersTurn}`);
+
+    console.log('\n--- MB-005 registration / verification ---');
+    const uniq = Date.now().toString().slice(-7);
+    r = await req('/auth/register', {
+        method: 'POST',
+        body: { name: 'Smoke Test', username: `smoke${uniq}`, email: `smoke${uniq}@seed.test`, password: 'SmokeTest123!' },
+    });
+    const newUserId = r.json?.userId;
+    check('register succeeds', r.status === 201, `${r.status}`);
+    check('register returns NO access token', !r.json?.accessToken, `accessToken ${r.json?.accessToken ? 'PRESENT' : 'absent'}`);
+    check('register returns NO refresh token', !r.json?.refreshToken, `refreshToken ${r.json?.refreshToken ? 'PRESENT' : 'absent'}`);
+
+    r = await req('/auth/login', { method: 'POST', body: { username: `smoke${uniq}`, password: 'SmokeTest123!' } });
+    check('unverified user cannot log in', r.status === 403, `${r.status}`);
+
+    let last;
+    for (let i = 0; i < 6; i++) {
+        last = await req('/auth/verify-email', { method: 'POST', body: { userId: newUserId, code: '000000' } });
+    }
+    check('verification brute force is rate limited', last.status === 429, `6th attempt -> ${last.status}`);
+
+    r = await req('/auth/resend-code', { method: 'POST', body: { userId: newUserId } });
+    check('resend-code route exists', r.status !== 404, `${r.status}`);
+
+    console.log('\n--- MB-047 Google token verification ---');
+    r = await req('/auth/sync-google', { method: 'POST', body: {} });
+    check('missing Google token is rejected', r.status === 400, `${r.status} ${r.text.slice(0, 60)}`);
+
+    r = await req('/auth/sync-google', { method: 'POST', body: { token: 'not-a-jwt' } });
+    check('malformed Google token is rejected with 401', r.status === 401, `${r.status} ${r.text.slice(0, 60)}`);
+
+    // Structurally valid JWT, signed with a key that is not Google's. Proves we
+    // reach signature verification and reject, rather than trusting the claims.
+    const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+    const forged = [
+        b64({ alg: 'RS256', kid: 'nope', typ: 'JWT' }),
+        b64({
+            iss: 'https://accounts.google.com',
+            aud: 'some-other-app.apps.googleusercontent.com',
+            sub: '1', email: 'admin@seed.test', email_verified: true,
+            exp: Math.floor(Date.now() / 1000) + 3600,
+        }),
+        'ZmFrZXNpZ25hdHVyZQ',
+    ].join('.');
+    r = await req('/auth/sync-google', { method: 'POST', body: { token: forged } });
+    check('forged token claiming a seeded user is rejected', r.status === 401, `${r.status} ${r.text.slice(0, 60)}`);
+    check('forged token did NOT return a session', !r.json?.accessToken, r.json?.accessToken ? 'TOKEN ISSUED' : 'no token issued');
+
+    console.log('\n--- MB-008 admin-only endpoints ---');
+    r = await req('/movies/test-profane?text=hello');
+    check('admin endpoint rejects anonymous', r.status === 401, `${r.status}`);
+    r = await req('/movies/test-profane?text=hello', { token: rival.accessToken });
+    check('admin endpoint rejects non-admin (user 2)', r.status === 403, `${r.status}`);
+    r = await req('/movies/test-profane?text=hello', { token: admin.accessToken });
+    check('admin endpoint allows admin (user 1)', r.status === 200, `${r.status}`);
+
+    console.log(`\n${pass} passed, ${fail} failed\n`);
+    process.exit(fail ? 1 : 0);
+};
+
+main().catch(e => { console.error('smoke run error:', e); process.exit(2); });
