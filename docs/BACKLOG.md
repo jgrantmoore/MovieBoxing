@@ -31,6 +31,19 @@
 
 **Verified on staging (2026-12-09).** All eight were exercised against the deployed development API and its own database with `npm run seed:dev && npm run smoke:p0` (`movie-boxing-api/scripts/smoke-p0.mjs`): 23 assertions, all passing. Before the fixed code was deployed the same suite failed 16 of them, so the tests do discriminate.
 
+**MB-047 fixed (2026-12-09), on `develop` only.** `/api/auth/sync-google` now verifies against an explicit list of accepted OAuth client ids (`GOOGLE_CLIENT_IDS`, web + iOS), and **fails closed** with 503 if none is configured rather than verifying with no audience. Rejections return 401 instead of 500. Verified on staging: missing, malformed and forged tokens are all refused and issue no session (27 assertions pass); the fail-closed path was verified locally with the ids unset, which logs CRITICAL at startup and returns 503.
+
+> ### ⚠️ Deploy order for production — MB-047
+> `GOOGLE_CLIENT_IDS` is **not set in production**. Because the fix fails closed, deploying this code to production before setting it will return **503 for every Google sign-in**.
+>
+> 1. Set in the production API service:
+>    `GOOGLE_CLIENT_IDS=1036192699896-i3buhij8mq2j8g06a9046t0pbvv3voe1.apps.googleusercontent.com,1036192699896-3orvss0jdjti8occh5ktjnffev0fkm68.apps.googleusercontent.com`
+>    (web id first, then iOS; both are public values already shipped in the app bundles)
+> 2. Confirm with `railway variables --service "MovieBoxing API" --environment production`
+> 3. Only then deploy.
+>
+> Until that deploy happens, production still accepts a Google ID token from any OAuth client. Setting the variable alone does **not** fix production, because the running code reads `GOOGLE_WEB_CLIENT_ID`; it does no harm either.
+
 **Still outstanding from the P0 round:** the TMDB token (MB-007) has NOT been rotated, and the repository is public, so the leaked token in git history is still live. Migrations 001 and 002 are applied to development only.
 
 ## 2. Backlog
@@ -47,7 +60,7 @@ Priorities: **P0** security, data integrity or core-flow breakage · **P1** func
 | MB-006 ✅ | P0 | Bug | API | Google sign-up: infinite loop and every username set to `"0"` | S |
 | MB-007 ✅ | P0 | Security | Web | TMDB bearer token hard-coded in client pages (rotate) | S |
 | MB-008 ✅ | P0 | Security | API | Public ops/test endpoints (box-office sync, snapshot, profanity) | S |
-| **MB-047** | **P0** | Security | API | **Google ID tokens accepted from any OAuth client (account takeover)** | S |
+| MB-047 ✅ | P0 | Security | API | Google ID tokens accepted from any OAuth client (account takeover) | S |
 | **MB-048** | **P1** | Data integrity | API | **No unique constraint on `Users.Email` / `Users.Username`** | M |
 | MB-009 | P1 | Data integrity | API | Trade accept doesn't re-verify ownership; auto-decline crosses leagues | M |
 | MB-010 | P1 | Data integrity | API | Teams can join or leave mid-draft/season; roster settings editable after draft | M |
@@ -325,10 +338,8 @@ Priorities: **P0** security, data integrity or core-flow breakage · **P1** func
 - **Where:** `movie-boxing-api/src/controllers/authController.ts:10` and the `verifyIdToken({ audience: process.env.GOOGLE_WEB_CLIENT_ID })` call in `syncGoogleUser`. Found while auditing Railway variables: **`GOOGLE_WEB_CLIENT_ID` is not set in the production environment**, so `audience` is `undefined`.
 - **Problem:** `google-auth-library` skips the audience check entirely when it is undefined — `oauth2client.js` guards it with `if (typeof requiredAudience !== 'undefined' && requiredAudience !== null)`. The endpoint therefore accepts **any ID token signed by Google, issued to any OAuth client in the world**, and trusts its `email` claim.
 - **Scenario:** A user signs into any unrelated app that uses Google Sign-In. That app (or anyone who obtains its ID tokens) POSTs the token to `/api/auth/sync-google`. The signature is genuinely Google's and the email matches the victim, so Movie Boxing issues that caller its own access and refresh tokens for the victim's account. Full account takeover, no password needed.
-- **Fix (order matters):**
-  1. Set `GOOGLE_WEB_CLIENT_ID` in the production environment **first**. The mobile app configures `webClientId`, so tokens carry the web client id as their audience (`src/context/AuthContext.tsx:28`). Accept an array of both the web and iOS client ids to be safe — both are public values, already in the client bundle.
-  2. Then make the code fail closed: refuse to verify when no audience is configured, rather than silently skipping the check.
-  Deploying step 2 before step 1 would break Google sign-in for everyone, so do not reverse them.
+- **Fixed on `develop`:** `GOOGLE_CLIENT_IDS` (comma-separated, web + iOS) is passed to `verifyIdToken` as an array; with none configured the endpoint returns 503 and logs CRITICAL instead of verifying with no audience. Verification failures return 401, a missing token 400.
+- **Production still needs the variable set before this deploys** — see the deploy-order box above. That ordering is the whole risk in this change.
 - **Also:** `syncGoogleUser` only reads `email`; MB-006 added the `email_verified` check.
 
 ### MB-048 · P1 · `Users.Email` and `Users.Username` are not unique
@@ -338,12 +349,14 @@ Priorities: **P0** security, data integrity or core-flow breakage · **P1** func
 - **Fix:** Apply `migrations/002_user_identity_uniqueness.sql` (run its three checks first — expect to find real collisions), then share one validator between `register` and `updateUser`, and make `login` resolve email and username separately rather than with `OR`.
 - **Related:** this is also the missing database backstop for MB-006 and MB-014.
 
-## 4. Recommended order (first sprint)
+## 4. Recommended order
 
-1. **Today:** MB-007 (rotate the TMDB token), MB-008 (lock the ops endpoints), MB-001, MB-002, MB-003. These are small, isolated authorization fixes with the highest risk.
-2. **This week:** MB-004 + MB-029 (constraints needed for the draft fix), MB-006, MB-005 + MB-015 + MB-016 (the verification flow end to end), MB-009, MB-012.
-3. **Before the next store submission:** MB-023, MB-024, MB-017, MB-018, MB-019, MB-020, MB-021, MB-030 (at least a green tsc/lint CI).
-4. **Then:** MB-010, MB-011, MB-022, MB-025/MB-042 (decide on web first), MB-026, MB-027, the remaining P2 items, then P3.
+All P0s except MB-007 are now fixed on `develop` and verified against staging. Production still runs the original `main`, so **every one of them is still live in production** until `develop` ships.
+
+1. **Before `develop` → `main`:** the deploy-order box above (`GOOGLE_CLIENT_IDS`), then MB-007 (rotate the TMDB token — note it is the same token the API uses, so swap `TMDB_API_KEY` in both Railway environments at the same time), then apply migrations 001 and 002 to production after running their checks.
+2. **Next on `develop`:** MB-048, MB-009, MB-012, MB-010, MB-011. MB-015/MB-016/MB-017 close the registration and verification flow on the client side, which pairs with the server work already done.
+3. **Before the next store submission:** MB-023, MB-024, MB-018, MB-019, MB-020, MB-021, MB-030 (at least a green tsc/lint CI).
+4. **Then:** MB-022, MB-025/MB-042 (decide on web first), MB-026, MB-027, the remaining P2 items, then P3.
 
 ## Appendix: static-check results (2026-12-08)
 
