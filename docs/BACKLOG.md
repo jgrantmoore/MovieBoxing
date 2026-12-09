@@ -26,25 +26,21 @@
 - **MB-004:** `pickMovie` validates and writes inside one transaction under `SELECT … FOR UPDATE` on the league row, and requires `IsDrafting`. DB uniqueness constraints are in `movie-boxing-api/migrations/001_teammovies_uniqueness.sql` — **not yet applied**: run the duplicate checks in that file first.
 - **MB-005:** `register` no longer issues tokens; `/auth/refresh` only serves verified users. Codes come from `crypto.randomInt`, and older codes are invalidated when a new one is sent. 5 failed verify attempts burn the outstanding codes (429). `/auth/resend-code` is now routed, with a 60 s cooldown. *(Attempt counters are in-memory: per instance, reset on restart.)*
 - **MB-006:** Google sign-up builds a valid, unique username from the email prefix (bounded loop), requires `email_verified`, and logs failures.
-- **MB-007:** The legacy web pages holding the TMDB token are deleted (`leaderboard`, `release-order`, `leagues/old`, `MovieCardOld`, `MovieHeader`). **You still need to rotate the TMDB token** (it remains in git history).
+- **MB-007:** The legacy web pages holding the TMDB token are deleted (`leaderboard`, `release-order`, `leagues/old`, `MovieCardOld`, `MovieHeader`), and the token is **rotated** — the old one now returns 401 from TMDB. The old token is still in git history, which is harmless now that it is revoked.
 - **MB-008:** `/movies/local-box-office-update`, `/movies/test-profane` and `/leagues/snapshot` require an admin (new `requireAdmin` middleware; set `ADMIN_USER_IDS`). The sync is single-flight and the endpoint returns JSON.
 
 **Verified on staging (2026-12-09).** All eight were exercised against the deployed development API and its own database with `npm run seed:dev && npm run smoke:p0` (`movie-boxing-api/scripts/smoke-p0.mjs`): 23 assertions, all passing. Before the fixed code was deployed the same suite failed 16 of them, so the tests do discriminate.
 
 **MB-047 fixed (2026-12-09), on `develop` only.** `/api/auth/sync-google` now verifies against an explicit list of accepted OAuth client ids (`GOOGLE_CLIENT_IDS`, web + iOS), and **fails closed** with 503 if none is configured rather than verifying with no audience. Rejections return 401 instead of 500. Verified on staging: missing, malformed and forged tokens are all refused and issue no session (27 assertions pass); the fail-closed path was verified locally with the ids unset, which logs CRITICAL at startup and returns 503.
 
-> ### ⚠️ Deploy order for production — MB-047
-> `GOOGLE_CLIENT_IDS` is **not set in production**. Because the fix fails closed, deploying this code to production before setting it will return **503 for every Google sign-in**.
+> ### ✅ Shipped to production 2026-12-09
+> `main` is at the merge commit carrying all of `develop`. `GOOGLE_CLIENT_IDS` was set in production **before** the deploy, so the fail-closed check passes and Google sign-in keeps working.
 >
-> 1. Set in the production API service:
->    `GOOGLE_CLIENT_IDS=1036192699896-i3buhij8mq2j8g06a9046t0pbvv3voe1.apps.googleusercontent.com,1036192699896-3orvss0jdjti8occh5ktjnffev0fkm68.apps.googleusercontent.com`
->    (web id first, then iOS; both are public values already shipped in the app bundles)
-> 2. Confirm with `railway variables --service "MovieBoxing API" --environment production`
-> 3. Only then deploy.
+> Verified against `api.movieboxing.com` after the deploy, read-only: `/health` 200; `/teams/swap`, `/teams/replace`, `/drafts/pick`, `/drafts/start`, `/movies/test-profane` and `/movies/local-box-office-update` all 401 without a token; `/auth/sync-google` returns 400 for a missing token and **401, not 503**, for a bad one; `/movies/search?q=dune` returns results, confirming the rotated TMDB key works. The website redeployed and `/leaderboard`, `/release-order` and `/leagues/old` now 404, so no page serves the old token any more.
 >
-> Until that deploy happens, production still accepts a Google ID token from any OAuth client. Setting the variable alone does **not** fix production, because the running code reads `GOOGLE_WEB_CLIENT_ID`; it does no harm either.
+> **MB-007 done:** the TMDB token is rotated. The old token returns 401 from TMDB, and the new one is set in both Railway environments and the local `.env`. It is the same TMDB account, a new token.
 
-**Still outstanding from the P0 round:** the TMDB token (MB-007) has NOT been rotated, and the repository is public, so the leaked token in git history is still live. Migrations 001 and 002 are applied to development only.
+**Still outstanding from the P0 round:** migrations 001 and 002 are applied to **development only**. Their checks were run against production and all six return zero violations, so they are safe to apply there, but the schema change needs its own go-ahead.
 
 ## 2. Backlog
 
@@ -351,9 +347,9 @@ Priorities: **P0** security, data integrity or core-flow breakage · **P1** func
 
 ## 4. Recommended order
 
-All P0s except MB-007 are now fixed on `develop` and verified against staging. Production still runs the original `main`, so **every one of them is still live in production** until `develop` ships.
+All ten P0s are fixed and **live in production** as of 2026-12-09. The one piece of the P0 round still outstanding is the database constraints.
 
-1. **Before `develop` → `main`:** the deploy-order box above (`GOOGLE_CLIENT_IDS`), then MB-007 (rotate the TMDB token — note it is the same token the API uses, so swap `TMDB_API_KEY` in both Railway environments at the same time), then apply migrations 001 and 002 to production after running their checks.
+1. **Outstanding:** apply migrations `001` and `002` to production. Every check was run there and all six return **zero violations**, so they are safe to apply, but the schema change still needs a go-ahead. The application does not depend on them — `pickMovie`'s row lock is what prevents double picks; the constraints are the backstop for the other write paths.
 2. **Next on `develop`:** MB-048, MB-009, MB-012, MB-010, MB-011. MB-015/MB-016/MB-017 close the registration and verification flow on the client side, which pairs with the server work already done.
 3. **Before the next store submission:** MB-023, MB-024, MB-018, MB-019, MB-020, MB-021, MB-030 (at least a green tsc/lint CI).
 4. **Then:** MB-022, MB-025/MB-042 (decide on web first), MB-026, MB-027, the remaining P2 items, then P3.
