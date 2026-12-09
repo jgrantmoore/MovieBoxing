@@ -57,6 +57,8 @@ ALTER TABLE "Users" DROP CONSTRAINT "UQ_Users_Username";
 
 Priorities: **P0** security, data integrity or core-flow breakage · **P1** functional bugs and release blockers · **P2** maintainability and hardening · **P3** cleanup and polish. Effort: S ≤ ½ day, M ≈ 1–2 days, L ≥ 3 days.
 
+Status markers: **✅** fixed and live in production · **◐** partly done, see the item for what is left · no marker: not started.
+
 | ID | Pri | Area | Package | Title | Effort |
 |---|---|---|---|---|---|
 | MB-001 ✅ | P0 | Security | API | Roster endpoints lack authorization (`assign-movie`, `swap`) | S |
@@ -68,7 +70,8 @@ Priorities: **P0** security, data integrity or core-flow breakage · **P1** func
 | MB-007 ✅ | P0 | Security | Web | TMDB bearer token hard-coded in client pages (rotate) | S |
 | MB-008 ✅ | P0 | Security | API | Public ops/test endpoints (box-office sync, snapshot, profanity) | S |
 | MB-047 ✅ | P0 | Security | API | Google ID tokens accepted from any OAuth client (account takeover) | S |
-| **MB-048** | **P1** | Data integrity | API | **No unique constraint on `Users.Email` / `Users.Username`** | M |
+| MB-048 ◐ | P1 | Data integrity | API | No unique constraint on `Users.Email` / `Users.Username` (DB half done) | M |
+| **MB-049** | **P2** | Bug | API | **`login` resolves email OR username and trusts `rows[0]`** | S |
 | MB-009 | P1 | Data integrity | API | Trade accept doesn't re-verify ownership; auto-decline crosses leagues | M |
 | MB-010 | P1 | Data integrity | API | Teams can join or leave mid-draft/season; roster settings editable after draft | M |
 | MB-011 | P1 | Bug | API | League winner calculation disagrees with leaderboard; missed cron = league never ends | M |
@@ -180,9 +183,11 @@ Priorities: **P0** security, data integrity or core-flow breakage · **P1** func
 - **Fix:** Validate `1 ≤ Slot ≤ roster size`. Require the slot to be occupied, if replacement is the intended rule.
 
 ### MB-014 · P1 · Profile update weaknesses
-- **Where:** `movie-boxing-api/src/controllers/userController.ts:205-268`.
-- **Problem:** The password changes without the current password, and existing refresh tokens stay valid. Username changes skip the format, length and uniqueness rules from `register`, so a duplicate surfaces as a 500.
-- **Fix:** Require `currentPassword`. Delete the user's `RefreshTokens` on password change. Share one username validator between register and update.
+- **Where:** `movie-boxing-api/src/controllers/userController.ts:205`.
+- **Problem:** The password changes without the current password, and existing refresh tokens stay valid. `updateUser` checks only for profanity — it skips the format, length and uniqueness rules that `register` applies (`authController.ts:236`).
+- **Correction to the original review, and a live regression as of 2026-12-09.** This item first claimed a duplicate username "surfaces as a 500". That was wrong when written: with no unique constraint, `updateUser` *silently created a second account sharing the username* — which is what made the squatting attack in MB-048 possible. Now that `002` is applied, the claim is finally true: the write hits `UQ_Users_Username` or `UQ_Users_Email`, Postgres raises, and `updateUser`'s catch-all returns a bare **500 "Internal server error."**
+- So the security hole is closed, but the error message is now wrong in a way a real user will hit by simply picking a taken username. The fix below changed from "nice to have" to user-facing.
+- **Fix:** Require `currentPassword`. Delete the user's `RefreshTokens` on password change. Share one username/email validator between `register` and `updateUser` so a collision returns 409 with a clear message instead of 500. Catch the constraint violation (Postgres `23505`) as a backstop rather than letting it reach the generic handler.
 
 ### MB-015 · P1 · Mobile calls endpoints that don't exist
 - **Where:** `MovieBoxingApp/app/(auth)/register.tsx:177` → `/auth/resend-code`; `MovieBoxingApp/app/_layout.tsx:43` → `/user/save-push-token`. The API has `resendCode` (`authController.ts:288`), but it isn't routed, and there's no push-token endpoint or table.
@@ -354,15 +359,28 @@ Priorities: **P0** security, data integrity or core-flow breakage · **P1** func
 - **Where:** `movie-boxing-api/migrations/000_baseline_schema.sql` — `"Users"` has a primary key on `"UserId"` and nothing else. Uniqueness is enforced only by the application, and only in `register` (`authController.ts:197`); `updateUser` (`userController.ts:205`) does not check at all.
 - **Scenario:** An attacker calls `PUT /api/user/update` and sets their username to the victim's **email address**. `login` matches with `WHERE "Email" = $1 OR "Username" = $1` and then takes `rows[0]`, so the victim's own email can now resolve to the attacker's row and the victim's password stops working. Two accounts can also simply share a username.
 - **Database half done:** `002` is applied in production and development; the three checks found no collisions. A second account can no longer take a username or email address.
-- **Still to do (application half):** share one validator between `register` and `updateUser` — `updateUser` will now fail with a raw constraint error instead of a clear message — and make `login` resolve email and username separately rather than with `OR`.
+- **Still to do (application half),** now tracked where it belongs: the friendly collision message in **MB-014**, and the `login` resolution in **MB-049**. Neither is a security hole any more — the database refuses the duplicate either way — but both are user-facing.
 - **Related:** this is also the missing database backstop for MB-006 and MB-014.
+
+### MB-049 · P2 · `login` resolves email or username in one query and trusts `rows[0]`
+
+- **Where:** `movie-boxing-api/src/controllers/authController.ts:163-165`:
+  ```sql
+  SELECT * FROM "Users" WHERE "Email" = $1 OR "Username" = $1
+  ```
+  followed by `const user = rows[0];`.
+- **Problem:** One identifier is matched against two different columns, and if more than one row comes back the code takes whichever Postgres returned first — an arbitrary choice, with no ordering. There is no "ambiguous identifier" path at all.
+- **Why it mattered:** this is the mechanism that made MB-048 exploitable. An attacker set their *username* to a victim's *email address*, the query matched both rows, and the victim's password was checked against the attacker's hash.
+- **Why it is now P2, not P0:** `UQ_Users_Email` and `UQ_Users_Username` are applied, so a single identifier can no longer match two rows **as long as both constraints stay in place**. The query is still wrong, just no longer reachable — the safety now lives entirely in the schema rather than in the code, which is a fragile place for it.
+- **Fix:** Resolve deliberately — treat an input containing `@` as an email and look it up in `"Email"` only, otherwise look up `"Username"` only. Keep it to a single row and reject anything else. Return the same generic failure for "no such user" and "wrong password", as it already does.
+- **Related:** MB-048 (the constraints that currently cover for this), MB-014.
 
 ## 4. Recommended order
 
 All ten P0s are fixed and **live in production** as of 2026-12-09. The one piece of the P0 round still outstanding is the database constraints.
 
 1. **The P0 round is closed.** All ten items are fixed and live in production, and the database constraints that back MB-004 and MB-048 are applied there.
-2. **Next on `develop`:** MB-048, MB-009, MB-012, MB-010, MB-011. MB-015/MB-016/MB-017 close the registration and verification flow on the client side, which pairs with the server work already done.
+2. **Next on `develop`:** MB-014 and MB-049 (the application half left over from MB-048 — both user-facing, both small), then MB-009, MB-012, MB-010, MB-011. MB-015/MB-016/MB-017 close the registration and verification flow on the client side, which pairs with the server work already done.
 3. **Before the next store submission:** MB-023, MB-024, MB-018, MB-019, MB-020, MB-021, MB-030 (at least a green tsc/lint CI).
 4. **Then:** MB-022, MB-025/MB-042 (decide on web first), MB-026, MB-027, the remaining P2 items, then P3.
 
