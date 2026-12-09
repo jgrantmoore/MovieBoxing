@@ -65,13 +65,28 @@ const cronOptions = {
   timezone: "America/New_York"
 };
 
+// Set ENABLE_CRON=false in non-production environments so they don't duplicate
+// the nightly TMDB sync or race production on the end-of-league snapshot.
+if (process.env.ENABLE_CRON === 'false') {
+    console.log('Cron: disabled (ENABLE_CRON=false)');
+} else {
+    //Runs at 11:00 PM EST every day to update movie data including box office
+    cron.schedule('0 23 * * *', () => syncMovieData(), cronOptions);
+    //Runs at 12:05 AM EST every day to snapshot box office for leagues that ended the previous day
+    cron.schedule('5 0 * * *', () => snapshotEndingLeagues(), cronOptions);
+    console.log(`Cron: scheduled (timezone ${cronOptions.timezone})`);
+}
 
-//Runs at 11:00 PM EST every day to update movie data including box office
-cron.schedule('0 3 * * *', () => syncMovieData());
-//Runs at 12:05 AM EST every day to snapshot box office for leagues that ended the previous day
-cron.schedule('5 4 * * *', () => snapshotEndingLeagues());
 app.get('/health', (req, res) => res.send('Movie Boxing API is Live!'));
 
 httpServer.listen(port, () => {
+    // Log which environment and database this process is bound to, so a
+    // misconfigured deploy is obvious in the first lines of the log.
+    console.log(
+        `Environment: name=${process.env.RAILWAY_ENVIRONMENT_NAME ?? 'local'} ` +
+        `node_env=${process.env.NODE_ENV ?? 'unset'} ` +
+        `db=${process.env.DB_HOST ?? 'unset'}:${process.env.DB_PORT ?? '?'}/${process.env.DB_NAME ?? '?'} ` +
+        `admins=[${process.env.ADMIN_USER_IDS ?? ''}]`
+    );
     console.log(`Server & Sockets running on port ${port}`);
 });

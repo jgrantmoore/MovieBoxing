@@ -25,8 +25,11 @@ yarn-debug.log*
 yarn-error.log*
 
 # local env files
-.env*.local
+# Ignore every env file (.env, .env.local, .env.development, ...) except the
+# committed .env.example templates.
 .env
+.env.*
+!.env.example
 
 # vercel
 .vercel

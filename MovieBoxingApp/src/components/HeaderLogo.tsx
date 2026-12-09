@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, Text, Image } from 'react-native';
+import { API_ENV_LABEL } from '../config';
 
 // Import your local assets - adjust paths as needed
 const BoxingGloveL = require('../../assets/images/boxingloveL.png');
@@ -23,6 +24,14 @@ export const HeaderLogo = () => {
         resizeMode="contain" 
         className="ml-2"
       />
+      {/* Only rendered when this build points somewhere other than production. */}
+      {API_ENV_LABEL && (
+        <View className="ml-2 px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/50">
+          <Text className="text-[9px] font-black text-amber-400 tracking-wider">
+            {API_ENV_LABEL}
+          </Text>
+        </View>
+      )}
     </View>
   );
 };
