@@ -12,6 +12,7 @@ import {
     ScrollView
 } from 'react-native';
 import { useAuth } from '../../src/context/AuthContext';
+import { API_BASE } from '../../src/config';
 import { Mail, Lock, Eye, EyeOff, ChevronRight } from 'lucide-react-native';
 import { useRouter, Stack } from 'expo-router';
 
@@ -59,7 +60,7 @@ export default function Login() {
 
         setIsSubmitting(true);
         try {
-            const response = await fetch('https://api.movieboxing.com/api/auth/login', {
+            const response = await fetch(`${API_BASE}/auth/login`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({

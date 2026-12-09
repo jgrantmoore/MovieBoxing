@@ -1,6 +1,7 @@
 import { storage } from '@/src/utils/storage';
+import { API_BASE } from '@/src/config';
 
-const BASE_URL = 'https://api.movieboxing.com/api';
+const BASE_URL = API_BASE;
 
 export const apiRequest = async <T = any>(
   endpoint: string,

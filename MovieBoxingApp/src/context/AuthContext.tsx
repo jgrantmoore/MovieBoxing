@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { storage } from '../utils/storage';
 import { GoogleSignin, statusCodes } from '../utils/googleAuth';
+import { API_BASE } from '../config';
 
 interface User {
     userId: string;
@@ -45,7 +46,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 const parsedUser = JSON.parse(userData);
 
                 try {
-                    const response = await fetch('https://api.movieboxing.com/api/auth/refresh', {
+                    const response = await fetch(`${API_BASE}/auth/refresh`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ refreshToken })
@@ -100,7 +101,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             if (!idToken) throw new Error("No ID Token received from Google");
 
             // Exchange the Google Token for our own JWTs
-            const response = await fetch('https://api.movieboxing.com/api/auth/sync-google', {
+            const response = await fetch(`${API_BASE}/auth/sync-google`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ token: idToken })
@@ -155,7 +156,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             }
 
             if (refreshToken) {
-                await fetch('https://api.movieboxing.com/api/auth/logout', {
+                await fetch(`${API_BASE}/auth/logout`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ refreshToken })

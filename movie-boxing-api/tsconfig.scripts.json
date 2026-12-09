@@ -1,0 +1,11 @@
+// Type-checks the one-off scripts in scripts/, which the build (tsconfig.json)
+// deliberately excludes because they live outside rootDir and are run with tsx.
+//   npx tsc --noEmit -p tsconfig.scripts.json
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": "."
+  },
+  "include": ["src", "scripts"]
+}

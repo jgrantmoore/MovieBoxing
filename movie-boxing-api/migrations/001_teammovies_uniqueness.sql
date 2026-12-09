@@ -21,16 +21,21 @@ HAVING COUNT(*) > 1;
 -- Apply once both checks are clean:
 BEGIN;
 
+-- 000_baseline_schema.sql empties search_path for the rest of the psql session,
+-- so set it explicitly: this file must work standalone and when chained after it.
+SET search_path = public;
+
 -- INITIALLY DEFERRED (checked at COMMIT) because acceptTrade swaps two movies with
 -- two separate UPDATEs; between them the same movie briefly sits on both teams.
 ALTER TABLE "TeamMovies"
     ADD CONSTRAINT "UQ_TeamMovies_League_Movie" UNIQUE ("LeagueId", "MovieId")
     DEFERRABLE INITIALLY DEFERRED;
 
--- DEFERRABLE so the single-statement slot swap in swapMovies (which updates two
--- rows' OrderDrafted at once) doesn't trip the constraint mid-statement.
+-- INITIALLY DEFERRED as well: swapMovies exchanges two rows' OrderDrafted in a
+-- single UPDATE, and Postgres checks a non-deferred unique constraint row by row,
+-- so the swap would trip it halfway through.
 ALTER TABLE "TeamMovies"
     ADD CONSTRAINT "UQ_TeamMovies_Team_Slot" UNIQUE ("TeamId", "OrderDrafted")
-    DEFERRABLE INITIALLY IMMEDIATE;
+    DEFERRABLE INITIALLY DEFERRED;
 
 COMMIT;
