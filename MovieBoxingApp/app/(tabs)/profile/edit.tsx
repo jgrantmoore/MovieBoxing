@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { useRouter, Stack } from 'expo-router';
 import { apiRequest } from '../../../src/api/client';
+import { storage } from '../../../src/utils/storage';
 import { useAuth } from '../../../src/context/AuthContext';
 import { Eye, EyeOff } from 'lucide-react-native';
 
@@ -23,6 +24,7 @@ export default function EditProfile() {
     const [formData, setFormData] = useState({
         name: session?.user?.displayName || '',
         username: session?.user?.username || '',
+        currentPassword: '',
         password: '',
         confirmPassword: ''
     });
@@ -83,23 +85,39 @@ export default function EditProfile() {
             return;
         }
 
+        // Whether the current password is required is the API's call, not
+        // ours: an account created through Google has no password yet and is
+        // setting a first one, so it has nothing to prove (MB-014). Send
+        // whatever was typed and let the API answer.
+
         setLoading(true);
         try {
             const payload: any = {};
             if (formData.name) payload.name = formData.name;
             if (formData.username) payload.username = formData.username.trim().toLowerCase();
-            if (formData.password) payload.password = formData.password;
+            if (formData.password) {
+                payload.password = formData.password;
+                if (formData.currentPassword) payload.currentPassword = formData.currentPassword;
+            }
 
-            await apiRequest('/user/update', {
+            const data = await apiRequest<any>('/user/update', {
                 method: 'PUT',
                 body: JSON.stringify(payload),
             });
 
+            // A password change revokes every refresh token and issues this
+            // device a new one. Store it, or the next refresh logs us out.
+            if (data?.refreshToken) {
+                await storage.setItemAsync('refreshToken', data.refreshToken);
+            }
+
             Alert.alert("Victory", "Profile updated successfully!", [
                 { text: "OK", onPress: () => router.back() }
             ]);
-        } catch (err) {
-            Alert.alert("Technical Foul", "Failed to update profile.");
+        } catch (err: any) {
+            // The API explains what was wrong (taken username, wrong current
+            // password); show that rather than a blanket failure.
+            Alert.alert("Technical Foul", err?.message || "Failed to update profile.");
         } finally {
             setLoading(false);
         }
@@ -196,6 +214,28 @@ export default function EditProfile() {
                                 </TouchableOpacity>
                             </View>
                         </View>
+
+                        {/* Current Password — only needed when changing it */}
+                        {formData.password.length > 0 && (
+                            <View className='mb-2'>
+                                <Text className="text-[10px] font-bold uppercase tracking-widest mb-2 text-neutral-400 ml-1">
+                                    Current Password
+                                </Text>
+                                <TextInput
+                                    value={formData.currentPassword}
+                                    onChangeText={(val) => setFormData({ ...formData, currentPassword: val })}
+                                    placeholder="••••••••"
+                                    placeholderTextColor="#404040"
+                                    secureTextEntry={!showPassword}
+                                    autoCapitalize="none"
+                                    className="w-full px-4 py-4 bg-black border border-neutral-800 rounded-2xl text-white font-bold"
+                                />
+                                <Text className="text-[10px] mt-2 italic text-neutral-500 ml-1">
+                                    Leave blank only if you signed up with Google and have never set
+                                    a password. Changing it signs out your other devices.
+                                </Text>
+                            </View>
+                        )}
 
                         {/* Confirm Password Field */}
                         <View className='mb-2'>

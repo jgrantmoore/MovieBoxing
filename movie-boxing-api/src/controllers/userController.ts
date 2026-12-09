@@ -1,7 +1,8 @@
 import type { Request, Response } from 'express';
 import { pool } from '../config/db.js';
 import * as bcrypt from 'bcrypt';
-import { isProfane } from '../utils/helpers.js';
+import crypto from 'crypto';
+import { isProfane, validateUsername, findIdentityConflict } from '../utils/helpers.js';
 
 /**
  * Fetch the top 5 movies owned by a user across all active leagues.
@@ -198,71 +199,167 @@ export const getUserStats = async (req: Request, res: Response) => {
     }
 };
 
+
 /**
- * Update user profile details (Name, Username, or Password).
- * PROTECTED: Requires authenticateToken
+ * Update user profile details (Display name, Username, or Password).
+ * PROTECTED: Requires authenticateToken + requireAuth
+ *
+ * MB-014 / MB-048. This endpoint used to accept any username with no format,
+ * length or uniqueness rules — only a profanity check. That is how an account
+ * could take the victim's email address as its username and break their login.
+ * It now shares register()'s rules (validateUsername), reports a collision as
+ * 409 rather than letting Postgres raise a 500, requires the current password
+ * before changing the password, and revokes other sessions when it changes.
  */
 export const updateUser = async (req: Request, res: Response) => {
     // 1. Get userId from the verified middleware
     const userId = req.user!.userId;
-    const { name, username, password } = req.body;
+    const { name, username, password, currentPassword } = req.body;
 
     if (name && isProfane(name)) {
         return res.status(400).send("Display name contains inappropriate language.");
-    }
-
-    if (username && isProfane(username)) {
-        return res.status(400).send("Username contains inappropriate language.");
     }
 
     if ((userId == 7) && (name || username)) {
         return res.status(403).send("Nick, you have lost naming privileges.");
     }
 
+    // 2. Validate the username with the same rules register() uses.
+    let parsedUsername: string | undefined;
+    if (username !== undefined && username !== null && String(username).trim() !== '') {
+        const check = validateUsername(username);
+        if (!check.ok) {
+            return res.status(400).send(check.message);
+        }
+        parsedUsername = check.value;
+    }
+
+    const wantsPasswordChange = typeof password === 'string' && password.length > 0;
+
+    if (!name && !parsedUsername && !wantsPasswordChange) {
+        return res.status(400).send("No update information provided.");
+    }
+
+    const client = await pool.connect();
+
     try {
+        // 3. Load the row we are about to change.
+        const existing = await client.query(
+            `SELECT "PasswordHash", "Username" FROM "Users" WHERE "UserId" = $1`,
+            [userId]
+        );
+
+        if (existing.rows.length === 0) {
+            return res.status(404).send("User not found.");
+        }
+
+        const currentHash = existing.rows[0].PasswordHash ?? existing.rows[0].passwordhash ?? null;
+        const currentUsername = existing.rows[0].Username ?? existing.rows[0].username ?? null;
+
+        // 4. A password change has to be proved with the current password.
+        //    Google-only accounts have no PasswordHash yet, so there is nothing
+        //    to prove — they are setting a first password, not replacing one.
+        if (wantsPasswordChange && currentHash) {
+            if (!currentPassword) {
+                return res.status(400).send("Enter your current password to change it.");
+            }
+            const matches = await bcrypt.compare(String(currentPassword), currentHash);
+            if (!matches) {
+                return res.status(403).send("Current password is incorrect.");
+            }
+        }
+
+        // 5. Uniqueness, so a collision is a clear 409 instead of a 500 from
+        //    UQ_Users_Username / UQ_Users_Email.
+        if (parsedUsername && parsedUsername !== currentUsername) {
+            const conflict = await findIdentityConflict({
+                username: parsedUsername,
+                excludeUserId: userId,
+            });
+            if (conflict) {
+                return res.status(409).send("This fighter name is already taken.");
+            }
+        }
+
         const updateFields: string[] = [];
         const values: any[] = [];
         let paramIndex = 1;
 
-        // 2. Dynamically build the SET clause
         if (name) {
             updateFields.push(`"DisplayName" = $${paramIndex++}`);
             values.push(name);
         }
-        if (username) {
-            // Basic sanitization for the username
-            const parsedUsername = username.trim().toLowerCase();
+        if (parsedUsername) {
             updateFields.push(`"Username" = $${paramIndex++}`);
             values.push(parsedUsername);
         }
-        if (password) {
+        if (wantsPasswordChange) {
             const hashedPassword = await bcrypt.hash(password, 12);
             updateFields.push(`"PasswordHash" = $${paramIndex++}`);
             values.push(hashedPassword);
         }
 
-        if (updateFields.length === 0) {
-            return res.status(400).send("No update information provided.");
-        }
-
-        // 3. Add UserId as the final parameter for the WHERE clause
         values.push(userId);
         const query = `
-            UPDATE "Users" 
-            SET ${updateFields.join(', ')} 
+            UPDATE "Users"
+            SET ${updateFields.join(', ')}
             WHERE "UserId" = $${paramIndex}
         `;
 
-        const result = await pool.query(query, values);
+        // 6. The write, plus session revocation, as one transaction.
+        let newRefreshToken: string | undefined;
 
-        if (result.rowCount === 0) {
-            return res.status(404).send("User not found.");
+        await client.query('BEGIN');
+        try {
+            const result = await client.query(query, values);
+
+            if (result.rowCount === 0) {
+                await client.query('ROLLBACK');
+                return res.status(404).send("User not found.");
+            }
+
+            if (wantsPasswordChange) {
+                // Every outstanding refresh token dies with the old password,
+                // then this caller gets a fresh one so the device it is signing
+                // in from stays signed in. Other devices have to log in again.
+                await client.query(`DELETE FROM "RefreshTokens" WHERE "UserId" = $1`, [userId]);
+
+                newRefreshToken = crypto.randomBytes(40).toString('hex');
+                const expiresAt = new Date();
+                expiresAt.setDate(expiresAt.getDate() + 30);
+
+                await client.query(
+                    `INSERT INTO "RefreshTokens" ("UserId", "Token", "ExpiresAt") VALUES ($1, $2, $3)`,
+                    [userId, newRefreshToken, expiresAt]
+                );
+            }
+
+            await client.query('COMMIT');
+        } catch (txErr) {
+            await client.query('ROLLBACK');
+            throw txErr;
         }
 
-        return res.status(200).send("User updated successfully.");
+        return res.status(200).json({
+            message: "User updated successfully.",
+            ...(parsedUsername ? { username: parsedUsername } : {}),
+            ...(newRefreshToken ? { refreshToken: newRefreshToken } : {}),
+        });
 
-    } catch (err) {
+    } catch (err: any) {
+        // Backstop: the uniqueness check above races, so the constraint can
+        // still fire. Report it as the collision it is, not a 500.
+        if (err?.code === '23505') {
+            const constraint = String(err.constraint || '');
+            if (constraint === 'UQ_Users_Email') {
+                return res.status(409).send("That email address is already in use.");
+            }
+            return res.status(409).send("This fighter name is already taken.");
+        }
+
         console.error('Update failed:', err);
         return res.status(500).send("Internal server error.");
+    } finally {
+        client.release();
     }
 };
