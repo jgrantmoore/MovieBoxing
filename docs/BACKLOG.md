@@ -29,6 +29,10 @@
 - **MB-007:** The legacy web pages holding the TMDB token are deleted (`leaderboard`, `release-order`, `leagues/old`, `MovieCardOld`, `MovieHeader`). **You still need to rotate the TMDB token** (it remains in git history).
 - **MB-008:** `/movies/local-box-office-update`, `/movies/test-profane` and `/leagues/snapshot` require an admin (new `requireAdmin` middleware; set `ADMIN_USER_IDS`). The sync is single-flight and the endpoint returns JSON.
 
+**Verified on staging (2026-12-09).** All eight were exercised against the deployed development API and its own database with `npm run seed:dev && npm run smoke:p0` (`movie-boxing-api/scripts/smoke-p0.mjs`): 23 assertions, all passing. Before the fixed code was deployed the same suite failed 16 of them, so the tests do discriminate.
+
+**Still outstanding from the P0 round:** the TMDB token (MB-007) has NOT been rotated, and the repository is public, so the leaked token in git history is still live. Migrations 001 and 002 are applied to development only.
+
 ## 2. Backlog
 
 Priorities: **P0** security, data integrity or core-flow breakage · **P1** functional bugs and release blockers · **P2** maintainability and hardening · **P3** cleanup and polish. Effort: S ≤ ½ day, M ≈ 1–2 days, L ≥ 3 days.
@@ -43,6 +47,8 @@ Priorities: **P0** security, data integrity or core-flow breakage · **P1** func
 | MB-006 ✅ | P0 | Bug | API | Google sign-up: infinite loop and every username set to `"0"` | S |
 | MB-007 ✅ | P0 | Security | Web | TMDB bearer token hard-coded in client pages (rotate) | S |
 | MB-008 ✅ | P0 | Security | API | Public ops/test endpoints (box-office sync, snapshot, profanity) | S |
+| **MB-047** | **P0** | Security | API | **Google ID tokens accepted from any OAuth client (account takeover)** | S |
+| **MB-048** | **P1** | Data integrity | API | **No unique constraint on `Users.Email` / `Users.Username`** | M |
 | MB-009 | P1 | Data integrity | API | Trade accept doesn't re-verify ownership; auto-decline crosses leagues | M |
 | MB-010 | P1 | Data integrity | API | Teams can join or leave mid-draft/season; roster settings editable after draft | M |
 | MB-011 | P1 | Bug | API | League winner calculation disagrees with leaderboard; missed cron = league never ends | M |
@@ -135,7 +141,7 @@ Priorities: **P0** security, data integrity or core-flow breakage · **P1** func
 
 ### MB-010 · P1 · League lifecycle guards
 - **Where:** `teamControllers.ts:96` (`createTeam`), `:167` (`deleteTeam`); `leagueController.ts:522` (`updateLeague`); mobile "leave league" at `MovieBoxingApp/src/components/FrontOfficeModal.tsx:236`.
-- **Problem:** Teams can join while `IsDrafting`, which changes `TotalTeams` and breaks the snake-order math in `pickMovie`, or after the draft with an empty roster. Owners can delete teams mid-draft or mid-season. What happens to `TeamMovies` and `TradeProposals` is unknown: either an FK error or orphaned rows, *needs verification* against the schema. Admins can change `StartingNumber`/`BenchNumber`/dates after the draft. There's no max-teams limit and no length limits on names.
+- **Problem:** Teams can join while `IsDrafting`, which changes `TotalTeams` and breaks the snake-order math in `pickMovie`, or after the draft with an empty roster. Owners can delete teams mid-draft or mid-season. **Confirmed against the schema:** `TeamMovies` and `TradeProposals` have no foreign keys at all, so deleting a team silently leaves orphaned rows rather than erroring. Admins can change `StartingNumber`/`BenchNumber`/dates after the draft. There's no max-teams limit and no length limits on names.
 - **Fix:** Define allowed transitions (open → drafting → active → finished) and enforce them in each endpoint. Disable the matching UI actions.
 
 ### MB-011 · P1 · Winner calculation and end-of-league snapshots
@@ -228,8 +234,9 @@ Priorities: **P0** security, data integrity or core-flow breakage · **P1** func
 - **Problem:** Hard-coded behaviour that targets one real user is unprofessional, and the messages reach clients.
 - **Fix:** Remove. If moderation is needed, add a `CanRename` flag or an admin moderation tool.
 
-### MB-029 · P2 · Schema, migrations and constraints
-- **Where:** No schema or migrations anywhere in the repo (the DB appears to have been migrated by hand; see the "DBeaver migration" comment at `movieController.ts:53`).
+### MB-029 · P2 · Schema, migrations and constraints  *(started)*
+- **Where:** The schema is now captured at `movie-boxing-api/migrations/000_baseline_schema.sql`, dumped from production. There is still no migration *runner* — files are applied by hand with `psql`.
+- **What the baseline revealed:** the only constraints in the entire database are primary keys, one index on `ContactRequests."UserId"`, and two foreign keys (`VerificationCodes.UserId`, `ContactRequests.UserId`). No uniqueness on `Users.Email`/`Username` (MB-048) or `Movies.TMDBId`, and no foreign keys between leagues, teams, picks and trades.
 - **Problem:** Correctness depends on constraints nobody can see. Several bugs above are only safe with uniqueness constraints.
 - **Fix:** Introduce migrations (node-pg-migrate, Kysely, Drizzle…), dump the current schema as the baseline, then add `UNIQUE TeamMovies(LeagueId, MovieId)`, `UNIQUE TeamMovies(TeamId, OrderDrafted)`, `UNIQUE Teams(LeagueId, OwnerUserId)`, `UNIQUE Movies(TMDBId)`, `UNIQUE Users(Username)` and `UNIQUE Users(Email)`, plus FK `ON DELETE` rules. *Verify the existing constraints first.*
 
@@ -312,6 +319,24 @@ Priorities: **P0** security, data integrity or core-flow breakage · **P1** func
 ### MB-046 · P3 · Column-casing fallbacks
 - Patterns like `row.LeagueId || row.leagueid` appear throughout the API. Quoted identifiers always return the declared casing, so the fallbacks are noise and can mask real bugs (`0`/`false` fall through to `undefined`, e.g. `HasDrafted: false || undefined`).
 - **Fix:** Drop the fallbacks, ideally alongside typed query results (MB-029/MB-031).
+
+### MB-047 · P0 · Google ID tokens are accepted from any OAuth client
+
+- **Where:** `movie-boxing-api/src/controllers/authController.ts:10` and the `verifyIdToken({ audience: process.env.GOOGLE_WEB_CLIENT_ID })` call in `syncGoogleUser`. Found while auditing Railway variables: **`GOOGLE_WEB_CLIENT_ID` is not set in the production environment**, so `audience` is `undefined`.
+- **Problem:** `google-auth-library` skips the audience check entirely when it is undefined — `oauth2client.js` guards it with `if (typeof requiredAudience !== 'undefined' && requiredAudience !== null)`. The endpoint therefore accepts **any ID token signed by Google, issued to any OAuth client in the world**, and trusts its `email` claim.
+- **Scenario:** A user signs into any unrelated app that uses Google Sign-In. That app (or anyone who obtains its ID tokens) POSTs the token to `/api/auth/sync-google`. The signature is genuinely Google's and the email matches the victim, so Movie Boxing issues that caller its own access and refresh tokens for the victim's account. Full account takeover, no password needed.
+- **Fix (order matters):**
+  1. Set `GOOGLE_WEB_CLIENT_ID` in the production environment **first**. The mobile app configures `webClientId`, so tokens carry the web client id as their audience (`src/context/AuthContext.tsx:28`). Accept an array of both the web and iOS client ids to be safe — both are public values, already in the client bundle.
+  2. Then make the code fail closed: refuse to verify when no audience is configured, rather than silently skipping the check.
+  Deploying step 2 before step 1 would break Google sign-in for everyone, so do not reverse them.
+- **Also:** `syncGoogleUser` only reads `email`; MB-006 added the `email_verified` check.
+
+### MB-048 · P1 · `Users.Email` and `Users.Username` are not unique
+
+- **Where:** `movie-boxing-api/migrations/000_baseline_schema.sql` — `"Users"` has a primary key on `"UserId"` and nothing else. Uniqueness is enforced only by the application, and only in `register` (`authController.ts:197`); `updateUser` (`userController.ts:205`) does not check at all.
+- **Scenario:** An attacker calls `PUT /api/user/update` and sets their username to the victim's **email address**. `login` matches with `WHERE "Email" = $1 OR "Username" = $1` and then takes `rows[0]`, so the victim's own email can now resolve to the attacker's row and the victim's password stops working. Two accounts can also simply share a username.
+- **Fix:** Apply `migrations/002_user_identity_uniqueness.sql` (run its three checks first — expect to find real collisions), then share one validator between `register` and `updateUser`, and make `login` resolve email and username separately rather than with `OR`.
+- **Related:** this is also the missing database backstop for MB-006 and MB-014.
 
 ## 4. Recommended order (first sprint)
 
