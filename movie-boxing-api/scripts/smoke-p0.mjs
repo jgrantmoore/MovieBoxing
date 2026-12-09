@@ -144,6 +144,30 @@ const main = async () => {
     r = await req('/auth/resend-code', { method: 'POST', body: { userId: newUserId } });
     check('resend-code route exists', r.status !== 404, `${r.status}`);
 
+    console.log('\n--- MB-047 Google token verification ---');
+    r = await req('/auth/sync-google', { method: 'POST', body: {} });
+    check('missing Google token is rejected', r.status === 400, `${r.status} ${r.text.slice(0, 60)}`);
+
+    r = await req('/auth/sync-google', { method: 'POST', body: { token: 'not-a-jwt' } });
+    check('malformed Google token is rejected with 401', r.status === 401, `${r.status} ${r.text.slice(0, 60)}`);
+
+    // Structurally valid JWT, signed with a key that is not Google's. Proves we
+    // reach signature verification and reject, rather than trusting the claims.
+    const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+    const forged = [
+        b64({ alg: 'RS256', kid: 'nope', typ: 'JWT' }),
+        b64({
+            iss: 'https://accounts.google.com',
+            aud: 'some-other-app.apps.googleusercontent.com',
+            sub: '1', email: 'admin@seed.test', email_verified: true,
+            exp: Math.floor(Date.now() / 1000) + 3600,
+        }),
+        'ZmFrZXNpZ25hdHVyZQ',
+    ].join('.');
+    r = await req('/auth/sync-google', { method: 'POST', body: { token: forged } });
+    check('forged token claiming a seeded user is rejected', r.status === 401, `${r.status} ${r.text.slice(0, 60)}`);
+    check('forged token did NOT return a session', !r.json?.accessToken, r.json?.accessToken ? 'TOKEN ISSUED' : 'no token issued');
+
     console.log('\n--- MB-008 admin-only endpoints ---');
     r = await req('/movies/test-profane?text=hello');
     check('admin endpoint rejects anonymous', r.status === 401, `${r.status}`);
