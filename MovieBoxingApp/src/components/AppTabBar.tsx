@@ -1,11 +1,11 @@
-import React, { useEffect } from 'react';
+import React from 'react';
 import { View, TouchableOpacity, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { Trophy, Home, User, ArrowRightLeft } from 'lucide-react-native';
 import { TourGuideZone } from 'rn-tourguide';
 import { tutorialScrollBridge } from '../utils/tutorialScrollBridge';
-import mobileAds, { BannerAd, BannerAdSize, TestIds } from 'react-native-google-mobile-ads';
+import { BannerAd, BannerAdSize, TestIds } from 'react-native-google-mobile-ads';
 
 const ICONS: Record<string, (color: string) => React.ReactNode> = {
     index: (color) => <Home color={color} size={24} />,
@@ -24,12 +24,7 @@ const LABELS: Record<string, string> = {
 export function AppTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
     const insets = useSafeAreaInsets();
     const TAB_ORDER = ['index', 'leagues', 'trades/index', 'profile/index'];
-    const adUnitId = __DEV__ ? TestIds.ADAPTIVE_BANNER : 'ca-app-pub-xxxxxxxxxxxxx/yyyyyyyyyyyyyy';
-
-    useEffect(() => {
-        // Initialize the SDK once at startup
-        mobileAds().initialize();
-    }, []);
+    const adUnitId = __DEV__ ? TestIds.ADAPTIVE_BANNER : 'ca-app-pub-1695673969939729/2758331710';
 
     return (
         /* Outer container stacks the navigation bar vertically above the banner ad */
@@ -126,8 +121,11 @@ export function AppTabBar({ state, descriptors, navigation }: BottomTabBarProps)
                 <BannerAd
                     unitId={adUnitId}
                     size={BannerAdSize.BANNER}
-                    requestOptions={{
-                        requestNonPersonalizedAdsOnly: true,
+                    onAdLoaded={() => {
+                        console.log('[BannerAd] Ad loaded successfully');
+                    }}
+                    onAdFailedToLoad={(error) => {
+                        console.warn('[BannerAd] Ad failed to load:', (error as any)?.code, error.message);
                     }}
                 />
             </View>

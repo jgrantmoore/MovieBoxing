@@ -209,7 +209,9 @@ export default function Dashboard() {
                 </TourGuideZone>
             </View>
 
-            <InlineAd />
+            <View collapsable={false} className="w-full items-center my-2">
+                <InlineAd />
+            </View>
 
             {/* Section 2: Active Leagues */}
             <View

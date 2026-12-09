@@ -1,23 +1,82 @@
-import React, { useContext, useState } from 'react';
+import React, { useContext, useState, useMemo } from 'react';
 import {
     View, Text, ScrollView, TouchableOpacity, TextInput,
     Alert, ActivityIndicator, Platform, Modal, Switch
 } from 'react-native';
 import { useRouter, Stack } from 'expo-router';
-import { Calendar, ShieldCheck, Info, ChevronLeft } from 'lucide-react-native';
-import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
-import { apiRequest } from '../../../../src/api/client'; // Adjust path to your API client
+import { Calendar, ShieldCheck, ChevronLeft, ArrowRight, ChevronDown, ChevronUp } from 'lucide-react-native';
+import DateTimePicker from '@react-native-community/datetimepicker';
+import { apiRequest } from '../../../../src/api/client';
 import { RefreshContext } from '@/src/context/RefreshContext';
 
 export default function CreateLeague() {
     const router = useRouter();
     const [loading, setLoading] = useState(false);
+    const [step, setStep] = useState(1);
     const { triggerRefresh } = useContext(RefreshContext);
+
+    const TOTAL_STEPS = 7;
+
+    // Helper: Get Labor Day for a given year (1st Monday of September)
+    const getLaborDay = (year: number) => {
+        const date = new Date(year, 8, 1); // Sept 1
+        const day = date.getDay();
+        const diff = day === 0 ? 1 : (8 - day) % 7;
+        return new Date(year, 8, 1 + diff);
+    };
+
+    // Calculate Dynamic Date Ranges
+    const presets = useMemo(() => {
+        const now = new Date();
+        const year = now.getFullYear();
+        const month = now.getMonth(); // 0-indexed (0 = Jan, 11 = Dec)
+
+        // 1. Summer: May 1 -> Labor Day
+        const summerStartStandard = new Date(year, 4, 1);
+        const summerEnd = getLaborDay(year);
+        let summerStart = summerStartStandard;
+        if (now >= summerStartStandard && now <= summerEnd) {
+            summerStart = new Date(now);
+        } else if (now > summerEnd) {
+            // Next year's summer if past this year's labor day
+            summerStart = new Date(year + 1, 4, 1);
+        }
+
+        // 2. Winter/Spring: Labor Day -> May 1
+        const winterStartStandard = getLaborDay(year);
+        const winterEnd = new Date(year + 1, 4, 1);
+        let winterStart = winterStartStandard;
+        if (now >= winterStartStandard && now <= winterEnd) {
+            winterStart = new Date(now);
+        }
+
+        // 3. Next Year: Jan 1 -> Dec 31
+        const nextYearStart = new Date(year + 1, 0, 1);
+        const nextYearEnd = new Date(year + 1, 11, 31);
+
+        // 4. Rest of Year: Now -> Dec 31
+        const restOfYearStart = new Date(now);
+        const restOfYearEnd = new Date(year, 11, 31);
+
+        return {
+            summer: { label: 'Summer Blockbuster', start: summerStart, end: summerEnd, desc: 'May through Labor Day' },
+            winter: { label: 'Fall / Winter Season', start: winterStart, end: winterEnd, desc: 'Labor Day through May 1' },
+            nextYear: { label: `Full Year ${year + 1}`, start: nextYearStart, end: nextYearEnd, desc: `Jan 1 - Dec 31, ${year + 1}` },
+            restOfYear: { label: `the Rest of ${year}`, start: restOfYearStart, end: restOfYearEnd, desc: `Today through Dec 31, ${year}` },
+            defaultType: month === 11 ? 'nextYear' : 'restOfYear'
+        };
+    }, []);
+
+    // Date State
+    const [selectedPreset, setSelectedPreset] = useState<string>(presets.defaultType);
+    const [startDate, setStartDate] = useState<Date>(presets[presets.defaultType as keyof typeof presets].start);
+    const [endDate, setEndDate] = useState<Date>(presets[presets.defaultType as keyof typeof presets].end);
+    const [showAdvancedDates, setShowAdvancedDates] = useState(false);
 
     // Form State
     const [formData, setFormData] = useState({
         LeagueName: '',
-        LeagueType: 'public', // Default to public
+        LeagueType: 'public',
         Password: '',
         StartingNumber: '5',
         BenchNumber: '3',
@@ -25,15 +84,18 @@ export default function CreateLeague() {
         FreeAgentsAllowed: true,
     });
 
-    const [startDate, setStartDate] = useState(new Date());
-    const [endDate, setEndDate] = useState(new Date(new Date().getFullYear(), 11, 31)); // Default Dec 31
-
     // Picker State
     const [pickerConfig, setPickerConfig] = useState<{
         visible: boolean,
         mode: 'start' | 'end',
         tempDate: Date
     }>({ visible: false, mode: 'start', tempDate: new Date() });
+
+    const applyPreset = (key: 'summer' | 'winter' | 'nextYear' | 'restOfYear') => {
+        setSelectedPreset(key);
+        setStartDate(presets[key].start);
+        setEndDate(presets[key].end);
+    };
 
     const openPicker = (mode: 'start' | 'end') => {
         setPickerConfig({
@@ -43,9 +105,29 @@ export default function CreateLeague() {
         });
     };
 
-    const handleCreate = async () => {
-        if (!formData.LeagueName) return Alert.alert("Error", "League name is required");
+    const handleNext = () => {
+        if (step === 1 && !formData.LeagueName.trim()) {
+            return Alert.alert("Required", "Please enter a league name to continue.");
+        }
+        if (step === 2 && formData.LeagueType === 'private' && !formData.Password.trim()) {
+            return Alert.alert("Required", "Please enter a join password for private leagues.");
+        }
+        if (step < TOTAL_STEPS) {
+            setStep((prev) => prev + 1);
+        } else {
+            handleCreate();
+        }
+    };
 
+    const handleBack = () => {
+        if (step > 1) {
+            setStep((prev) => prev - 1);
+        } else {
+            router.back();
+        }
+    };
+
+    const handleCreate = async () => {
         setLoading(true);
         try {
             const payload = {
@@ -54,8 +136,8 @@ export default function CreateLeague() {
                 StartDate: startDate.toISOString().split('T')[0],
                 EndDate: endDate.toISOString().split('T')[0],
                 JoinPassword: formData.LeagueType === 'private' ? formData.Password : null,
-                StartingNumber: parseInt(formData.StartingNumber),
-                BenchNumber: parseInt(formData.BenchNumber),
+                StartingNumber: parseInt(formData.StartingNumber, 10) || 0,
+                BenchNumber: parseInt(formData.BenchNumber, 10) || 0,
                 PreferredReleaseDate: formData.PreferredReleaseDate,
                 FreeAgentsAllowed: formData.FreeAgentsAllowed
             };
@@ -65,7 +147,7 @@ export default function CreateLeague() {
                 body: JSON.stringify(payload)
             });
 
-            triggerRefresh(); //trigger league list refresh on home screen
+            triggerRefresh();
             Alert.alert("Success", "Arena Created!");
             router.replace('/');
         } catch (err: any) {
@@ -78,13 +160,12 @@ export default function CreateLeague() {
     return (
         <View className="flex-1 bg-slate-950">
             <Stack.Screen options={{
-                title: "NEW ARENA",
+                title: "NEW LEAGUE",
                 headerStyle: { backgroundColor: '#020617' },
                 headerTintColor: '#fff',
                 headerLeft: () => (
                     <TouchableOpacity
-                        onPress={() => router.back()}
-                        // Fixed width/height + flex centering
+                        onPress={handleBack}
                         className="w-10 h-10 items-center justify-center pr-1"
                     >
                         <ChevronLeft color="white" size={28} />
@@ -92,153 +173,250 @@ export default function CreateLeague() {
                 )
             }} />
 
-            <ScrollView className="p-6"
+            {/* Step Progress Bar */}
+            <View className="px-6 pt-6">
+                <View className="flex-row justify-between items-center mb-2">
+                    <Text className="text-neutral-500 font-mono text-xs uppercase tracking-widest">
+                        Step {step} of {TOTAL_STEPS}
+                    </Text>
+                    <Text className="text-red-500 font-bold text-xs uppercase">
+                        {Math.round((step / TOTAL_STEPS) * 100)}%
+                    </Text>
+                </View>
+                <View className="h-1.5 w-full bg-neutral-900 rounded-full overflow-hidden">
+                    <View
+                        className="h-full bg-red-600 rounded-full"
+                        style={{ width: `${(step / TOTAL_STEPS) * 100}%` }}
+                    />
+                </View>
+            </View>
+
+            <ScrollView
+                className="flex-1 px-6 pt-8"
                 keyboardDismissMode="on-drag"
                 keyboardShouldPersistTaps="handled"
+                contentContainerStyle={{ flexGrow: 1, justifySpaceBetween: 'space-between' }}
             >
-                <Text className="text-4xl font-black text-white italic uppercase tracking-tighter mb-8">
-                    Create a New League
-                </Text>
+                <View className="flex-1 justify-center">
+                    {/* STEP 1: League Name */}
+                    {step === 1 && (
+                        <View className="bg-neutral-900 rounded-3xl p-6 border border-neutral-800">
+                            <Text className="text-neutral-400 text-xs font-bold uppercase mb-2">What is your league name?</Text>
+                            <TextInput
+                                className="text-white font-black italic text-2xl uppercase border-b border-neutral-800 pb-3"
+                                placeholder="THE MAIN EVENT"
+                                placeholderTextColor="#404040"
+                                autoFocus
+                                autoCapitalize="characters"
+                                autoCorrect={false}
+                                value={formData.LeagueName}
+                                onChangeText={(txt) => setFormData({ ...formData, LeagueName: txt.toUpperCase() })}
+                            />
+                        </View>
+                    )}
 
-                {/* Section: Identity */}
-                <View className="bg-neutral-900 rounded-3xl p-5 border border-neutral-800 mb-6">
-                    <Text className="text-neutral-400 text-[10px] font-bold uppercase mb-2">League Name</Text>
-                    <TextInput
-                        className="text-white font-black italic text-xl uppercase border-b border-neutral-800 pb-2"
-                        placeholder="THE MAIN EVENT"
-                        placeholderTextColor="#404040"
-                        value={formData.LeagueName}
-                        onChangeText={(txt) => setFormData({ ...formData, LeagueName: txt })}
-                    />
+                    {/* STEP 2: Privacy */}
+                    {step === 2 && (
+                        <View className="bg-neutral-900 rounded-3xl p-6 border border-neutral-800">
+                            <Text className="text-neutral-400 text-xs font-bold uppercase mb-4">League Privacy</Text>
+                            <View className="flex-row bg-neutral-800 p-1.5 rounded-2xl mb-6">
+                                <TouchableOpacity
+                                    onPress={() => setFormData({ ...formData, LeagueType: 'public' })}
+                                    className={`flex-1 py-3 rounded-xl items-center ${formData.LeagueType === 'public' ? 'bg-red-600' : ''}`}
+                                >
+                                    <Text className="text-white font-black italic text-sm">PUBLIC</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                    onPress={() => setFormData({ ...formData, LeagueType: 'private' })}
+                                    className={`flex-1 py-3 rounded-xl items-center ${formData.LeagueType === 'private' ? 'bg-red-600' : ''}`}
+                                >
+                                    <Text className="text-white font-black italic text-sm">PRIVATE</Text>
+                                </TouchableOpacity>
+                            </View>
 
-                    <View className="flex-row justify-between items-center mt-6">
-                        <View>
-                            <Text className="text-white font-black italic uppercase">Privacy</Text>
-                            <Text className="text-neutral-500 text-[10px] font-mono">
-                                {formData.LeagueType === 'private' ? 'Private (Require Password)' : 'Public (Open to All)'}
+                            <Text className="text-neutral-500 text-xs font-mono mb-4">
+                                {formData.LeagueType === 'private'
+                                    ? 'Private leagues require a passcode to join.'
+                                    : 'Public leagues are open to any player.'}
                             </Text>
-                        </View>
-                        <View className="flex-row bg-neutral-800 p-1 rounded-xl">
-                            <TouchableOpacity
-                                onPress={() => setFormData({ ...formData, LeagueType: 'public' })}
-                                className={`px-4 py-2 rounded-lg ${formData.LeagueType === 'public' ? 'bg-red-600' : ''}`}
-                            >
-                                <Text className="text-white font-bold text-xs">PUB</Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                                onPress={() => setFormData({ ...formData, LeagueType: 'private' })}
-                                className={`px-4 py-2 rounded-lg ${formData.LeagueType === 'private' ? 'bg-red-600' : ''}`}
-                            >
-                                <Text className="text-white font-bold text-xs">PVT</Text>
-                            </TouchableOpacity>
-                        </View>
-                    </View>
 
-                    {formData.LeagueType === 'private' && (
-                        <View className="mt-4 pt-4 border-t border-neutral-800">
-                            <Text className="text-neutral-400 text-[10px] font-bold uppercase mb-2">Join Password</Text>
-                            <View className="flex-row items-center">
-                                <ShieldCheck size={16} color="#737373" />
-                                <TextInput
-                                    secureTextEntry
-                                    className="flex-1 text-white font-mono ml-3 border-b border-neutral-800 pb-3"
-                                    placeholder="Required for entry"
-                                    placeholderTextColor="#404040"
-                                    value={formData.Password}
-                                    onChangeText={(txt) => setFormData({ ...formData, Password: txt })}
+                            {formData.LeagueType === 'private' && (
+                                <View className="pt-4 border-t border-neutral-800">
+                                    <Text className="text-neutral-400 text-xs font-bold uppercase mb-2">Set Password</Text>
+                                    <View className="flex-row items-center">
+                                        <ShieldCheck size={18} color="#737373" />
+                                        <TextInput
+                                            secureTextEntry
+                                            autoCapitalize="none"
+                                            autoCorrect={false}
+                                            className="flex-1 text-white font-mono ml-3 border-b border-neutral-800 pb-2 text-lg"
+                                            placeholder="Required passcode"
+                                            placeholderTextColor="#404040"
+                                            value={formData.Password}
+                                            onChangeText={(txt) => setFormData({ ...formData, Password: txt })}
+                                        />
+                                    </View>
+                                </View>
+                            )}
+                        </View>
+                    )}
+
+                    {/* STEP 3: Dates (Presets & Advanced Custom Options) */}
+                    {step === 3 && (
+                        <View className="bg-neutral-900 rounded-3xl p-6 border border-neutral-800">
+                            <Text className="text-neutral-400 text-xs font-bold uppercase mb-4">Season Schedule</Text>
+
+                            {/* Preset Options */}
+                            {(['restOfYear', 'summer', 'winter', 'nextYear'] as const).map((key) => {
+                                const preset = presets[key];
+                                const isSelected = selectedPreset === key && !showAdvancedDates;
+
+                                return (
+                                    <TouchableOpacity
+                                        key={key}
+                                        onPress={() => applyPreset(key)}
+                                        className={`p-4 rounded-2xl mb-3 border ${isSelected ? 'bg-red-950/40 border-red-600' : 'bg-neutral-800 border-neutral-700'}`}
+                                    >
+                                        <Text className={`uppercase font-black italic text-base ${isSelected ? 'text-red-500' : 'text-white'}`}>
+                                            {preset.label}
+                                        </Text>
+                                        <Text className="text-neutral-400 text-sm font-semibold italic">
+                                            {preset.start.toLocaleDateString()} – {preset.end.toLocaleDateString()}
+                                        </Text>
+                                    </TouchableOpacity>
+                                );
+                            })}
+
+                            {/* Collapsible Advanced Custom Dates Toggle */}
+                            <TouchableOpacity
+                                onPress={() => {
+                                    setShowAdvancedDates(!showAdvancedDates);
+                                    if (!showAdvancedDates) setSelectedPreset('custom');
+                                }}
+                                className="flex-row items-center justify-between mt-2 pt-4 border-t border-neutral-800"
+                            >
+                                <Text className="text-neutral-400 text-xs font-bold uppercase">Advanced Custom Dates</Text>
+                                {showAdvancedDates ? <ChevronUp size={16} color="#737373" /> : <ChevronDown size={16} color="#737373" />}
+                            </TouchableOpacity>
+
+                            {showAdvancedDates && (
+                                <View className="mt-4">
+                                    <TouchableOpacity
+                                        onPress={() => openPicker('start')}
+                                        className="bg-neutral-800 p-4 rounded-2xl mb-3 border border-neutral-700"
+                                    >
+                                        <Text className="text-neutral-400 text-[10px] font-bold uppercase mb-1">Start Date</Text>
+                                        <View className="flex-row items-center">
+                                            <Calendar size={18} color="#dc2626" />
+                                            <Text className="text-white font-mono text-base ml-3">{startDate.toLocaleDateString()}</Text>
+                                        </View>
+                                    </TouchableOpacity>
+
+                                    <TouchableOpacity
+                                        onPress={() => openPicker('end')}
+                                        className="bg-neutral-800 p-4 rounded-2xl border border-neutral-700"
+                                    >
+                                        <Text className="text-neutral-400 text-[10px] font-bold uppercase mb-1">End Date</Text>
+                                        <View className="flex-row items-center">
+                                            <Calendar size={18} color="#dc2626" />
+                                            <Text className="text-white font-mono text-base ml-3">{endDate.toLocaleDateString()}</Text>
+                                        </View>
+                                    </TouchableOpacity>
+                                </View>
+                            )}
+                        </View>
+                    )}
+
+                    {/* STEP 4: Active Roster */}
+                    {step === 4 && (
+                        <View className="bg-neutral-900 rounded-3xl p-6 border border-neutral-800 items-center">
+                            <Text className="text-neutral-400 text-md font-bold uppercase mb-2 text-center">How many starting movies per team?</Text>
+                            <Text className="text-neutral-300 text-sm font-mono mb-10 text-center">These movies' box office totals will combine to make up each team's score.</Text>
+                            <TextInput
+                                keyboardType="numeric"
+                                className="text-white font-black italic text-6xl text-center border-b-2 border-red-600 w-32 py-2"
+                                value={formData.StartingNumber}
+                                onChangeText={(txt) => setFormData({ ...formData, StartingNumber: txt })}
+                            />
+                        </View>
+                    )}
+
+                    {/* STEP 5: Bench Roster */}
+                    {step === 5 && (
+                        <View className="bg-neutral-900 rounded-3xl p-6 border border-neutral-800 items-center">
+                            <Text className="text-neutral-400 text-md font-bold uppercase mb-2 text-center">How many benched movies per team?</Text>
+                            <Text className="text-neutral-300 text-sm font-mono mb-10 text-center">These movies will not contribute to your scores, but can be swapped with an unreleased starting movie.</Text>
+                            <TextInput
+                                keyboardType="numeric"
+                                className="text-white font-black italic text-6xl text-center border-b-2 border-red-600 w-32 pb-2"
+                                value={formData.BenchNumber}
+                                onChangeText={(txt) => setFormData({ ...formData, BenchNumber: txt })}
+                            />
+                        </View>
+                    )}
+
+                    {/* STEP 6: Region Release Preference */}
+                    {step === 6 && (
+                        <View className="bg-neutral-900 rounded-3xl p-6 border border-neutral-800">
+                            <Text className="text-neutral-400 text-xs font-bold uppercase mb-2">Release Preference</Text>
+                            <Text className="text-neutral-500 text-xs font-mono mb-6">
+                                Choosing US will sometimes have Box Office numbers roll in before the movie releases internationally.
+                            </Text>
+
+                            <View className="flex-row bg-neutral-800 p-1.5 rounded-2xl">
+                                <TouchableOpacity
+                                    onPress={() => setFormData({ ...formData, PreferredReleaseDate: 'us' })}
+                                    className={`flex-1 py-4 rounded-xl items-center ${formData.PreferredReleaseDate === 'us' ? 'bg-neutral-700' : ''}`}
+                                >
+                                    <Text className="text-white font-black italic text-base">US RELEASE</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                    onPress={() => setFormData({ ...formData, PreferredReleaseDate: 'in' })}
+                                    className={`flex-1 py-4 rounded-xl items-center ${formData.PreferredReleaseDate === 'in' ? 'bg-neutral-700' : ''}`}
+                                >
+                                    <Text className="text-white font-black italic text-base">INTL RELEASE</Text>
+                                </TouchableOpacity>
+                            </View>
+                        </View>
+                    )}
+
+                    {/* STEP 7: Free Agency */}
+                    {step === 7 && (
+                        <View className="bg-neutral-900 rounded-3xl p-6 border border-neutral-800">
+                            <Text className="text-neutral-400 text-xs font-bold uppercase mb-2">Free Agency</Text>
+                            <Text className="text-neutral-500 text-xs font-mono mb-6">Allow mid-season pickups and drops?</Text>
+
+                            <View className="flex-row justify-between items-center bg-neutral-800 p-4 rounded-2xl">
+                                <Text className="text-white font-black italic uppercase text-lg">Allow Pickups</Text>
+                                <Switch
+                                    value={formData.FreeAgentsAllowed}
+                                    onValueChange={(val) => setFormData({ ...formData, FreeAgentsAllowed: val })}
+                                    trackColor={{ false: '#262626', true: '#dc2626' }}
                                 />
                             </View>
                         </View>
                     )}
                 </View>
 
-                {/* Section: Schedule */}
-                <Text className="text-neutral-500 font-black uppercase text-[10px] tracking-widest mb-4">Season Schedule</Text>
-                <View className="bg-neutral-900 rounded-3xl p-5 border border-neutral-800 mb-6 flex-row justify-between">
-                    <TouchableOpacity onPress={() => openPicker('start')} className="flex-1 mr-2">
-                        <Text className="text-neutral-400 text-[10px] font-bold uppercase mb-1">Start Date</Text>
-                        <View className="flex-row items-center">
-                            <Calendar size={14} color="#dc2626" />
-                            <Text className="text-white font-mono ml-2">{startDate.toLocaleDateString()}</Text>
-                        </View>
-                    </TouchableOpacity>
-
-                    <TouchableOpacity onPress={() => openPicker('end')} className="flex-1 ml-2">
-                        <Text className="text-neutral-400 text-[10px] font-bold uppercase mb-1">End Date</Text>
-                        <View className="flex-row items-center">
-                            <Calendar size={14} color="#dc2626" />
-                            <Text className="text-white font-mono ml-2">{endDate.toLocaleDateString()}</Text>
-                        </View>
+                {/* Bottom Navigation Control */}
+                <View className="py-8">
+                    <TouchableOpacity
+                        onPress={handleNext}
+                        disabled={loading}
+                        className="bg-red-600 py-5 rounded-2xl flex-row items-center justify-center shadow-lg shadow-red-600/20"
+                    >
+                        {loading ? (
+                            <ActivityIndicator color="white" />
+                        ) : (
+                            <>
+                                <Text className="text-white font-black uppercase italic text-lg tracking-widest mr-2">
+                                    {step === TOTAL_STEPS ? 'Ignite League' : 'Continue'}
+                                </Text>
+                                <ArrowRight color="white" size={20} />
+                            </>
+                        )}
                     </TouchableOpacity>
                 </View>
-
-                {/* Section: Roster Rules */}
-                <Text className="text-neutral-500 font-black uppercase text-[10px] tracking-widest mb-4">Roster Rules</Text>
-                <View className="bg-neutral-900 rounded-3xl p-5 border border-neutral-800 mb-6">
-                    <View className="flex-row justify-between mb-6">
-                        <View className="w-[45%]">
-                            <Text className="text-neutral-400 text-[10px] font-bold uppercase mb-2">Starting</Text>
-                            <TextInput
-                                keyboardType="numeric"
-                                className="text-white font-black italic text-3xl"
-                                value={formData.StartingNumber}
-                                onChangeText={(txt) => setFormData({ ...formData, StartingNumber: txt })}
-                            />
-                        </View>
-                        <View className="w-[45%]">
-                            <Text className="text-neutral-400 text-[10px] font-bold uppercase mb-2">Bench</Text>
-                            <TextInput
-                                keyboardType="numeric"
-                                className="text-white font-black italic text-3xl"
-                                value={formData.BenchNumber}
-                                onChangeText={(txt) => setFormData({ ...formData, BenchNumber: txt })}
-                            />
-                        </View>
-                    </View>
-
-                    <View className="flex-row justify-between items-center pt-4 border-t border-neutral-800">
-                        <View>
-                            <Text className="text-white font-black italic uppercase">Release Preference</Text>
-                            <Text className="text-neutral-500 text-[10px] font-mono max-w-[75%]">Choosing US will sometimes have Box Office numbers roll in before the movie releases</Text>
-                        </View>
-                        <View className="flex-row bg-neutral-800 p-1 rounded-xl">
-                            <TouchableOpacity
-                                onPress={() => setFormData({ ...formData, PreferredReleaseDate: 'us' })}
-                                className={`px-3 py-1 rounded-lg ${formData.PreferredReleaseDate === 'us' ? 'bg-neutral-600' : ''}`}
-                            >
-                                <Text className="text-white font-bold text-[10px]">US</Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                                onPress={() => setFormData({ ...formData, PreferredReleaseDate: 'in' })}
-                                className={`px-3 py-1 rounded-lg ${formData.PreferredReleaseDate === 'in' ? 'bg-neutral-600' : ''}`}
-                            >
-                                <Text className="text-white font-bold text-[10px]">INTL</Text>
-                            </TouchableOpacity>
-                        </View>
-                    </View>
-
-                    <View className="flex-row justify-between items-center pt-4 mt-4 border-t border-neutral-800">
-                        <View>
-                            <Text className="text-white font-black italic uppercase">Free Agency</Text>
-                            <Text className="text-neutral-500 text-[10px] font-mono">Allow mid-season pickups</Text>
-                        </View>
-                        <Switch
-                            value={formData.FreeAgentsAllowed}
-                            onValueChange={(val) => setFormData({ ...formData, FreeAgentsAllowed: val })}
-                            trackColor={{ false: '#262626', true: '#dc2626' }}
-                        />
-                    </View>
-                </View>
-
-                <TouchableOpacity
-                    onPress={handleCreate}
-                    disabled={loading}
-                    className="bg-red-600 py-5 rounded-2xl flex-row items-center justify-center shadow-lg shadow-red-600/20 mb-12"
-                >
-                    {loading ? <ActivityIndicator color="white" /> : (
-                        <Text className="text-white font-black uppercase italic text-lg tracking-widest">Ignite League</Text>
-                    )}
-                </TouchableOpacity>
             </ScrollView>
 
             {/* Date Picker Modal */}
