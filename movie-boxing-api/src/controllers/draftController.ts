@@ -9,19 +9,47 @@ import { io } from '../index.js';
  */
 export const pickMovie = async (req: Request, res: Response) => {
     const ownerUserId = req.user!.userId;
-    const { TeamId, tmdbId } = req.body;
+    const TeamId = Number(req.body.TeamId);
+    const { tmdbId } = req.body;
 
     if (!TeamId || tmdbId === undefined) {
         return res.status(400).send("Missing TeamId or tmdbId");
     }
 
+    let movie: any;
+    try {
+        // Resolve (or create) the movie before opening the transaction: this may call TMDB.
+        movie = await getMovieData(tmdbId);
+    } catch (error: any) {
+        console.error(`Pick Error (movie lookup): ${error.message}`);
+        return res.status(400).send("Could not find that movie.");
+    }
+    const internalMovieId = movie.MovieId || movie.movieid;
+
     const client = await pool.connect();
+    let inTransaction = false;
 
     try {
-        const movie = await getMovieData(tmdbId);
-        const internalMovieId = movie.MovieId || movie.movieid;
+        await client.query('BEGIN');
+        inTransaction = true;
 
-        // 1. Get Stats and calculate Current Turn
+        // 1. Lock the league row so concurrent picks are serialized.
+        //    Every pick in a league must take this lock before validating the turn.
+        const lockRes = await client.query(
+            `SELECT l."LeagueId"
+             FROM "Leagues" l
+             JOIN "Teams" t ON t."LeagueId" = l."LeagueId"
+             WHERE t."TeamId" = $1
+             FOR UPDATE OF l`,
+            [TeamId]
+        );
+
+        if (lockRes.rows.length === 0) {
+            await client.query('ROLLBACK');
+            return res.status(404).send("Team or Movie not found");
+        }
+
+        // 2. Get Stats and calculate Current Turn (now consistent under the lock)
         const validationQuery = `
             SELECT 
                 (SELECT COUNT(*) FROM "TeamMovies" WHERE "LeagueId" = l."LeagueId" AND "MovieId" = $1) as "AlreadyPicked",
@@ -30,6 +58,7 @@ export const pickMovie = async (req: Request, res: Response) => {
                 t."OwnerUserId", t."DraftOrder",
                 l."StartingNumber", l."BenchNumber", l."LeagueId",
                 l."StartDate", l."EndDate", l."PreferredReleaseDate",
+                l."IsDrafting", l."HasDrafted",
                 l."DraftUsersTurn" as "CurrentPickPosition",
                 m."USReleaseDate", m."InternationalReleaseDate"
             FROM "Teams" t
@@ -41,7 +70,15 @@ export const pickMovie = async (req: Request, res: Response) => {
         const valRes = await client.query(validationQuery, [internalMovieId, TeamId]);
         const stats = valRes.rows[0];
 
-        if (!stats) return res.status(404).send("Team or Movie not found");
+        if (!stats) {
+            await client.query('ROLLBACK');
+            return res.status(404).send("Team or Movie not found");
+        }
+
+        if (!stats.IsDrafting || stats.HasDrafted) {
+            await client.query('ROLLBACK');
+            return res.status(400).send("This league is not currently drafting.");
+        }
 
         const leagueId = stats.LeagueId;
         const currentPickPosition = parseInt(stats.CurrentPickPosition);
@@ -49,7 +86,7 @@ export const pickMovie = async (req: Request, res: Response) => {
         const userDraftOrder = parseInt(stats.DraftOrder);
         const currentPicksCount = parseInt(stats.CurrentPicks);
 
-        // 2. VERIFY CURRENT TURN (SNAKE LOGIC)
+        // 3. VERIFY CURRENT TURN (SNAKE LOGIC)
         const currentRound = Math.ceil(currentPickPosition / totalTeams);
         const isCurrentRoundEven = currentRound % 2 === 0;
         const relativePos = (currentPickPosition - 1) % totalTeams;
@@ -58,27 +95,30 @@ export const pickMovie = async (req: Request, res: Response) => {
             ? (totalTeams - relativePos)
             : (relativePos + 1);
 
-        if (userDraftOrder !== expectedOrder || stats.OwnerUserId !== ownerUserId) {
+        if (userDraftOrder !== expectedOrder || Number(stats.OwnerUserId) !== ownerUserId) {
+            await client.query('ROLLBACK');
             return res.status(403).send("It is not your turn to draft.");
         }
 
-        // 3. Roster & Date Validations
-        if (parseInt(stats.AlreadyPicked) > 0) return res.status(400).send("Movie already taken");
+        // 4. Roster & Date Validations
+        if (parseInt(stats.AlreadyPicked) > 0) {
+            await client.query('ROLLBACK');
+            return res.status(400).send("Movie already taken");
+        }
 
         const maxRosterSize = stats.StartingNumber + stats.BenchNumber;
         if (currentPicksCount >= maxRosterSize) {
+            await client.query('ROLLBACK');
             return res.status(400).send("Roster full");
         }
 
         const releaseDate = new Date(stats.PreferredReleaseDate === 'us' ? stats.USReleaseDate : stats.InternationalReleaseDate);
         if (releaseDate < new Date(stats.StartDate) || releaseDate > new Date(stats.EndDate)) {
+            await client.query('ROLLBACK');
             return res.status(400).send("Movie release date outside league window");
         }
 
-        // 4. TRANSACTIONAL UPDATE
-        await client.query('BEGIN');
-
-        // A. Insert the Pick
+        // 5. Insert the Pick
         const rosterSlot = currentPicksCount + 1;
         const isBench = currentPicksCount >= stats.StartingNumber;
 
@@ -88,7 +128,7 @@ export const pickMovie = async (req: Request, res: Response) => {
         `;
         await client.query(insertPick, [TeamId, internalMovieId, !isBench, rosterSlot, leagueId]);
 
-        // B. Advance Global Draft Position or Finish League
+        // 6. Advance Global Draft Position or Finish League
         const nextPickPosition = currentPickPosition + 1;
         const maxGlobalPicks = totalTeams * maxRosterSize;
 
@@ -113,8 +153,9 @@ export const pickMovie = async (req: Request, res: Response) => {
         }
 
         await client.query('COMMIT');
+        inTransaction = false;
 
-        // 5. Broadcast to Arena
+        // 7. Broadcast to Arena
         io.to(`league_${leagueId}`).emit("draftUpdate", {
             lastPick: movie.Title,
             nextPick: isLastPick ? currentPickPosition : nextPickPosition,
@@ -128,7 +169,7 @@ export const pickMovie = async (req: Request, res: Response) => {
         });
 
     } catch (error: any) {
-        await client.query('ROLLBACK');
+        if (inTransaction) await client.query('ROLLBACK');
         console.error(`Pick Error: ${error.message}`);
         return res.status(500).send("Internal server error");
     } finally {
@@ -142,48 +183,89 @@ export const pickMovie = async (req: Request, res: Response) => {
  * and toggles IsDrafting to true.
  */
 export const startDraft = async (req: Request, res: Response) => {
-    const { leagueId, newOrder } = req.body; // newOrder is the array from frontend
+    const userId = req.user!.userId;
+    const leagueId = Number(req.body.leagueId ?? req.query.id);
+    const { newOrder } = req.body; // newOrder: [{ teamId, order }]
+
+    if (!leagueId) {
+        return res.status(400).send("League ID is required.");
+    }
+
     const client = await pool.connect();
+    let inTransaction = false;
 
     try {
         await client.query('BEGIN');
+        inTransaction = true;
 
-        // 1. Update the Draft Order for all teams in the league
-        if (newOrder && Array.isArray(newOrder)) {
-            const orderPromises = newOrder.map(item => {
-                return client.query(
+        // 1. Lock the league and verify the caller is its admin and it hasn't drafted yet
+        const leagueRes = await client.query(
+            `SELECT "AdminUserId", "IsDrafting", "HasDrafted" FROM "Leagues" WHERE "LeagueId" = $1 FOR UPDATE`,
+            [leagueId]
+        );
+        const league = leagueRes.rows[0];
+
+        if (!league) {
+            await client.query('ROLLBACK');
+            return res.status(404).send("League not found.");
+        }
+        if (Number(league.AdminUserId) !== userId) {
+            await client.query('ROLLBACK');
+            return res.status(403).send("Only the league admin can start the draft.");
+        }
+        if (league.IsDrafting || league.HasDrafted) {
+            await client.query('ROLLBACK');
+            return res.status(409).send("This league's draft has already started.");
+        }
+
+        // 2. Update the Draft Order: must cover every team exactly once with orders 1..N
+        if (newOrder !== undefined) {
+            const teamsRes = await client.query(
+                'SELECT "TeamId" FROM "Teams" WHERE "LeagueId" = $1',
+                [leagueId]
+            );
+            const leagueTeamIds = new Set(teamsRes.rows.map((r: any) => Number(r.TeamId)));
+            const orderTeamIds = Array.isArray(newOrder) ? newOrder.map((i: any) => Number(i?.teamId)) : [];
+            const orders = Array.isArray(newOrder) ? newOrder.map((i: any) => Number(i?.order)).sort((a, b) => a - b) : [];
+
+            const isValidOrder =
+                Array.isArray(newOrder) &&
+                newOrder.length === leagueTeamIds.size &&
+                new Set(orderTeamIds).size === orderTeamIds.length &&
+                orderTeamIds.every(id => leagueTeamIds.has(id)) &&
+                orders.every((o, idx) => o === idx + 1);
+
+            if (!isValidOrder) {
+                await client.query('ROLLBACK');
+                return res.status(400).send("Draft order must list every team in the league exactly once, numbered 1 to N.");
+            }
+
+            for (const item of newOrder) {
+                await client.query(
                     `UPDATE "Teams" SET "DraftOrder" = $1 WHERE "TeamId" = $2 AND "LeagueId" = $3`,
-                    [item.order, item.teamId, leagueId]
+                    [Number(item.order), Number(item.teamId), leagueId]
                 );
-            });
-            await Promise.all(orderPromises);
+            }
         }
 
-        // 2. Flip the League status and set the turn to 1
-        const startLeagueQuery = `
-            UPDATE "Leagues" 
-            SET "IsDrafting" = true, 
-                "DraftUsersTurn" = 1 
-            WHERE "LeagueId" = $1 
-            RETURNING *
-        `;
-        const result = await client.query(startLeagueQuery, [leagueId]);
-
-        if (result.rowCount === 0) {
-            throw new Error("League not found");
-        }
+        // 3. Flip the League status and set the turn to 1
+        await client.query(
+            `UPDATE "Leagues" SET "IsDrafting" = true, "DraftUsersTurn" = 1 WHERE "LeagueId" = $1`,
+            [leagueId]
+        );
 
         await client.query('COMMIT');
+        inTransaction = false;
 
-        // 3. Optional: Broadcast via Socket that the draft has begun
+        // 4. Broadcast via Socket that the draft has begun
         io.to(`league_${leagueId}`).emit("draftStarted", { leagueId });
 
         return res.status(200).json({ success: true });
 
     } catch (error: any) {
-        await client.query('ROLLBACK');
+        if (inTransaction) await client.query('ROLLBACK');
         console.error("Start Draft Error:", error);
-        return res.status(500).send(error.message || "Failed to start draft");
+        return res.status(500).send("Failed to start draft");
     } finally {
         client.release();
     }

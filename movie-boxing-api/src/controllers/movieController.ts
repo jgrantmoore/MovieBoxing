@@ -1,7 +1,7 @@
 import { type Request, type Response } from 'express';
 import { pool } from '../config/db.js';
 import { getMovieData, isProfane } from '../utils/helpers.js';
-import { syncMovieData } from '../services/movieService.js';
+import { syncMovieData, isMovieSyncRunning } from '../services/movieService.js';
 
 /**
  * Get Movie info using internal ID or TMDB id.
@@ -69,9 +69,12 @@ export const getMovies = async (req: Request, res: Response) => {
  * This is a TEST ENDPOINT
  */
 export const localBoxOfficeUpdate = async (req: Request, res: Response) => {
+    if (isMovieSyncRunning()) {
+        return res.status(409).json({ message: "A movie sync is already running." });
+    }
     // Run the service logic
-    await syncMovieData(); 
-    return res.status(200).send("Update manually triggered and completed.");
+    await syncMovieData();
+    return res.status(200).json({ message: "Update manually triggered and completed." });
 };
 
 /**

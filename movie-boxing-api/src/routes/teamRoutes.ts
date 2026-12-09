@@ -25,9 +25,9 @@ router.get('/my-teams', authenticateToken, requireAuth, getUserTeamsAndPicks);
 // GET /api/teams/profile?userId=123
 router.get('/profile', authenticateToken, getTeamsByUserId);
 // POST /api/teams/replace
-router.post('/replace', authenticateToken, replaceMovie);
+router.post('/replace', authenticateToken, requireAuth, replaceMovie);
 // POST /api/teams/swap
-router.post('/swap', authenticateToken, swapMovies);
+router.post('/swap', authenticateToken, requireAuth, swapMovies);
 // PUT /api/teams/update?id=X
 router.put('/update', authenticateToken, requireAuth, updateTeam);
 // DELETE /api/teams/clear-slot?id=X

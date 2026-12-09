@@ -10,7 +10,7 @@ import { createLeague,
     searchLeagues,
     updateLeague
 } from '../controllers/leagueController.js';
-import { authenticateToken, requireAuth } from '../middleware/auth.js';
+import { authenticateToken, requireAuth, requireAdmin } from '../middleware/auth.js';
 
 const router = Router();
 
@@ -32,8 +32,8 @@ router.get('/my', authenticateToken, requireAuth, getMyLeagues);
 router.get('/search', authenticateToken, searchLeagues);
 // /api/leagues/update?id=X
 router.put('/update', authenticateToken, requireAuth, updateLeague);
-// /api/leagues/snapshot (TEST ENDPOINT)
-router.get('/snapshot', leagueSnapshotUpdate);
+// /api/leagues/snapshot (admin only)
+router.get('/snapshot', authenticateToken, requireAuth, requireAdmin, leagueSnapshotUpdate);
 
 
 export default router;

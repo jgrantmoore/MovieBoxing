@@ -18,6 +18,7 @@ export default function TabLayout() {
         headerTitleStyle: { fontWeight: '900' },
         headerTitleAlign: 'center',
         headerTitle: () => <HeaderLogo />,
+        headerBackButtonDisplayMode: "minimal"
       }}
     >
       <Tabs.Screen

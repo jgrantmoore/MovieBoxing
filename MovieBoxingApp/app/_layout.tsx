@@ -4,7 +4,13 @@ import { storage } from '../src/utils/storage';
 import { useEffect, useState } from 'react';
 import { registerForPushNotificationsAsync } from '../src/utils/notifications';
 import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
-import { useColorScheme } from 'react-native';
+import { useColorScheme, Platform } from 'react-native';
+import mobileAds from 'react-native-google-mobile-ads';
+import {
+  getTrackingPermissionsAsync,
+  requestTrackingPermissionsAsync,
+  PermissionStatus,
+} from 'expo-tracking-transparency';
 import { apiRequest } from '../src/api/client';
 import { DashboardTutorial } from '@/src/components/DashboardTutorial';
 // 1. Swapped out the copilot provider import
@@ -45,6 +51,37 @@ function RootLayoutNav() {
     };
 
     setupNotifications();
+  }, []);
+
+  // Initialize App Tracking Transparency & AdMob
+  useEffect(() => {
+    const initTrackingAndAds = async () => {
+      try {
+        if (Platform.OS === 'ios') {
+          const { status } = await getTrackingPermissionsAsync();
+          if (status === PermissionStatus.UNDETERMINED) {
+            const result = await requestTrackingPermissionsAsync();
+            console.log('[ATT] Tracking authorization result:', result.status);
+          } else {
+            console.log('[ATT] Existing tracking authorization status:', status);
+          }
+        }
+
+        // Configure test devices before initializing SDK
+        await mobileAds().setRequestConfiguration({
+          // 'EMULATOR' ensures simulators always get test ads
+          // You can also add physical test device IDs to this array
+          testDeviceIdentifiers: ['EMULATOR'],
+        });
+
+        const adapterStatuses = await mobileAds().initialize();
+        console.log('[AdMob] SDK initialized successfully:', adapterStatuses);
+      } catch (err) {
+        console.error('[AdMob / ATT] Initialization error:', err);
+      }
+    };
+
+    initTrackingAndAds();
   }, []);
 
   //Route to register if first launch, otherwise route based on auth status

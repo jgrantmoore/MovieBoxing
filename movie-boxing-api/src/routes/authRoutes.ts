@@ -1,6 +1,5 @@
 import { Router } from 'express';
-import { login, register, syncGoogleUser, checkUsername, logout, refresh, verifyEmail } from '../controllers/authController.js';
-import { ref } from 'process';
+import { login, register, syncGoogleUser, checkUsername, logout, refresh, verifyEmail, resendCode } from '../controllers/authController.js';
 
 
 const router = Router();
@@ -22,5 +21,7 @@ router.post('/logout', logout);
 router.post('/refresh', refresh);
 // POST /api/auth/verify-email
 router.post('/verify-email', verifyEmail);
+// POST /api/auth/resend-code
+router.post('/resend-code', resendCode);
 
 export default router;

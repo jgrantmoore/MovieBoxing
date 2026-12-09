@@ -1,6 +1,18 @@
 import { pool } from '../config/db.js';
 
+// Single-flight guard: the sync takes minutes, so never run two at once.
+let syncInProgress = false;
+
+export function isMovieSyncRunning() {
+    return syncInProgress;
+}
+
 export async function syncMovieData() {
+    if (syncInProgress) {
+        console.log('Cron Job: Movie Sync already running, skipping.');
+        return;
+    }
+    syncInProgress = true;
     console.log('Cron Job: Starting Daily Movie Sync...');
 
     try {
@@ -101,5 +113,7 @@ export async function syncMovieData() {
         console.log('Cron Job: Movie Sync Finished.');
     } catch (err) {
         console.error('Critical Cron Failure:', err);
+    } finally {
+        syncInProgress = false;
     }
 }

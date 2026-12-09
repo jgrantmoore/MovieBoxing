@@ -48,3 +48,20 @@ export const requireAuth = (req: Request, res: Response, next: NextFunction) => 
     }
     next();
 };
+
+/**
+ * REQUIRE ADMIN: Blocks the request unless the authenticated user is a site admin.
+ * Admins are listed by UserId in the ADMIN_USER_IDS env var (comma-separated, e.g. "1,42").
+ * Use after authenticateToken + requireAuth for ops/maintenance endpoints.
+ */
+export const requireAdmin = (req: Request, res: Response, next: NextFunction) => {
+    const adminIds = (process.env.ADMIN_USER_IDS || '')
+        .split(',')
+        .map(id => Number(id.trim()))
+        .filter(id => Number.isInteger(id) && id > 0);
+
+    if (!req.user || !adminIds.includes(req.user.userId)) {
+        return res.status(403).json({ error: "Admin access required." });
+    }
+    next();
+};
