@@ -40,7 +40,18 @@
 >
 > **MB-007 done:** the TMDB token is rotated. The old token returns 401 from TMDB, and the new one is set in both Railway environments and the local `.env`. It is the same TMDB account, a new token.
 
-**Still outstanding from the P0 round:** migrations 001 and 002 are applied to **development only**. Their checks were run against production and all six return zero violations, so they are safe to apply there, but the schema change needs its own go-ahead.
+**Migrations 001 and 002 applied to production (2026-12-09).** All six checks returned zero rows immediately before applying, in the same psql session. The database now has `UQ_TeamMovies_League_Movie` and `UQ_TeamMovies_Team_Slot` (both `DEFERRABLE INITIALLY DEFERRED`) and `UQ_Users_Email` / `UQ_Users_Username` (immediate).
+
+The deferred pair was then exercised on staging, which carries the identical constraints: a trade is proposed and accepted end to end. `acceptTrade` swaps the two movies with two separate UPDATEs, so between them the requested movie sits on **both** teams in the same league — a transient violation of `UQ_TeamMovies_League_Movie` that only survives because the constraint is deferred. The smoke suite now covers this (32 assertions), so making either constraint immediate would fail loudly rather than breaking trades in production. `assignMovie` and `replaceMovie` delete the slot before inserting inside a transaction, so neither constraint affects them.
+
+To roll back:
+
+```sql
+ALTER TABLE "TeamMovies" DROP CONSTRAINT "UQ_TeamMovies_League_Movie";
+ALTER TABLE "TeamMovies" DROP CONSTRAINT "UQ_TeamMovies_Team_Slot";
+ALTER TABLE "Users" DROP CONSTRAINT "UQ_Users_Email";
+ALTER TABLE "Users" DROP CONSTRAINT "UQ_Users_Username";
+```
 
 ## 2. Backlog
 
@@ -342,14 +353,15 @@ Priorities: **P0** security, data integrity or core-flow breakage · **P1** func
 
 - **Where:** `movie-boxing-api/migrations/000_baseline_schema.sql` — `"Users"` has a primary key on `"UserId"` and nothing else. Uniqueness is enforced only by the application, and only in `register` (`authController.ts:197`); `updateUser` (`userController.ts:205`) does not check at all.
 - **Scenario:** An attacker calls `PUT /api/user/update` and sets their username to the victim's **email address**. `login` matches with `WHERE "Email" = $1 OR "Username" = $1` and then takes `rows[0]`, so the victim's own email can now resolve to the attacker's row and the victim's password stops working. Two accounts can also simply share a username.
-- **Fix:** Apply `migrations/002_user_identity_uniqueness.sql` (run its three checks first — expect to find real collisions), then share one validator between `register` and `updateUser`, and make `login` resolve email and username separately rather than with `OR`.
+- **Database half done:** `002` is applied in production and development; the three checks found no collisions. A second account can no longer take a username or email address.
+- **Still to do (application half):** share one validator between `register` and `updateUser` — `updateUser` will now fail with a raw constraint error instead of a clear message — and make `login` resolve email and username separately rather than with `OR`.
 - **Related:** this is also the missing database backstop for MB-006 and MB-014.
 
 ## 4. Recommended order
 
 All ten P0s are fixed and **live in production** as of 2026-12-09. The one piece of the P0 round still outstanding is the database constraints.
 
-1. **Outstanding:** apply migrations `001` and `002` to production. Every check was run there and all six return **zero violations**, so they are safe to apply, but the schema change still needs a go-ahead. The application does not depend on them — `pickMovie`'s row lock is what prevents double picks; the constraints are the backstop for the other write paths.
+1. **The P0 round is closed.** All ten items are fixed and live in production, and the database constraints that back MB-004 and MB-048 are applied there.
 2. **Next on `develop`:** MB-048, MB-009, MB-012, MB-010, MB-011. MB-015/MB-016/MB-017 close the registration and verification flow on the client side, which pairs with the server work already done.
 3. **Before the next store submission:** MB-023, MB-024, MB-018, MB-019, MB-020, MB-021, MB-030 (at least a green tsc/lint CI).
 4. **Then:** MB-022, MB-025/MB-042 (decide on web first), MB-026, MB-027, the remaining P2 items, then P3.

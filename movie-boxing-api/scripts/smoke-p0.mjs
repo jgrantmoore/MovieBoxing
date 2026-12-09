@@ -144,6 +144,42 @@ const main = async () => {
     r = await req('/auth/resend-code', { method: 'POST', body: { userId: newUserId } });
     check('resend-code route exists', r.status !== 404, `${r.status}`);
 
+    // A real trade, proposed and accepted. acceptTrade swaps the two movies with
+    // two separate UPDATEs, so between them the requested movie sits on both
+    // teams in the same league. That transiently violates
+    // UQ_TeamMovies_League_Movie, which is why the constraint must be
+    // DEFERRABLE INITIALLY DEFERRED. If it is ever made immediate, this fails.
+    console.log('\n--- trades work with the deferred uniqueness constraints ---');
+    const beforeMid = await req('/leagues?id=2', { token: admin.accessToken });
+    const aTeam = beforeMid.json.Teams.find(t => String(t.OwnerUserId) === String(admin.userId));
+    const rTeam = beforeMid.json.Teams.find(t => String(t.OwnerUserId) === String(rival.userId));
+    const give = rTeam.Picks[0].MovieId;   // rival offers this
+    const want = aTeam.Picks[0].MovieId;   // and wants this from admin
+
+    r = await req('/trades/create', {
+        method: 'POST', token: rival.accessToken,
+        body: {
+            ProposingTeamId: rTeam.TeamId, TargetTeamId: aTeam.TeamId,
+            OfferedMovieId: give, RequestedMovieId: want,
+        },
+    });
+    const tradeId = r.json?.TradeId;
+    check('rival can propose a trade for their own team', r.status === 201, `${r.status} ${r.text.slice(0, 60)}`);
+
+    r = await req('/trades/accept', { method: 'POST', token: rival.accessToken, body: { TradeId: tradeId } });
+    check('proposer cannot accept their own trade', r.status === 403, `${r.status} ${r.text.slice(0, 50)}`);
+
+    r = await req('/trades/accept', { method: 'POST', token: admin.accessToken, body: { TradeId: tradeId } });
+    check('recipient can accept (deferred constraint holds)', r.status === 200, `${r.status} ${r.text.slice(0, 80)}`);
+
+    const afterMid = await req('/leagues?id=2', { token: admin.accessToken });
+    const aAfter = afterMid.json.Teams.find(t => t.TeamId === aTeam.TeamId).Picks.map(p => p.MovieId);
+    const rAfter = afterMid.json.Teams.find(t => t.TeamId === rTeam.TeamId).Picks.map(p => p.MovieId);
+    check('movies actually changed hands', aAfter.includes(give) && rAfter.includes(want),
+          `admin has ${give}: ${aAfter.includes(give)}, rival has ${want}: ${rAfter.includes(want)}`);
+    check('no movie ended up on both rosters', !aAfter.some(m => rAfter.includes(m)),
+          `overlap: ${aAfter.filter(m => rAfter.includes(m))}`);
+
     console.log('\n--- MB-047 Google token verification ---');
     r = await req('/auth/sync-google', { method: 'POST', body: {} });
     check('missing Google token is rejected', r.status === 400, `${r.status} ${r.text.slice(0, 60)}`);
