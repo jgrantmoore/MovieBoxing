@@ -7,7 +7,31 @@ import { OAuth2Client } from 'google-auth-library';
 import { Resend } from 'resend';
 import { isProfane } from '../utils/helpers.js';
 
-const googleClient = new OAuth2Client(process.env.GOOGLE_WEB_CLIENT_ID);
+/**
+ * The Google OAuth client ids this API will accept ID tokens for.
+ *
+ * This list IS the security boundary. google-auth-library only checks the
+ * token's audience when one is supplied — pass undefined and it accepts any
+ * token Google ever signed, for any application, which would let anyone who
+ * can obtain a user's ID token from an unrelated app sign in as them here.
+ *
+ * Comma-separated. GOOGLE_WEB_CLIENT_ID is still read so existing deployments
+ * keep working. These are public values: they already ship inside the mobile
+ * and web bundles.
+ */
+export const googleAudiences = (process.env.GOOGLE_CLIENT_IDS || process.env.GOOGLE_WEB_CLIENT_ID || '')
+    .split(',')
+    .map(id => id.trim())
+    .filter(Boolean);
+
+if (googleAudiences.length === 0) {
+    console.error(
+        'CRITICAL: no Google client ids configured. Set GOOGLE_CLIENT_IDS ' +
+        '(comma-separated) or GOOGLE_WEB_CLIENT_ID. Google sign-in will be refused.'
+    );
+}
+
+const googleClient = new OAuth2Client(googleAudiences[0]);
 const resend = new Resend(process.env.RESEND_API_KEY);
 
 // Brute-force protection for email verification codes.
@@ -345,12 +369,31 @@ export const resendCode = async (req: Request, res: Response) => {
 export const syncGoogleUser = async (req: Request, res: Response) => {
     const { token } = req.body;
 
+    if (!token) {
+        return res.status(400).json({ message: "Google token is required." });
+    }
+
+    // Fail closed. Verifying with no audience would accept tokens issued to
+    // any Google OAuth client, so refuse outright rather than check nothing.
+    if (googleAudiences.length === 0) {
+        console.error('CRITICAL: refusing Google sign-in, no client ids configured.');
+        return res.status(503).json({ message: "Google sign-in is not configured on this server." });
+    }
+
+    let payload;
     try {
         const ticket = await googleClient.verifyIdToken({
             idToken: token,
-            audience: process.env.GOOGLE_WEB_CLIENT_ID,
+            audience: googleAudiences,
         });
-        const payload = ticket.getPayload();
+        payload = ticket.getPayload();
+    } catch (err: any) {
+        // Bad signature, expired, or issued to an OAuth client we don't accept.
+        console.warn(`Google token rejected: ${err?.message}`);
+        return res.status(401).json({ message: "Invalid Google token." });
+    }
+
+    try {
         const email = payload?.email;
         const name = payload?.name;
 
