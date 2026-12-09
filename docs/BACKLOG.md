@@ -1,0 +1,333 @@
+# Movie Boxing — Code Review Backlog
+
+*Review date: 2026-12-08 · Scope: `movie-boxing-api` (Express/Postgres), `MovieBoxingApp` (Expo), `movie-boxing` (Next.js) · Reviewed against the working tree on `main`, including the uncommitted mobile changes.*
+
+## 1. Summary
+
+| Package | Health | Notes |
+|---|---|---|
+| **API** | 🔴 Needs urgent work | Several endpoints that change rosters have **missing or broken authorization**. Draft picks are not concurrency-safe. Google sign-up is broken. Ops/test endpoints are public. No input validation, rate limiting, tests or schema in the repo. |
+| **Mobile** | 🟠 Functional, with gaps | Core flows work. It calls two endpoints that don't exist (resend code, push token), shows wrong errors on registration, has no account deletion (App Store blocker), and reminder notifications are wiped across teams. 4 TypeScript errors. |
+| **Web** | 🟠 Partly broken / legacy | Access tokens are never refreshed (users are logged out after ~15 min), Google sign-in hits a nonexistent endpoint, and a **TMDB API token is hard-coded in client pages**. Has critical advisories on `next`/`next-auth`. |
+
+**Top 5 risks**
+1. **Any logged-in user can rewrite any team's roster** (`/teams/assign-movie`, `/teams/swap`) or **steal movies through a forged trade** (`/trades/create`). → MB-001, MB-002
+2. **Anyone can start or restart any league's draft** and reorder it (`/drafts/start`). → MB-003
+3. **Double-tapping "draft" can award extra picks** or duplicate a movie (no locking or unique constraint). → MB-004
+4. **Account security:** email verification can be bypassed and brute-forced, and every new Google user gets the username `"0"` (the second one fails). → MB-005, MB-006
+5. **Leaked secret:** a TMDB bearer token is committed in three web pages. → MB-007
+
+## Progress
+
+**P0 fixes applied in the working tree (2026-12-08; not yet committed or deployed):**
+- **MB-001:** `assignMovie` requires the league admin and a valid slot. `swapMovies` requires the team owner. `/teams/swap` and `/teams/replace` now use `requireAuth`.
+- **MB-002:** `createTrade` requires the caller to own `ProposingTeamId`, rejects self-trades, and coerces IDs to numbers.
+- **MB-003:** `startDraft` requires auth and the league admin, refuses if the draft has already started or finished, and validates `newOrder` (every team, orders 1..N). Raw errors are no longer echoed to the client.
+- **MB-004:** `pickMovie` validates and writes inside one transaction under `SELECT … FOR UPDATE` on the league row, and requires `IsDrafting`. DB uniqueness constraints are in `movie-boxing-api/migrations/001_teammovies_uniqueness.sql` — **not yet applied**: run the duplicate checks in that file first.
+- **MB-005:** `register` no longer issues tokens; `/auth/refresh` only serves verified users. Codes come from `crypto.randomInt`, and older codes are invalidated when a new one is sent. 5 failed verify attempts burn the outstanding codes (429). `/auth/resend-code` is now routed, with a 60 s cooldown. *(Attempt counters are in-memory: per instance, reset on restart.)*
+- **MB-006:** Google sign-up builds a valid, unique username from the email prefix (bounded loop), requires `email_verified`, and logs failures.
+- **MB-007:** The legacy web pages holding the TMDB token are deleted (`leaderboard`, `release-order`, `leagues/old`, `MovieCardOld`, `MovieHeader`). **You still need to rotate the TMDB token** (it remains in git history).
+- **MB-008:** `/movies/local-box-office-update`, `/movies/test-profane` and `/leagues/snapshot` require an admin (new `requireAdmin` middleware; set `ADMIN_USER_IDS`). The sync is single-flight and the endpoint returns JSON.
+
+## 2. Backlog
+
+Priorities: **P0** security, data integrity or core-flow breakage · **P1** functional bugs and release blockers · **P2** maintainability and hardening · **P3** cleanup and polish. Effort: S ≤ ½ day, M ≈ 1–2 days, L ≥ 3 days.
+
+| ID | Pri | Area | Package | Title | Effort |
+|---|---|---|---|---|---|
+| MB-001 ✅ | P0 | Security | API | Roster endpoints lack authorization (`assign-movie`, `swap`) | S |
+| MB-002 ✅ | P0 | Security | API | Trade proposals don't verify the proposer owns the team | S |
+| MB-003 ✅ | P0 | Security | API | `startDraft` has no authorization or state check | S |
+| MB-004 ✅ | P0 | Data integrity | API | Draft picks race: extra picks or duplicate movies | M |
+| MB-005 ✅ | P0 | Security | API | Email verification can be bypassed and brute-forced | M |
+| MB-006 ✅ | P0 | Bug | API | Google sign-up: infinite loop and every username set to `"0"` | S |
+| MB-007 ✅ | P0 | Security | Web | TMDB bearer token hard-coded in client pages (rotate) | S |
+| MB-008 ✅ | P0 | Security | API | Public ops/test endpoints (box-office sync, snapshot, profanity) | S |
+| MB-009 | P1 | Data integrity | API | Trade accept doesn't re-verify ownership; auto-decline crosses leagues | M |
+| MB-010 | P1 | Data integrity | API | Teams can join or leave mid-draft/season; roster settings editable after draft | M |
+| MB-011 | P1 | Bug | API | League winner calculation disagrees with leaderboard; missed cron = league never ends | M |
+| MB-012 | P1 | Security | API | `updateLeague` returns the join-password hash | S |
+| MB-013 | P1 | Bug | API | Free-agent `Slot` is unbounded (roster can exceed its size) | S |
+| MB-014 | P1 | Security | API | Profile update: no current password, no username validation, no session revocation | M |
+| MB-015 | P1 | Bug | API+Mobile | Mobile calls nonexistent endpoints (`/auth/resend-code`, `/user/save-push-token`) | M |
+| MB-016 | P1 | Bug | Mobile | Unverified users are stuck with no path to verify or resend | S |
+| MB-017 | P1 | Bug | Mobile | Register screen shows "arena is unreachable" for every validation error | S |
+| MB-018 | P1 | Bug | Mobile | Google new-user username prompt never shows | S |
+| MB-019 | P1 | Bug | Mobile | Auth failure leaves app "logged in" without tokens; 5xx on refresh logs users out | S |
+| MB-020 | P1 | Bug | Mobile | Release reminders are cancelled for every team except the last one viewed | S |
+| MB-021 | P1 | Bug | Mobile | League screen spins forever if any one of 4 requests fails | S |
+| MB-022 | P1 | Bug | API+clients | Movie search ignores league release-date preference | M |
+| MB-023 | P1 | Release | API+Mobile | No in-app account deletion (App Store guideline 5.1.1(v)) | M |
+| MB-024 | P1 | Release | Mobile | AdMob: no UMP/GDPR consent; verify Android app ID; permission prompts on launch | M |
+| MB-025 | P1 | Bug | Web | Access token never refreshed → logout every ~15 min; Google sign-in broken | M |
+| MB-026 | P1 | Security | API | No rate limiting; CORS `*`; unauthenticated socket rooms | M |
+| MB-027 | P1 | Security | All | Dependency advisories (critical in `next`, `next-auth`, API transitive) | M |
+| MB-028 | P2 | Quality | API | Hard-coded "user 7" restrictions and personal names in prod code | S |
+| MB-029 | P2 | Infra | API | No schema/migrations in repo; add DB constraints | L |
+| MB-030 | P2 | Infra | All | No tests or CI; TypeScript and lint errors | L |
+| MB-031 | P2 | Quality | API | No input-validation layer; inconsistent text vs JSON errors | L |
+| MB-032 | P2 | Security | API | Auth hardening: refresh-token rotation and hashing, optional-auth 403, CSPRNG | M |
+| MB-033 | P2 | Hardening | API | DB TLS verification off; no global error handler, helmet or graceful shutdown; noisy logs | M |
+| MB-034 | P2 | Bug | API | TMDB fetch paths don't check `response.ok`; search fan-out cost | M |
+| MB-035 | P2 | Perf | API | Unbounded/global queries (`getMovies`, stats ranking, leaderboard, search) | M |
+| MB-036 | P2 | Bug | API | Cron timezone option unused; schedule differs from comments | S |
+| MB-037 | P2 | Quality | Mobile | Centralize API config/client; merge `apiRequest`/`putRequest` | M |
+| MB-038 | P2 | Quality | Mobile+Web | Split giant screens (1014- and 1294-line files) | L |
+| MB-039 | P2 | Bug | Mobile | Smaller mobile bugs (draft search, ad leak, popup, comparisons) | M |
+| MB-040 | P2 | Bug | API | Inconsistent release date (US vs international) across endpoints | S |
+| MB-041 | P2 | Security | Web | Admin page gated client-side by a hard-coded email; refresh token sent to browser | S |
+| MB-042 | P2 | Product | Web | Decide the web app's future (maintain parity vs retire) | S |
+| MB-043 | P3 | Cleanup | All | Dead code and unused routes/helpers | S |
+| MB-044 | P3 | Cleanup | Mobile | Unused dependencies and `app.json` tidy-up | S |
+| MB-045 | P3 | Docs | Repo | Template READMEs; stale `AGENTS.md` | S |
+| MB-046 | P3 | Cleanup | API | Column-casing fallbacks (`row.Foo || row.foo`) everywhere | M |
+
+## 3. Item details
+
+### MB-001 · P0 · Roster endpoints lack authorization
+- **Where:** `movie-boxing-api/src/controllers/teamControllers.ts:10` (`assignMovie`), `:446` (`swapMovies`); `src/routes/teamRoutes.ts:18,30`.
+- **Problem:** `assignMovie` is documented as "Admin Manual Assignment" but never checks that the caller is the league admin. `swapMovies` has no ownership check, and its route has no `requireAuth`, so it works anonymously.
+- **Scenario:** `POST /api/teams/swap {TeamId: <rival>, Slot1: 1, Slot2: 7}` with no token benches a rival's best starter. `POST /api/teams/assign-movie` from any account overwrites a rival's slot with any movie.
+- **Fix:** Add `requireAuth` to both routes. In `assignMovie`, require `Leagues.AdminUserId = req.user.userId`. In `swapMovies`, require `Teams.OwnerUserId = req.user.userId`. Reuse `verifyTeamOwnership` from `src/utils/helpers.ts:9` (currently unused). Apply the same treatment to `/teams/replace` (`teamRoutes.ts:28`), which lacks `requireAuth`.
+
+### MB-002 · P0 · Trade proposals don't verify the proposer
+- **Where:** `movie-boxing-api/src/controllers/tradeController.ts:8-61`.
+- **Problem:** `createTrade` never checks that `req.user` owns `ProposingTeamId`.
+- **Scenario:** An attacker submits `ProposingTeamId = victim's team, TargetTeamId = attacker's team, OfferedMovieId = victim's top film, RequestedMovieId = attacker's worst film`, then accepts the trade as the target. The victim's movie is stolen.
+- **Fix:** Require that the proposing team's `OwnerUserId` is the caller. Reject `ProposingTeamId === TargetTeamId`. Coerce body IDs with `Number()` before the `===` comparisons on lines 40-41.
+
+### MB-003 · P0 · `startDraft` has no authorization or state check
+- **Where:** `movie-boxing-api/src/controllers/draftController.ts:144-190`; `src/routes/draftRoutes.ts:14`.
+- **Problem:** Any caller, including a guest, can start any league's draft, rewrite `DraftOrder`, and reset `DraftUsersTurn = 1` even after the draft has finished. Raw `error.message` is returned to the client (line 186). The admin-checked `updateDraftOrder` exists, but its route is commented out (`draftRoutes.ts:16`).
+- **Scenario:** A non-member calls `/api/drafts/start {leagueId: 12}` on a league mid-season. The turn pointer resets and the draft UI reopens.
+- **Fix:** Add `requireAuth` and an admin check. Refuse if `HasDrafted` or `IsDrafting`. Validate that `newOrder` covers exactly the league's teams with orders 1..N.
+
+### MB-004 · P0 · Draft pick race condition
+- **Where:** `movie-boxing-api/src/controllers/draftController.ts:25-115`.
+- **Problem:** Turn, roster and duplicate validation run **before** `BEGIN`, with no row lock, and there's no DB uniqueness on `(LeagueId, MovieId)`.
+- **Scenario:** A user double-taps "Draft" (or two requests arrive together). Both pass the turn check and both insert, so the user gets two picks and `DraftUsersTurn` advances only once. Two teams can also land the same movie.
+- **Fix:** `BEGIN; SELECT … FROM "Leagues" WHERE "LeagueId"=$1 FOR UPDATE;` then validate and write inside the transaction. Add `UNIQUE ("LeagueId","MovieId")` and `UNIQUE ("TeamId","OrderDrafted")` on `TeamMovies` (see MB-029). Add `requireAuth` to the route (`req.user!` on line 11 throws for guests). Client side: disable the button while a pick is in flight.
+
+### MB-005 · P0 · Email verification bypass and brute force
+- **Where:** `movie-boxing-api/src/controllers/authController.ts:174-247` (register), `:252-283` (verifyEmail), `:17` (code generation).
+- **Problem:** `register` issues a valid access and refresh token **before** verification, so unverified accounts can use every API. `verifyEmail` is unauthenticated, takes `{userId, code}`, and has no attempt limit, so the 6-digit space (900k) can be brute-forced within the 15-minute window. Codes come from `Math.random`.
+- **Fix:** Don't issue tokens until verified, or reject unverified users in `requireAuth`. Add a per-user attempt counter and lockout plus IP rate limiting. Use `crypto.randomInt`. Invalidate old codes when a new one is sent. If sending the email fails after the insert (line 216), the user is orphaned; wrap the send in a transaction or allow resending (MB-015).
+
+### MB-006 · P0 · Google sign-up loop and `"0"` usernames
+- **Where:** `movie-boxing-api/src/controllers/authController.ts:334-344`.
+- **Problem:** (1) The `while` loop always queries the same base username, so it **loops forever** (hammering the DB) when the email prefix is taken. (2) Line 344, `email.split('@')[0] + (usernameAddition > 0) ? String(usernameAddition) : ''`, parses as `(prefix + bool) ? … : ''` and always yields `String(usernameAddition)`, i.e. `"0"`. Every new Google user's username is `"0"`, and the second fails if `Username` is unique. `payload.email_verified` is never checked. The catch block (371) swallows errors without logging.
+- **Fix:** Build the candidate as `` `${base}${n || ''}` `` and query that candidate. Cap the attempts. Check `email_verified`. Log errors. Then fix the client prompt (MB-018) so users pick a real username.
+
+### MB-007 · P0 · TMDB token committed in web client code
+- **Where:** `movie-boxing/app/leaderboard/page.tsx:7`, `app/release-order/page.tsx:8`, `app/leagues/old/page.tsx:11` (in git history since commit `9a3d245`).
+- **Problem:** A TMDB API read-access bearer token ships in the client bundle and in the repo history. The same pages also call a Google Apps Script URL from the pre-API era.
+- **Fix:** **Rotate the TMDB token now** (and check whether the API's `TMDB_API_KEY` is the same one). Delete these legacy pages (MB-043). Keep TMDB calls server-side only.
+
+### MB-008 · P0 · Public ops and test endpoints
+- **Where:** `movie-boxing-api/src/routes/movieRoutes.ts:17` (`/local-box-office-update`), `:21` (`/test-profane`); `src/routes/leagueRoutes.ts:36` (`/snapshot`).
+- **Problem:** Anyone can trigger the full TMDB sync, which runs for minutes (300 ms per movie, serial) and burns the TMDB quota. Repeated calls run concurrently, a cheap denial of service. The snapshot trigger and the profanity tester are also public.
+- **Fix:** Remove them, or put them behind an admin role check (server-side; see MB-041). Make the sync single-flight with a lock.
+
+### MB-009 · P1 · Trade acceptance integrity
+- **Where:** `movie-boxing-api/src/controllers/tradeController.ts:104-122`.
+- **Problem:** At accept time, nothing re-verifies that each team still owns its movie, and the `UPDATE` row counts aren't checked. If the proposer dropped the offered movie (free agency or a cleared slot), the swap is one-sided, and a movie can end up on two teams. The "auto-decline conflicting trades" query matches `MovieId` **across all leagues**, so it declines unrelated trades elsewhere.
+- **Fix:** Lock both `TeamMovies` rows `FOR UPDATE`, assert `rowCount === 1` for each update, and roll back otherwise. Scope the auto-decline to the same league. Also decline pending trades when a movie leaves a roster (`replaceMovie`, `clearRosterSlot`).
+
+### MB-010 · P1 · League lifecycle guards
+- **Where:** `teamControllers.ts:96` (`createTeam`), `:167` (`deleteTeam`); `leagueController.ts:522` (`updateLeague`); mobile "leave league" at `MovieBoxingApp/src/components/FrontOfficeModal.tsx:236`.
+- **Problem:** Teams can join while `IsDrafting`, which changes `TotalTeams` and breaks the snake-order math in `pickMovie`, or after the draft with an empty roster. Owners can delete teams mid-draft or mid-season. What happens to `TeamMovies` and `TradeProposals` is unknown: either an FK error or orphaned rows, *needs verification* against the schema. Admins can change `StartingNumber`/`BenchNumber`/dates after the draft. There's no max-teams limit and no length limits on names.
+- **Fix:** Define allowed transitions (open → drafting → active → finished) and enforce them in each endpoint. Disable the matching UI actions.
+
+### MB-011 · P1 · Winner calculation and end-of-league snapshots
+- **Where:** `movie-boxing-api/src/services/leagueService.ts:7-16, 55-70`; `leagueController.ts:270-316` (leaderboard).
+- **Problem:** The winner is the team with the highest `SUM(FrozenBoxOffice)` across **all** `TeamMovies`, bench included. The leaderboard ranks on **starters only**, using **live** `BoxOffice`. The crowned winner can differ from the leader shown in the app. The cron only snapshots leagues that ended exactly "yesterday", so a missed or failed run means the league never gets a winner.
+- **Fix:** Use one scoring function (starters, frozen when available) shared by the leaderboard, stats and the winner. Select `EndDate < today AND LeagueWinnerId IS NULL` so missed runs catch up. Handle ties.
+
+### MB-012 · P1 · `updateLeague` leaks the password hash
+- **Where:** `movie-boxing-api/src/controllers/leagueController.ts:662-668`.
+- **Problem:** `RETURNING *` sends `JoinPasswordHash` to the client, which allows offline cracking of the league password.
+- **Fix:** Return an explicit column list (or the `getLeagueInfo` shape).
+
+### MB-013 · P1 · Free-agent slot unbounded
+- **Where:** `movie-boxing-api/src/controllers/teamControllers.ts:326-440`.
+- **Problem:** `Slot` isn't checked against `StartingNumber + BenchNumber`. Posting `Slot: 99` adds an extra movie instead of replacing one.
+- **Fix:** Validate `1 ≤ Slot ≤ roster size`. Require the slot to be occupied, if replacement is the intended rule.
+
+### MB-014 · P1 · Profile update weaknesses
+- **Where:** `movie-boxing-api/src/controllers/userController.ts:205-268`.
+- **Problem:** The password changes without the current password, and existing refresh tokens stay valid. Username changes skip the format, length and uniqueness rules from `register`, so a duplicate surfaces as a 500.
+- **Fix:** Require `currentPassword`. Delete the user's `RefreshTokens` on password change. Share one username validator between register and update.
+
+### MB-015 · P1 · Mobile calls endpoints that don't exist
+- **Where:** `MovieBoxingApp/app/(auth)/register.tsx:177` → `/auth/resend-code`; `MovieBoxingApp/app/_layout.tsx:43` → `/user/save-push-token`. The API has `resendCode` (`authController.ts:288`), but it isn't routed, and there's no push-token endpoint or table.
+- **Problem:** "Resend code" always shows "Sent!" (fetch doesn't throw on 404) and nothing is sent. Push tokens are never stored. Registration also runs once at launch, before login, and never again.
+- **Fix:** Route `resendCode` with rate limits. Add a push-token endpoint and table if server push is planned; otherwise remove the call. Register the token after login and on token change.
+
+### MB-016 · P1 · Unverified users are stuck
+- **Where:** `MovieBoxingApp/app/(auth)/login.tsx:55-90`; API `authController.ts:137-139`.
+- **Problem:** Login returns 403 with `userId` for unverified users, but the app only shows the message. The verify screen is reachable only straight after registering. Re-registering returns 409.
+- **Fix:** On a 403 with `userId`, route to the verify screen with a working resend (MB-015).
+
+### MB-017 · P1 · Registration errors are misreported
+- **Where:** `MovieBoxingApp/app/(auth)/register.tsx:116-140`; API `authController.ts:178-201` uses `res.send(text)`.
+- **Problem:** The client calls `response.json()` on a text body. The parse throws, and the user sees "The arena is unreachable." for taken usernames, profanity and format errors.
+- **Fix:** Return JSON `{message}` from the API (MB-031), and parse defensively on the client.
+
+### MB-018 · P1 · Google new-user username prompt never shows
+- **Where:** `MovieBoxingApp/app/(auth)/register.tsx:190-198`; `src/context/AuthContext.tsx:92-145`.
+- **Problem:** `loginWithGoogle()` returns `void`, so `result.isNewUser` is always undefined and `needsGoogleUsername` is never set.
+- **Fix:** Return `{isNewUser, username}` from `loginWithGoogle`. Prompt when the user is new.
+
+### MB-019 · P1 · Session state out of sync on auth failure
+- **Where:** `MovieBoxingApp/src/api/client.ts:174-180`; `src/context/AuthContext.tsx:58-60`.
+- **Problem:** When refresh fails, `clearAuthAndRedirect` wipes SecureStore but leaves the React `session` intact. The UI stays "logged in" while every call goes out unauthenticated. Conversely, any non-OK refresh response at startup, including a 5xx during an outage, logs the user out. A 403 "Invalid session" from the API isn't handled.
+- **Fix:** Have the client emit an event that `AuthProvider` listens to and calls `logout()`. Only log out on 401/403 from refresh. Single-flight concurrent refreshes.
+
+### MB-020 · P1 · Release reminders wiped across teams
+- **Where:** `MovieBoxingApp/src/utils/teamNotificationScheduler.ts:14, 69-81`; `app/(tabs)/leagues/[id]/index.tsx:149`.
+- **Problem:** `updateTeamPickNotifications` cancels **every** movie reminder before scheduling the current team's. A user in 3 leagues only gets reminders for the last league they opened. Pull-to-refresh in a league where the user has no team passes `{}`, which cancels everything. *Needs verification:* date-only UTC release dates may also fire a day early in US timezones.
+- **Fix:** Tag reminders with `teamId` and cancel only that team's, or reschedule across all of the user's teams from `/teams/my-teams`.
+
+### MB-021 · P1 · League screen spins forever on partial failure
+- **Where:** `MovieBoxingApp/app/(tabs)/leagues/[id]/index.tsx:126-131, 311`.
+- **Problem:** `Promise.all` over 4 endpoints. If any one fails (for example trade history), `leagueInfo` stays null and the spinner never ends. There's no retry.
+- **Fix:** Use `Promise.allSettled`, render whatever loaded, and show an error state with retry.
+
+### MB-022 · P1 · Search ignores the league's release preference
+- **Where:** API `movieController.ts:84` (defaults `ReleasePreference = 'in'`); mobile `app/(tabs)/leagues/[id]/draft/index.tsx:172`, `app/(tabs)/leagues/[id]/index.tsx:222`; web draft/league pages.
+- **Problem:** No client sends `ReleasePreference`, so search filters by the international date while `pickMovie` validates by the league's preference (`draftController.ts:73`). In US-preference leagues, users see movies they can't draft and miss eligible ones. Mobile `index.tsx:222` also doesn't URL-encode `q`.
+- **Fix:** Look up the league server-side from `LeagueId` (don't trust the client) and apply its preference. Encode the query.
+
+### MB-023 · P1 · No account deletion
+- **Where:** No endpoint in the API and no UI in mobile or web.
+- **Problem:** App Store guideline 5.1.1(v) requires in-app account deletion for apps that support account creation. This is also a privacy and GDPR expectation.
+- **Fix:** Add `DELETE /api/user` (re-auth, cascade or anonymize teams and picks, revoke tokens) and a Settings entry. Update the privacy page.
+
+### MB-024 · P1 · Ads, consent and permissions
+- **Where:** `MovieBoxingApp/app/_layout.tsx:36-85`; `app.json` (`react-native-google-mobile-ads` plugin); `src/components/InlineAd.tsx`; `src/utils/notifications.ts:20`.
+- **Problem:** There's no Google UMP consent flow, which is required to serve ads in the EEA and UK. `androidAppId` equals `iosAppId` (`~5384495053`); AdMob normally issues a separate ID per platform (*needs verification*). The ATT and push permission prompts both fire at first launch, before login and without context. `alert()` fires on every simulator launch.
+- **Fix:** Integrate UMP (`AdsConsent`) before `mobileAds().initialize()`. Confirm the Android app ID in AdMob. Defer the push prompt until the user joins a league. Gate the simulator alert behind `__DEV__` or remove it.
+
+### MB-025 · P1 · Web session and auth broken
+- **Where:** `movie-boxing/auth.ts:114-130` (jwt callback), `:88` (Google `signIn`).
+- **Problem:** The NextAuth session lasts 30 days, but the API access token expires after 15 minutes and is never refreshed. After 15 minutes every API call returns 401 and `SessionGuard` signs the user out. Google sign-in posts `{email, name}` to `${API_URL}/users/sync-google`; the real route is `/api/auth/sync-google` and expects a Google `token`, so web Google login always fails. *(Don't "fix" this by trusting a bare email: that would allow account takeover.)*
+- **Fix:** Implement refresh in the `jwt` callback (set `token.error` on failure). Send `account.id_token` to `/api/auth/sync-google`.
+
+### MB-026 · P1 · Abuse controls: rate limiting, CORS, sockets
+- **Where:** `movie-boxing-api/src/index.ts:25-32, 41`.
+- **Problem:** There's no rate limiting on login, register, verify, check-username, contact or search. HTTP and socket CORS are `*`. Any client can `joinDraft` any league room, with no auth on the socket. A leftover `test_event` emit fires on every connection (line 39).
+- **Fix:** Add `express-rate-limit` (strict on auth). Restrict origins to `movieboxing.com` (native apps don't need CORS). Authenticate the socket handshake with the JWT and check league membership before `join`.
+
+### MB-027 · P1 · Dependency vulnerabilities
+- **Where:** `npm audit --omit=dev` (see Appendix).
+- **Problem:** Web has critical advisories in **direct** dependencies `next@16.1.6` and `next-auth`/`@auth/core`. The API has a critical transitive `proxy-addr` advisory and high ones in `socket.io`/`engine.io`/`ws`/`body-parser`. Mobile has 68, mostly in the Expo toolchain.
+- **Fix:** Upgrade `next`, `next-auth` and `socket.io`. Run `npm audit fix` and re-test. Add Dependabot/Renovate.
+
+### MB-028 · P2 · Personal jokes in production code
+- **Where:** `movie-boxing-api/src/controllers/teamControllers.ts:539`, `userController.ts:218` (`userId == 7` → "Nick, you have lost … privileges"); `utils/helpers.ts:166-175` (comment naming a person).
+- **Problem:** Hard-coded behaviour that targets one real user is unprofessional, and the messages reach clients.
+- **Fix:** Remove. If moderation is needed, add a `CanRename` flag or an admin moderation tool.
+
+### MB-029 · P2 · Schema, migrations and constraints
+- **Where:** No schema or migrations anywhere in the repo (the DB appears to have been migrated by hand; see the "DBeaver migration" comment at `movieController.ts:53`).
+- **Problem:** Correctness depends on constraints nobody can see. Several bugs above are only safe with uniqueness constraints.
+- **Fix:** Introduce migrations (node-pg-migrate, Kysely, Drizzle…), dump the current schema as the baseline, then add `UNIQUE TeamMovies(LeagueId, MovieId)`, `UNIQUE TeamMovies(TeamId, OrderDrafted)`, `UNIQUE Teams(LeagueId, OwnerUserId)`, `UNIQUE Movies(TMDBId)`, `UNIQUE Users(Username)` and `UNIQUE Users(Email)`, plus FK `ON DELETE` rules. *Verify the existing constraints first.*
+
+### MB-030 · P2 · Tests, CI and green builds
+- **Where:** All packages. There are no test frameworks and no `.github/`.
+- **Problem:** `tsc` fails in mobile with 4 errors (`app/(tabs)/leagues/[id]/index.tsx:543`, `app/(tabs)/leagues/create/index.tsx:72,73,198`; line 198 uses `justifySpaceBetween`, an invalid style key that should be `justifyContent`). Lint shows 11 errors in mobile (including the duplicate `LeagueData` at `src/types/league.ts:36,49`) and 71 in web.
+- **Fix:** Fix the type and lint errors. Add a CI workflow (tsc + lint per package). Add API integration tests (supertest + a test Postgres) that start with the P0 authorization cases and draft/trade transactions.
+
+### MB-031 · P2 · Input validation and error format
+- **Where:** Every controller.
+- **Problem:** Ad-hoc presence checks; no type or range validation (for example `createLeague` accepts any numbers or dates, and `EndDate < StartDate`). Errors are sometimes text and sometimes JSON, which breaks clients (MB-017).
+- **Fix:** Add a zod schema per route, plus a middleware that returns `{error, message}` JSON consistently.
+
+### MB-032 · P2 · Auth token hardening
+- **Where:** `authController.ts:147-154, 430-459`; `middleware/auth.ts:37`.
+- **Problem:** Refresh tokens are stored in plaintext and never rotated (30-day validity). `authenticateToken` returns 403 for a malformed or stale token even on guest-allowed routes, so a bad stored token breaks public pages. The login message for Google-only accounts reveals that an account exists (line 128).
+- **Fix:** Store a SHA-256 of the refresh token, rotate on each refresh with reuse detection, treat invalid tokens on optional routes as guests, and use a generic login error.
+
+### MB-033 · P2 · Server hardening and operations
+- **Where:** `src/config/db.ts:7, 20`; `src/index.ts`; `src/utils/helpers.ts:183`.
+- **Problem:** DB TLS runs with `rejectUnauthorized: false`. BIGINT is parsed with `parseInt` (precision loss above 2^53, low risk). There's no global error handler (Express 5 forwards async throws to the default handler), no `helmet`, no graceful shutdown of the pool and sockets, and `isProfane` logs every user-supplied string.
+- **Fix:** Use the provider CA. Add an error middleware, helmet, and SIGTERM handling. Remove the debug logs and adopt a structured logger.
+
+### MB-034 · P2 · TMDB robustness and cost
+- **Where:** `utils/helpers.ts:92-164`; `movieController.ts:81-194`; `services/movieService.ts`.
+- **Problem:** `createMovieFromTMDBId` never checks `response.ok`, so an invalid ID inserts a junk row or throws. `GET /movies/info?tmdb=true` lets anonymous users create Movies rows. Each search makes up to about 41 TMDB calls plus 20 DB queries, uncached. The nightly sync re-fetches every movie ever stored, serially.
+- **Fix:** Check `ok` and 404s. Require auth for create-on-read. Cache search results. Batch the ownership lookup. Limit the sync to movies in active leagues or released in the last N months.
+
+### MB-035 · P2 · Query performance and pagination
+- **Where:** `movieController.ts:50` (`GET /movies` returns the whole table); `userController.ts:153-176` (RANK over every team globally); `leagueController.ts:292-301` (MVPPicks without a league filter), `:442` (search with no pagination; `%`/`_` not escaped).
+- **Fix:** Filter before windowing, add pagination, escape LIKE wildcards, and add indexes as part of MB-029.
+
+### MB-036 · P2 · Cron timezone
+- **Where:** `movie-boxing-api/src/index.ts:63-72`.
+- **Problem:** `cronOptions` (America/New_York) is defined but never passed. The jobs run at 03:00 and 04:05 **server time**, while the comments say 11 PM and 12:05 AM EST. Combined with the UTC "yesterday" math in `leagueService.ts:7-9`, snapshot timing is fragile.
+- **Fix:** Pass `{ timezone: 'America/New_York' }` to `cron.schedule` and compute dates in that timezone (or make it date-agnostic, per MB-011).
+
+### MB-037 · P2 · Mobile API layer
+- **Where:** `MovieBoxingApp/src/api/client.ts` (two near-identical functions), with raw `fetch` to a hard-coded host in `AuthContext.tsx`, `login.tsx`, `register.tsx`, and the socket URL in `draft/index.tsx:152`.
+- **Fix:** Use one `request()` with method and body options, read the base URL from `expo-constants` `extra` per EAS profile, and route all calls through it. Consider sharing request/response types with the API (types drift today: `userId` is a string on the client and a number on the server).
+
+### MB-038 · P2 · Component size
+- **Where:** `MovieBoxingApp/app/(tabs)/leagues/[id]/index.tsx` (1014 lines), `movie-boxing/app/leagues/[id]/page.tsx` (1294), `FrontOfficeModal.tsx` (457), `leagues/create/index.tsx` (459).
+- **Fix:** Extract tab panels (Teams/Release/Leaderboard/Trades), a `useLeague(id)` data hook, and the sort/scoring utilities. Do this after tests exist (MB-030).
+
+### MB-039 · P2 · Smaller mobile bugs
+- `draft/index.tsx:169-177`: `setIsSearching(false)` runs synchronously, so the spinner never shows. No `.catch`, so the rejection is unhandled. Stale responses can overwrite newer ones.
+- `draft/index.tsx:226`: the "You" badge compares number `===` string and never shows (line 92 handles this correctly with `String()`).
+- `draft/index.tsx`: no refetch when the app returns to the foreground or the socket reconnects; no `connect_error` handling.
+- `leagues/[id]/index.tsx:112-116`: the winner popup re-opens on every refresh. `:155` memo deps omit `session`. `:172/197`: double refetch.
+- Fallback slot counts differ: Bench 3 (`leagues/[id]/index.tsx:257`) vs 2 (`draft/index.tsx:123`).
+- `InlineAd.tsx:20-33`: `NativeAd` is never `destroy()`ed on unmount (memory leak in long lists).
+- `(tabs)/_layout.tsx:31`: `TourGuideZone` wraps a `Tabs.Screen`, and expo-router expects `Screen` children (*needs verification*; tab options may be ignored).
+
+### MB-040 · P2 · Release date inconsistency
+- **Where:** `leagueController.ts:253` (always international), `teamControllers.ts:270` (always US), `replaceMovie` (always international), `pickMovie` (league preference).
+- **Fix:** One helper, `effectiveReleaseDate(movie, league)`, used everywhere.
+
+### MB-041 · P2 · Web admin and token exposure
+- **Where:** `movie-boxing/app/admin/page.tsx:17, 27, 45`; `auth.ts:137`.
+- **Problem:** The admin gate is client-side only and embeds the owner's personal email in the public bundle. `triggerApiAction` ignores its `endpoint` argument and `.json()`-parses a text response, so it always reports failure. The refresh token is copied into the browser-visible session (`session.refreshToken`). `leagues/[id]/page.tsx:405,496` calls `/teams/my-teams?id=…`, which ignores `id` and returns the caller's own teams.
+- **Fix:** Add an `IsAdmin` user flag enforced server-side, keep tokens in the encrypted JWT only, and fix the admin refetch.
+
+### MB-042 · P2 · Web app direction
+- **Problem:** The web client duplicates the mobile features with its own bugs (MB-025, MB-041) and lags behind (no verify flow, broken Google login, `/leagues/*` gated by middleware so shared league links require a web login).
+- **Decision needed:** Keep web at feature parity (then share types and logic with mobile), or reduce it to a marketing, privacy and deep-link site and retire the app pages.
+
+### MB-043 · P3 · Dead code
+- Web: `app/leagues/old/`, `app/leaderboard/page.tsx`, `app/release-order/page.tsx` (Apps Script + TMDB token), `app/components/MovieCardOld.tsx`, `hooks/useDraftSocket.ts` + `@microsoft/signalr`, the duplicate next-auth type augmentation (`auth.ts:6-36` vs `types/next-auth.d.ts`).
+- API: unused helpers `verifyTeamOwnership`, `checkMoviePickedInLeague`, `getTeamPickCount`, `getMovieIdByTMDBId` (`utils/helpers.ts`; reuse the first in MB-001); the unrouted `getContactRequests`; the stray `import { ref } from 'process'` (`authRoutes.ts:3`); the `GET /auth/login` stub (`authRoutes.ts:9`); `test_event`.
+
+### MB-044 · P3 · Mobile dependencies and config
+- Unused: `react-native-copilot` (replaced by `rn-tourguide`), `@shopify/flash-list`, `expo-haptics`, `expo-symbols`, `expo-web-browser`, `expo-image`; `expo-module-scripts` belongs in dev, or nowhere.
+- `app.json`: `ios.buildNumber: "1.2.0"` is ignored with `appVersionSource: remote`; the `associatedDomains` entry is duplicated; the Android adaptive icon and notification color use the template `#E6F4FE`; "premeire" typo; `supportsTablet: true` requires iPad layouts and screenshots.
+
+### MB-045 · P3 · Documentation
+- Both READMEs are untouched templates. Document the architecture, env vars (`JWT_SECRET`, `DB_*`, `TMDB_API_KEY`, `RESEND_API_KEY`, `GOOGLE_WEB_CLIENT_ID`, `NEXT_PUBLIC_*`), local setup, and deploy.
+- `AGENTS.md` (untracked) describes a Movie Detail feature, `opencode.json`, and OpenWork tools that don't exist in this repo. Rewrite it to match the project, or delete it.
+
+### MB-046 · P3 · Column-casing fallbacks
+- Patterns like `row.LeagueId || row.leagueid` appear throughout the API. Quoted identifiers always return the declared casing, so the fallbacks are noise and can mask real bugs (`0`/`false` fall through to `undefined`, e.g. `HasDrafted: false || undefined`).
+- **Fix:** Drop the fallbacks, ideally alongside typed query results (MB-029/MB-031).
+
+## 4. Recommended order (first sprint)
+
+1. **Today:** MB-007 (rotate the TMDB token), MB-008 (lock the ops endpoints), MB-001, MB-002, MB-003. These are small, isolated authorization fixes with the highest risk.
+2. **This week:** MB-004 + MB-029 (constraints needed for the draft fix), MB-006, MB-005 + MB-015 + MB-016 (the verification flow end to end), MB-009, MB-012.
+3. **Before the next store submission:** MB-023, MB-024, MB-017, MB-018, MB-019, MB-020, MB-021, MB-030 (at least a green tsc/lint CI).
+4. **Then:** MB-010, MB-011, MB-022, MB-025/MB-042 (decide on web first), MB-026, MB-027, the remaining P2 items, then P3.
+
+## Appendix: static-check results (2026-12-08)
+
+| Check | API | Mobile | Web |
+|---|---|---|---|
+| `tsc --noEmit` | ✅ 0 errors | ❌ 4 errors | ✅ 0 errors |
+| `npm run lint` | n/a (no lint script) | 82 problems (11 errors, 71 warnings) | 125 problems (71 errors, 54 warnings; 65 × `no-explicit-any`) |
+| `npm audit --omit=dev` | 7 (1 critical, 4 high, 2 moderate) | 68 (2 critical, 17 high, 49 moderate) | 13 (3 critical, 6 high, 3 moderate, 1 low) |
+
+Reproduce: run `npx tsc --noEmit`, `npm run lint` and `npm audit --omit=dev` inside each package directory.
+
+Items marked *needs verification* depend on runtime state or the live DB schema, which isn't in the repo.
