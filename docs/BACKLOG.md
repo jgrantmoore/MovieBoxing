@@ -26,29 +26,46 @@
 - **MB-004:** `pickMovie` validates and writes inside one transaction under `SELECT … FOR UPDATE` on the league row, and requires `IsDrafting`. DB uniqueness constraints are in `movie-boxing-api/migrations/001_teammovies_uniqueness.sql` — **not yet applied**: run the duplicate checks in that file first.
 - **MB-005:** `register` no longer issues tokens; `/auth/refresh` only serves verified users. Codes come from `crypto.randomInt`, and older codes are invalidated when a new one is sent. 5 failed verify attempts burn the outstanding codes (429). `/auth/resend-code` is now routed, with a 60 s cooldown. *(Attempt counters are in-memory: per instance, reset on restart.)*
 - **MB-006:** Google sign-up builds a valid, unique username from the email prefix (bounded loop), requires `email_verified`, and logs failures.
-- **MB-007:** The legacy web pages holding the TMDB token are deleted (`leaderboard`, `release-order`, `leagues/old`, `MovieCardOld`, `MovieHeader`). **You still need to rotate the TMDB token** (it remains in git history).
+- **MB-007:** The legacy web pages holding the TMDB token are deleted (`leaderboard`, `release-order`, `leagues/old`, `MovieCardOld`, `MovieHeader`), and the token is **rotated** — the old one now returns 401 from TMDB. The old token is still in git history, which is harmless now that it is revoked.
 - **MB-008:** `/movies/local-box-office-update`, `/movies/test-profane` and `/leagues/snapshot` require an admin (new `requireAdmin` middleware; set `ADMIN_USER_IDS`). The sync is single-flight and the endpoint returns JSON.
 
 **Verified on staging (2026-12-09).** All eight were exercised against the deployed development API and its own database with `npm run seed:dev && npm run smoke:p0` (`movie-boxing-api/scripts/smoke-p0.mjs`): 23 assertions, all passing. Before the fixed code was deployed the same suite failed 16 of them, so the tests do discriminate.
 
 **MB-047 fixed (2026-12-09), on `develop` only.** `/api/auth/sync-google` now verifies against an explicit list of accepted OAuth client ids (`GOOGLE_CLIENT_IDS`, web + iOS), and **fails closed** with 503 if none is configured rather than verifying with no audience. Rejections return 401 instead of 500. Verified on staging: missing, malformed and forged tokens are all refused and issue no session (27 assertions pass); the fail-closed path was verified locally with the ids unset, which logs CRITICAL at startup and returns 503.
 
-> ### ⚠️ Deploy order for production — MB-047
-> `GOOGLE_CLIENT_IDS` is **not set in production**. Because the fix fails closed, deploying this code to production before setting it will return **503 for every Google sign-in**.
+> ### ✅ Shipped to production 2026-12-09
+> `main` is at the merge commit carrying all of `develop`. `GOOGLE_CLIENT_IDS` was set in production **before** the deploy, so the fail-closed check passes and Google sign-in keeps working.
 >
-> 1. Set in the production API service:
->    `GOOGLE_CLIENT_IDS=1036192699896-i3buhij8mq2j8g06a9046t0pbvv3voe1.apps.googleusercontent.com,1036192699896-3orvss0jdjti8occh5ktjnffev0fkm68.apps.googleusercontent.com`
->    (web id first, then iOS; both are public values already shipped in the app bundles)
-> 2. Confirm with `railway variables --service "MovieBoxing API" --environment production`
-> 3. Only then deploy.
+> Verified against `api.movieboxing.com` after the deploy, read-only: `/health` 200; `/teams/swap`, `/teams/replace`, `/drafts/pick`, `/drafts/start`, `/movies/test-profane` and `/movies/local-box-office-update` all 401 without a token; `/auth/sync-google` returns 400 for a missing token and **401, not 503**, for a bad one; `/movies/search?q=dune` returns results, confirming the rotated TMDB key works. The website redeployed and `/leaderboard`, `/release-order` and `/leagues/old` now 404, so no page serves the old token any more.
 >
-> Until that deploy happens, production still accepts a Google ID token from any OAuth client. Setting the variable alone does **not** fix production, because the running code reads `GOOGLE_WEB_CLIENT_ID`; it does no harm either.
+> **MB-007 done:** the TMDB token is rotated. The old token returns 401 from TMDB, and the new one is set in both Railway environments and the local `.env`. It is the same TMDB account, a new token.
 
-**Still outstanding from the P0 round:** the TMDB token (MB-007) has NOT been rotated, and the repository is public, so the leaked token in git history is still live. Migrations 001 and 002 are applied to development only.
+**MB-014, MB-049 and the rest of MB-048 fixed (2026-12-09), on `develop` only — not deployed.**
+- One shared validator (`validateUsername` / `validateEmail` / `findIdentityConflict` in `src/utils/helpers.ts`) is now the only place the username and email rules live. `register`, `updateUser` and `checkUsername` all call it, so the live availability check on the client can no longer disagree with the eventual write.
+- **MB-014:** `updateUser` applies those rules, requires `currentPassword` before changing the password (except for a Google-only account setting its first one), returns **409** on a collision instead of a bare 500, deletes every `RefreshTokens` row on a password change, and hands the calling device a replacement token so only the *other* devices are signed out. `register` and `updateUser` both catch Postgres `23505` as a backstop for the race the pre-check leaves open.
+- **MB-049:** `login` decides which column to resolve — an identifier containing `@` is looked up in `"Email"` only, anything else in `"Username"` only — and refuses rather than guessing if more than one row ever comes back.
+- **Mobile:** `profile/edit.tsx` collects the current password (shown only while a new one is being typed), stores the replacement refresh token so the device stays signed in, and shows the API's message instead of a blanket "Failed to update profile."
+- **Verified:** the smoke suite grew from 32 to **50 assertions**, all passing against the new code run locally against the development database (`SMOKE_BASE=http://localhost:7071/api npm run smoke:p0`). 18 of those are new, covering the username rules, the current-password requirement, refresh-token revocation, the 409, and login resolution by email and by username. The same suite was not run against the deployed development API, which still has the old code; the squatting probe described under MB-048 was, and it succeeded there.
+- **Left to do:** deploy to the development environment and re-run the suite against it, then production. The mobile change needs an app build before password changes work from the current store build — see the warning in MB-014.
+
+**Migrations 001 and 002 applied to production (2026-12-09).** All six checks returned zero rows immediately before applying, in the same psql session. The database now has `UQ_TeamMovies_League_Movie` and `UQ_TeamMovies_Team_Slot` (both `DEFERRABLE INITIALLY DEFERRED`) and `UQ_Users_Email` / `UQ_Users_Username` (immediate).
+
+The deferred pair was then exercised on staging, which carries the identical constraints: a trade is proposed and accepted end to end. `acceptTrade` swaps the two movies with two separate UPDATEs, so between them the requested movie sits on **both** teams in the same league — a transient violation of `UQ_TeamMovies_League_Movie` that only survives because the constraint is deferred. The smoke suite now covers this (32 assertions), so making either constraint immediate would fail loudly rather than breaking trades in production. `assignMovie` and `replaceMovie` delete the slot before inserting inside a transaction, so neither constraint affects them.
+
+To roll back:
+
+```sql
+ALTER TABLE "TeamMovies" DROP CONSTRAINT "UQ_TeamMovies_League_Movie";
+ALTER TABLE "TeamMovies" DROP CONSTRAINT "UQ_TeamMovies_Team_Slot";
+ALTER TABLE "Users" DROP CONSTRAINT "UQ_Users_Email";
+ALTER TABLE "Users" DROP CONSTRAINT "UQ_Users_Username";
+```
 
 ## 2. Backlog
 
 Priorities: **P0** security, data integrity or core-flow breakage · **P1** functional bugs and release blockers · **P2** maintainability and hardening · **P3** cleanup and polish. Effort: S ≤ ½ day, M ≈ 1–2 days, L ≥ 3 days.
+
+Status markers: **✅** fixed and live in production · **◐** partly done, see the item for what is left · no marker: not started.
 
 | ID | Pri | Area | Package | Title | Effort |
 |---|---|---|---|---|---|
@@ -61,13 +78,14 @@ Priorities: **P0** security, data integrity or core-flow breakage · **P1** func
 | MB-007 ✅ | P0 | Security | Web | TMDB bearer token hard-coded in client pages (rotate) | S |
 | MB-008 ✅ | P0 | Security | API | Public ops/test endpoints (box-office sync, snapshot, profanity) | S |
 | MB-047 ✅ | P0 | Security | API | Google ID tokens accepted from any OAuth client (account takeover) | S |
-| **MB-048** | **P1** | Data integrity | API | **No unique constraint on `Users.Email` / `Users.Username`** | M |
+| MB-048 ◐ | P1 | Data integrity | API | No unique constraint on `Users.Email` / `Users.Username` (both halves done, awaiting deploy) | M |
+| MB-049 ◐ | ~~P2~~ **P0** | Security | API | `login` resolved email OR username and trusted `rows[0]` (was still exploitable) | S |
 | MB-009 | P1 | Data integrity | API | Trade accept doesn't re-verify ownership; auto-decline crosses leagues | M |
 | MB-010 | P1 | Data integrity | API | Teams can join or leave mid-draft/season; roster settings editable after draft | M |
 | MB-011 | P1 | Bug | API | League winner calculation disagrees with leaderboard; missed cron = league never ends | M |
 | MB-012 | P1 | Security | API | `updateLeague` returns the join-password hash | S |
 | MB-013 | P1 | Bug | API | Free-agent `Slot` is unbounded (roster can exceed its size) | S |
-| MB-014 | P1 | Security | API | Profile update: no current password, no username validation, no session revocation | M |
+| MB-014 ◐ | P1 | Security | API+Mobile | Profile update: no current password, no username validation, no session revocation | M |
 | MB-015 | P1 | Bug | API+Mobile | Mobile calls nonexistent endpoints (`/auth/resend-code`, `/user/save-push-token`) | M |
 | MB-016 | P1 | Bug | Mobile | Unverified users are stuck with no path to verify or resend | S |
 | MB-017 | P1 | Bug | Mobile | Register screen shows "arena is unreachable" for every validation error | S |
@@ -173,9 +191,14 @@ Priorities: **P0** security, data integrity or core-flow breakage · **P1** func
 - **Fix:** Validate `1 ≤ Slot ≤ roster size`. Require the slot to be occupied, if replacement is the intended rule.
 
 ### MB-014 · P1 · Profile update weaknesses
-- **Where:** `movie-boxing-api/src/controllers/userController.ts:205-268`.
-- **Problem:** The password changes without the current password, and existing refresh tokens stay valid. Username changes skip the format, length and uniqueness rules from `register`, so a duplicate surfaces as a 500.
-- **Fix:** Require `currentPassword`. Delete the user's `RefreshTokens` on password change. Share one username validator between register and update.
+- **Where:** `movie-boxing-api/src/controllers/userController.ts:205`.
+- **Problem:** The password changes without the current password, and existing refresh tokens stay valid. `updateUser` checks only for profanity — it skips the format, length and uniqueness rules that `register` applies (`authController.ts:236`).
+- **Correction to the original review, and a live regression as of 2026-12-09.** This item first claimed a duplicate username "surfaces as a 500". That was wrong when written: with no unique constraint, `updateUser` *silently created a second account sharing the username* — which is what made the squatting attack in MB-048 possible. Now that `002` is applied, the claim is finally true: the write hits `UQ_Users_Username` or `UQ_Users_Email`, Postgres raises, and `updateUser`'s catch-all returns a bare **500 "Internal server error."**
+- So the security hole is closed, but the error message is now wrong in a way a real user will hit by simply picking a taken username. The fix below changed from "nice to have" to user-facing.
+- **Fix:** Require `currentPassword`. Delete the user's `RefreshTokens` on password change. Share one username/email validator between `register` and `updateUser` so a collision returns 409 with a clear message instead of 500. Catch the constraint violation (Postgres `23505`) as a backstop rather than letting it reach the generic handler.
+- **Done on `develop` (2026-12-09), API and mobile.** All of the above, plus the username format and length rules the endpoint never had — which is what closes the MB-048 squatting attack, since a valid username cannot contain `@`. A password change revokes every refresh token and then issues the calling device a new one, so other devices are signed out and this one is not.
+- **⚠️ Deploy order matters.** The API now rejects a password change that arrives without `currentPassword`. The store build of the app does not send it, so **deploying the API before shipping an app build breaks password changes for existing users** (400, surfaced as "Enter your current password to change it."). Display-name and username changes are unaffected, and so is the Google new-user username prompt, which sends a username only. Either ship the app build first or accept the gap.
+- **Not changed:** the `userId == 7` naming block (MB-028) and the plain-text error bodies (MB-031) are both left alone; error bodies stay text because both mobile callers read the response with `response.text()`.
 
 ### MB-015 · P1 · Mobile calls endpoints that don't exist
 - **Where:** `MovieBoxingApp/app/(auth)/register.tsx:177` → `/auth/resend-code`; `MovieBoxingApp/app/_layout.tsx:43` → `/user/save-push-token`. The API has `resendCode` (`authController.ts:288`), but it isn't routed, and there's no push-token endpoint or table.
@@ -346,15 +369,32 @@ Priorities: **P0** security, data integrity or core-flow breakage · **P1** func
 
 - **Where:** `movie-boxing-api/migrations/000_baseline_schema.sql` — `"Users"` has a primary key on `"UserId"` and nothing else. Uniqueness is enforced only by the application, and only in `register` (`authController.ts:197`); `updateUser` (`userController.ts:205`) does not check at all.
 - **Scenario:** An attacker calls `PUT /api/user/update` and sets their username to the victim's **email address**. `login` matches with `WHERE "Email" = $1 OR "Username" = $1` and then takes `rows[0]`, so the victim's own email can now resolve to the attacker's row and the victim's password stops working. Two accounts can also simply share a username.
-- **Fix:** Apply `migrations/002_user_identity_uniqueness.sql` (run its three checks first — expect to find real collisions), then share one validator between `register` and `updateUser`, and make `login` resolve email and username separately rather than with `OR`.
+- **Database half done:** `002` is applied in production and development; the three checks found no collisions. A second account can no longer take a username or email address.
+- **Application half done (2026-12-09), on `develop`:** the collision message in **MB-014** and the `login` resolution in **MB-049**.
+- **⚠️ Correction — the earlier claim here was wrong.** This item previously said neither leftover "is a security hole any more — the database refuses the duplicate either way." That is not what `002` does. `UQ_Users_Username` and `UQ_Users_Email` are two **single-column** constraints; neither ever compares `"Username"` against `"Email"`. Nothing in the database stopped one row's username from being another row's email address, which is precisely the squatting attack described above. The hole stayed open after `002` was applied.
+- **Verified live on the development API before the fix:** `bench` (UserId 3) logged in and set its username to `admin@seed.test`, and the write returned **200**. `login` with `admin@seed.test` then matched two rows and returned whichever Postgres ordered first — on that run the real admin, but the query has no `ORDER BY`, so it is arbitrary. The username was restored and the database re-seeded straight afterwards. What actually closes this is the application half: the charset rule rejects any username containing `@`, and `login` now resolves one column.
 - **Related:** this is also the missing database backstop for MB-006 and MB-014.
+
+### MB-049 · P2 · `login` resolves email or username in one query and trusts `rows[0]`
+
+- **Where:** `movie-boxing-api/src/controllers/authController.ts:163-165`:
+  ```sql
+  SELECT * FROM "Users" WHERE "Email" = $1 OR "Username" = $1
+  ```
+  followed by `const user = rows[0];`.
+- **Problem:** One identifier is matched against two different columns, and if more than one row comes back the code takes whichever Postgres returned first — an arbitrary choice, with no ordering. There is no "ambiguous identifier" path at all.
+- **Why it mattered:** this is the mechanism that made MB-048 exploitable. An attacker set their *username* to a victim's *email address*, the query matched both rows, and the victim's password was checked against the attacker's hash.
+- **~~Why it is now P2, not P0~~ — this reasoning was wrong, and the item was never actually downgraded in substance.** It claimed `UQ_Users_Email` and `UQ_Users_Username` meant "a single identifier can no longer match two rows". They do not: both are single-column constraints and neither compares `"Username"` to `"Email"`, so an account could still take the victim's email address as its username and a single identifier still matched two rows. Confirmed against the development API on 2026-12-09 — the squatting write returned 200. The schema was never covering for this query.
+- **Fix:** Resolve deliberately — treat an input containing `@` as an email and look it up in `"Email"` only, otherwise look up `"Username"` only. Keep it to a single row and reject anything else. Return the same generic failure for "no such user" and "wrong password", as it already does.
+- **Done on `develop` (2026-12-09).** Exactly that: `authController.login` picks the column from whether the identifier contains `@`, and logs and refuses if the lookup ever returns more than one row. Paired with the username charset rule in MB-014, a username can no longer be email-shaped in the first place.
+- **Related:** MB-048 (the constraints that currently cover for this), MB-014.
 
 ## 4. Recommended order
 
-All P0s except MB-007 are now fixed on `develop` and verified against staging. Production still runs the original `main`, so **every one of them is still live in production** until `develop` ships.
+All ten P0s are fixed and **live in production** as of 2026-12-09, and so are the database constraints that back them. One P0-grade hole was found afterwards, while finishing MB-048: the single-column uniqueness constraints never closed the username-squats-an-email attack, and it was still live on 2026-12-09. It is fixed on `develop` (MB-014 + MB-049) and **not yet deployed**.
 
-1. **Before `develop` → `main`:** the deploy-order box above (`GOOGLE_CLIENT_IDS`), then MB-007 (rotate the TMDB token — note it is the same token the API uses, so swap `TMDB_API_KEY` in both Railway environments at the same time), then apply migrations 001 and 002 to production after running their checks.
-2. **Next on `develop`:** MB-048, MB-009, MB-012, MB-010, MB-011. MB-015/MB-016/MB-017 close the registration and verification flow on the client side, which pairs with the server work already done.
+1. **The P0 round is closed.** All ten items are fixed and live in production, and the database constraints that back MB-004 and MB-048 are applied there.
+2. **MB-014, MB-049 and the rest of MB-048 are done on `develop`** (2026-12-09) and waiting on a deploy. Read the deploy-order warning in MB-014 first: the API change needs an app build to go with it, or password changes break for people on the current store build. Then MB-009, MB-012, MB-010, MB-011. MB-015/MB-016/MB-017 close the registration and verification flow on the client side, which pairs with the server work already done.
 3. **Before the next store submission:** MB-023, MB-024, MB-018, MB-019, MB-020, MB-021, MB-030 (at least a green tsc/lint CI).
 4. **Then:** MB-022, MB-025/MB-042 (decide on web first), MB-026, MB-027, the remaining P2 items, then P3.
 

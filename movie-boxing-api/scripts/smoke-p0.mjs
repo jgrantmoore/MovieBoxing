@@ -7,8 +7,11 @@
  * database it points at (starts a draft, makes picks, registers a user), so
  * never aim it at production; re-run the seed afterwards to reset.
  *
- * Expects the seeded data: admin=UserId 1, rival=UserId 2, league 1 ready to
- * draft, league 2 mid-season. See seed/README.md.
+ * Expects the seeded data: admin=UserId 1, rival=UserId 2, bench=UserId 3,
+ * league 1 ready to draft, league 2 mid-season. See seed/README.md.
+ *
+ * The MB-014 section changes bench's password and puts it back, so that section
+ * is re-runnable on its own; everything above it is not.
  */
 const BASE = process.env.SMOKE_BASE || 'https://movieboxing-api-development.up.railway.app/api';
 const PW = 'DevPassword123!';
@@ -144,6 +147,42 @@ const main = async () => {
     r = await req('/auth/resend-code', { method: 'POST', body: { userId: newUserId } });
     check('resend-code route exists', r.status !== 404, `${r.status}`);
 
+    // A real trade, proposed and accepted. acceptTrade swaps the two movies with
+    // two separate UPDATEs, so between them the requested movie sits on both
+    // teams in the same league. That transiently violates
+    // UQ_TeamMovies_League_Movie, which is why the constraint must be
+    // DEFERRABLE INITIALLY DEFERRED. If it is ever made immediate, this fails.
+    console.log('\n--- trades work with the deferred uniqueness constraints ---');
+    const beforeMid = await req('/leagues?id=2', { token: admin.accessToken });
+    const aTeam = beforeMid.json.Teams.find(t => String(t.OwnerUserId) === String(admin.userId));
+    const rTeam = beforeMid.json.Teams.find(t => String(t.OwnerUserId) === String(rival.userId));
+    const give = rTeam.Picks[0].MovieId;   // rival offers this
+    const want = aTeam.Picks[0].MovieId;   // and wants this from admin
+
+    r = await req('/trades/create', {
+        method: 'POST', token: rival.accessToken,
+        body: {
+            ProposingTeamId: rTeam.TeamId, TargetTeamId: aTeam.TeamId,
+            OfferedMovieId: give, RequestedMovieId: want,
+        },
+    });
+    const tradeId = r.json?.TradeId;
+    check('rival can propose a trade for their own team', r.status === 201, `${r.status} ${r.text.slice(0, 60)}`);
+
+    r = await req('/trades/accept', { method: 'POST', token: rival.accessToken, body: { TradeId: tradeId } });
+    check('proposer cannot accept their own trade', r.status === 403, `${r.status} ${r.text.slice(0, 50)}`);
+
+    r = await req('/trades/accept', { method: 'POST', token: admin.accessToken, body: { TradeId: tradeId } });
+    check('recipient can accept (deferred constraint holds)', r.status === 200, `${r.status} ${r.text.slice(0, 80)}`);
+
+    const afterMid = await req('/leagues?id=2', { token: admin.accessToken });
+    const aAfter = afterMid.json.Teams.find(t => t.TeamId === aTeam.TeamId).Picks.map(p => p.MovieId);
+    const rAfter = afterMid.json.Teams.find(t => t.TeamId === rTeam.TeamId).Picks.map(p => p.MovieId);
+    check('movies actually changed hands', aAfter.includes(give) && rAfter.includes(want),
+          `admin has ${give}: ${aAfter.includes(give)}, rival has ${want}: ${rAfter.includes(want)}`);
+    check('no movie ended up on both rosters', !aAfter.some(m => rAfter.includes(m)),
+          `overlap: ${aAfter.filter(m => rAfter.includes(m))}`);
+
     console.log('\n--- MB-047 Google token verification ---');
     r = await req('/auth/sync-google', { method: 'POST', body: {} });
     check('missing Google token is rejected', r.status === 400, `${r.status} ${r.text.slice(0, 60)}`);
@@ -175,6 +214,77 @@ const main = async () => {
     check('admin endpoint rejects non-admin (user 2)', r.status === 403, `${r.status}`);
     r = await req('/movies/test-profane?text=hello', { token: admin.accessToken });
     check('admin endpoint allows admin (user 1)', r.status === 200, `${r.status}`);
+
+
+    // MB-014 / MB-048 / MB-049. updateUser used to apply no username rules at
+    // all, so an account could take the victim's EMAIL ADDRESS as its username.
+    // UQ_Users_Username and UQ_Users_Email are single-column constraints and
+    // never compare the two columns, so the database does not stop that on its
+    // own — the charset rule and login's one-column resolution do.
+    console.log('\n--- MB-014 profile update ---');
+    const bench = await login('bench');
+    const BENCH_NEW_PW = 'BenchNewPassword123!';
+
+    r = await req('/user/update', { method: 'PUT', token: bench.accessToken, body: { name: 'Benchwarmer Bob' } });
+    check('display-name-only update needs no current password', r.status === 200, `${r.status} ${r.text.slice(0, 80)}`);
+
+    r = await req('/user/update', { method: 'PUT', token: bench.accessToken, body: { username: 'admin@seed.test' } });
+    check("a username that is another user's email is rejected", r.status === 400, `${r.status} ${r.text.slice(0, 80)}`);
+
+    r = await req('/user/update', { method: 'PUT', token: bench.accessToken, body: { username: 'ab' } });
+    check('a too-short username is rejected', r.status === 400, `${r.status} ${r.text.slice(0, 80)}`);
+
+    r = await req('/user/update', { method: 'PUT', token: bench.accessToken, body: { username: 'admin' } });
+    check("taking another user's username is 409, not 500", r.status === 409, `${r.status} ${r.text.slice(0, 80)}`);
+
+    r = await req('/user/update', { method: 'PUT', token: bench.accessToken, body: { username: 'bench' } });
+    check('resubmitting your own username is accepted', r.status === 200, `${r.status} ${r.text.slice(0, 80)}`);
+
+    r = await req('/user/update', { method: 'PUT', token: bench.accessToken, body: { password: BENCH_NEW_PW } });
+    check('password change without currentPassword is rejected', r.status === 400, `${r.status} ${r.text.slice(0, 80)}`);
+
+    r = await req('/user/update', { method: 'PUT', token: bench.accessToken, body: { password: BENCH_NEW_PW, currentPassword: 'not-the-password' } });
+    check('password change with the wrong currentPassword is rejected', r.status === 403, `${r.status} ${r.text.slice(0, 80)}`);
+
+    const benchOldRefresh = bench.refreshToken;
+    r = await req('/user/update', { method: 'PUT', token: bench.accessToken, body: { password: BENCH_NEW_PW, currentPassword: PW } });
+    check('password change with the correct currentPassword succeeds', r.status === 200, `${r.status} ${r.text.slice(0, 80)}`);
+    check('the response carries a replacement refresh token', !!r.json?.refreshToken, r.json?.refreshToken ? 'present' : 'MISSING');
+    const benchNewRefresh = r.json?.refreshToken;
+
+    r = await req('/auth/refresh', { method: 'POST', body: { refreshToken: benchOldRefresh } });
+    check('the refresh token from before the change is revoked', r.status !== 200, `${r.status}`);
+
+    r = await req('/auth/refresh', { method: 'POST', body: { refreshToken: benchNewRefresh } });
+    check('the replacement refresh token still works', r.status === 200, `${r.status}`);
+
+    r = await req('/auth/login', { method: 'POST', body: { username: 'bench', password: PW } });
+    check('the old password no longer logs in', r.status === 401, `${r.status}`);
+
+    r = await req('/auth/login', { method: 'POST', body: { username: 'bench', password: BENCH_NEW_PW } });
+    check('the new password logs in', r.status === 200, `${r.status}`);
+    const benchAfter = r.json;
+
+    // Put it back, so this section can run again without re-seeding.
+    r = await req('/user/update', { method: 'PUT', token: benchAfter.accessToken, body: { password: PW, currentPassword: BENCH_NEW_PW } });
+    check('the seeded password is restored for re-runs', r.status === 200, `${r.status} ${r.text.slice(0, 80)}`);
+
+    console.log('\n--- MB-049 login identifier resolution ---');
+    r = await req('/auth/login', { method: 'POST', body: { username: 'bench@seed.test', password: PW } });
+    check('login by email resolves that account', r.status === 200 && String(r.json?.userId) === String(benchAfter.userId),
+        `${r.status} userId=${r.json?.userId} expected ${benchAfter.userId}`);
+
+    r = await req('/auth/login', { method: 'POST', body: { username: 'bench', password: PW } });
+    check('login by username resolves that account', r.status === 200 && String(r.json?.userId) === String(benchAfter.userId),
+        `${r.status} userId=${r.json?.userId} expected ${benchAfter.userId}`);
+
+    // An email-shaped identifier is looked up in "Email" only, so a username
+    // column can never answer for it.
+    r = await req('/auth/login', { method: 'POST', body: { username: 'nobody@seed.test', password: PW } });
+    check('an unknown email is refused', r.status === 401, `${r.status}`);
+
+    r = await req('/auth/login', { method: 'POST', body: { username: 'bench', password: 'wrong-password' } });
+    check('the wrong password is refused', r.status === 401, `${r.status}`);
 
     console.log(`\n${pass} passed, ${fail} failed\n`);
     process.exit(fail ? 1 : 0);

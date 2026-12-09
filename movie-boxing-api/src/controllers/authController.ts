@@ -5,7 +5,12 @@ import jwt from 'jsonwebtoken';
 import { pool } from '../config/db.js';
 import { OAuth2Client } from 'google-auth-library';
 import { Resend } from 'resend';
-import { isProfane } from '../utils/helpers.js';
+import {
+    isProfane,
+    validateUsername,
+    validateEmail,
+    findIdentityConflict,
+} from '../utils/helpers.js';
 
 /**
  * The Google OAuth client ids this API will accept ID tokens for.
@@ -160,8 +165,33 @@ export const login = async (req: Request, res: Response) => {
     const identifier = username.trim().toLowerCase();
 
     try {
-        const query = `SELECT * FROM "Users" WHERE "Email" = $1 OR "Username" = $1`;
+        // MB-049. This used to be one query — `WHERE "Email" = $1 OR
+        // "Username" = $1` — followed by rows[0]. One identifier matched two
+        // different columns, so an account whose *username* was the victim's
+        // *email address* could come back first and the victim's password was
+        // then checked against the attacker's hash (MB-048).
+        //
+        // UQ_Users_Email and UQ_Users_Username are single-column constraints:
+        // they never compare "Username" against "Email", so the database alone
+        // does not rule that out. Resolve one column deliberately instead, and
+        // refuse anything that is not exactly one row.
+        const isEmail = identifier.includes('@');
+        const query = isEmail
+            ? `SELECT * FROM "Users" WHERE "Email" = $1`
+            : `SELECT * FROM "Users" WHERE "Username" = $1`;
+
         const { rows } = await pool.query(query, [identifier]);
+
+        if (rows.length > 1) {
+            // Unreachable while the uniqueness constraints are in place. If it
+            // ever happens, refuse rather than guess which account was meant.
+            console.error(
+                `Login identifier matched ${rows.length} rows on ` +
+                `${isEmail ? 'Email' : 'Username'} — uniqueness constraint missing?`
+            );
+            return res.status(401).json({ message: "Invalid credentials." });
+        }
+
         const user = rows[0];
 
         if (user && user.PasswordHash == null) {
@@ -217,27 +247,36 @@ export const register = async (req: Request, res: Response) => {
         return res.status(400).send("Must enter all fields to create account.");
     }
 
-    const parsedUsername = username.trim().toLowerCase();
-    const parsedEmail = email.trim().toLowerCase();
-    
-    if (isProfane(parsedUsername) || isProfane(name)) {
+    // Username and email rules live in one place now, shared with updateUser
+    // (MB-014): the two used to disagree, which is what MB-048 exploited.
+    const usernameCheck = validateUsername(username);
+    if (!usernameCheck.ok) {
+        return res.status(400).send(usernameCheck.message);
+    }
+    const parsedUsername = usernameCheck.value;
+
+    const emailCheck = validateEmail(email);
+    if (!emailCheck.ok) {
+        return res.status(400).send(emailCheck.message);
+    }
+    const parsedEmail = emailCheck.value;
+
+    if (isProfane(name)) {
         return res.status(400).send("Username or display name contains inappropriate language.");
     }
 
-    if (parsedUsername.length < 3 || parsedUsername.length > 50) {
-        return res.status(400).send("Username must be between 3 and 50 characters.");
-    }
-
-    if (!/^[a-zA-Z0-9_]+$/.test(parsedUsername)) {
-        return res.status(400).send("Username can only contain letters, numbers, and underscores.");
-    }
-
     try {
-        const checkQuery = `SELECT "UserId" FROM "Users" WHERE "Email" = $1 OR "Username" = $2`;
-        const existingUser = await pool.query(checkQuery, [parsedEmail, parsedUsername]);
+        const conflict = await findIdentityConflict({
+            username: parsedUsername,
+            email: parsedEmail,
+        });
 
-        if (existingUser.rows.length > 0) {
-            return res.status(409).send("Email or username already in use.");
+        if (conflict) {
+            return res.status(409).send(
+                conflict === 'email'
+                    ? "That email address is already in use."
+                    : "This fighter name is already taken."
+            );
         }
 
         const hashedPassword = await bcrypt.hash(password, 12);
@@ -268,7 +307,18 @@ export const register = async (req: Request, res: Response) => {
             requiresVerification: true // Let the frontend know to redirect to /verify
         });
 
-    } catch (err) {
+    } catch (err: any) {
+        // The duplicate check above races with concurrent registrations, so
+        // UQ_Users_Email / UQ_Users_Username can still fire. Report the
+        // collision instead of a generic 500.
+        if (err?.code === '23505') {
+            return res.status(409).send(
+                String(err.constraint || '') === 'UQ_Users_Email'
+                    ? "That email address is already in use."
+                    : "This fighter name is already taken."
+            );
+        }
+
         console.error('Registration failed:', err);
         return res.status(500).send("Internal Server Error");
     }
@@ -476,27 +526,22 @@ export const checkUsername = async (req: Request, res: Response) => {
         return res.status(400).json({ available: false, message: "Username is required." });
     }
 
-    // 2. Mirror your registration sanitization
-    const parsedUsername = username.trim().toLowerCase();
-
-    // 3. Mirror your registration validation rules
-    if (parsedUsername.length < 3 || parsedUsername.length > 50) {
+    // 2. The same rules register() and updateUser() apply, so the live check
+    //    on the client cannot disagree with the eventual write (MB-014).
+    const check = validateUsername(username);
+    if (!check.ok) {
         return res.status(200).json({
             available: false,
-            message: "Username must be between 3 and 50 characters."
+            message: check.message
         });
     }
-
-    if (!/^[a-zA-Z0-9_]+$/.test(parsedUsername)) {
-        return res.status(200).json({
-            available: false,
-            message: "Username can only contain letters, numbers, and underscores."
-        });
-    }
+    const parsedUsername = check.value;
 
     try {
-        // 4. Query Postgres for the username
-        const checkQuery = `SELECT "UserId" FROM "Users" WHERE "Username" = $1`;
+        // 3. Query Postgres for the username. An existing account's email
+        //    address blocks it too: login resolves on one column (MB-049), but
+        //    a username that is somebody's email is still confusing.
+        const checkQuery = `SELECT "UserId" FROM "Users" WHERE "Username" = $1 OR "Email" = $1`;
         const { rows } = await pool.query(checkQuery, [parsedUsername]);
 
         if (rows.length > 0) {

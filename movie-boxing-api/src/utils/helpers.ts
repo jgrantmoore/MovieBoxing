@@ -215,3 +215,125 @@ export function isProfane(text: string): boolean {
 
     return hasSevereWords;
 }
+/* ------------------------------------------------------------------------- *
+ * User identity: one place for the username/email rules (MB-014, MB-048)
+ *
+ * register() used to own these rules and updateUser() had none, which is how
+ * the squatting attack in MB-048 worked. Both call in here now.
+ *
+ * Note what the database does NOT do for us. UQ_Users_Username and
+ * UQ_Users_Email are two separate single-column constraints, so nothing stops
+ * one row's "Username" from equalling another row's "Email" — the constraints
+ * never compare the two columns. The charset rule below is what blocks that,
+ * because a valid username cannot contain "@"; findIdentityConflict checks it
+ * again as a backstop in case the charset rule is ever loosened.
+ * ------------------------------------------------------------------------- */
+
+export const USERNAME_MIN_LENGTH = 3;
+export const USERNAME_MAX_LENGTH = 50;
+
+export type IdentityCheck =
+    | { ok: true; value: string }
+    | { ok: false; message: string };
+
+export function normalizeUsername(raw: unknown): string {
+    return String(raw ?? '').trim().toLowerCase();
+}
+
+export function normalizeEmail(raw: unknown): string {
+    return String(raw ?? '').trim().toLowerCase();
+}
+
+/**
+ * The single source of truth for what a username may be.
+ * Returns the normalized (trimmed, lowercased) value on success.
+ */
+export function validateUsername(raw: unknown): IdentityCheck {
+    const value = normalizeUsername(raw);
+
+    if (!value) {
+        return { ok: false, message: "Username is required." };
+    }
+    if (value.length < USERNAME_MIN_LENGTH || value.length > USERNAME_MAX_LENGTH) {
+        return {
+            ok: false,
+            message: `Username must be between ${USERNAME_MIN_LENGTH} and ${USERNAME_MAX_LENGTH} characters.`,
+        };
+    }
+    // Letters, numbers and underscores only. This is also what stops a username
+    // from being an email address (no "@", no "."), which is the MB-048 attack.
+    if (!/^[a-z0-9_]+$/.test(value)) {
+        return { ok: false, message: "Username can only contain letters, numbers, and underscores." };
+    }
+    if (isProfane(value)) {
+        return { ok: false, message: "Username contains inappropriate language." };
+    }
+
+    return { ok: true, value };
+}
+
+export function validateEmail(raw: unknown): IdentityCheck {
+    const value = normalizeEmail(raw);
+
+    if (!value) {
+        return { ok: false, message: "Email is required." };
+    }
+    if (value.length > 254 || !/^[^\s@]+@[^\s@.]+(\.[^\s@.]+)+$/.test(value)) {
+        return { ok: false, message: "Enter a valid email address." };
+    }
+
+    return { ok: true, value };
+}
+
+export type IdentityConflict = 'username' | 'email' | null;
+
+/**
+ * Is this username or email already in use by a *different* account?
+ *
+ * Pass `excludeUserId` when updating an existing user so that re-submitting
+ * your own username is not reported as a collision.
+ */
+export async function findIdentityConflict(opts: {
+    username?: string;
+    email?: string;
+    excludeUserId?: number;
+}): Promise<IdentityConflict> {
+    const { username, email, excludeUserId } = opts;
+
+    if (!username && !email) {
+        return null;
+    }
+
+    // $1 username, $2 email, $3 user to exclude (0 excludes nobody).
+    const query = `
+        SELECT "Username", "Email"
+        FROM "Users"
+        WHERE "UserId" <> $3
+          AND (
+                ($1::text IS NOT NULL AND ("Username" = $1 OR "Email" = $1))
+             OR ($2::text IS NOT NULL AND ("Email" = $2 OR "Username" = $2))
+          )
+    `;
+
+    const { rows } = await pool.query(query, [
+        username ?? null,
+        email ?? null,
+        excludeUserId ?? 0,
+    ]);
+
+    if (rows.length === 0) {
+        return null;
+    }
+
+    // Report the field the caller can actually act on.
+    if (username) {
+        const taken = rows.some(r => {
+            const u = r.Username ?? r.username;
+            const e = r.Email ?? r.email;
+            return u === username || e === username;
+        });
+        if (taken) return 'username';
+    }
+
+    return email ? 'email' : 'username';
+}
