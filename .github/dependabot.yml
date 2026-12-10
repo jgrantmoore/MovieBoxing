@@ -36,12 +36,19 @@
 # Security pull requests have their own fixed limit of 10, which that option
 # cannot change.
 #
-# IMPORTANT, and this file does nothing about it: "Dependabot security updates"
-# must be switched on in the repository's Settings > Security and quality >
-# Advanced Security. Grouped security updates additionally need "Dependabot
-# alerts" and the dependency graph. Dependabot alerts were OFF when this file
-# was added, checked via the API - so until someone enables those toggles, the
-# only thing this file actually runs is the API's weekly version updates.
+# Dependabot alerts and security updates were switched on for this repository
+# on 2026-12-09 and verified. The repo is public, so the dependency graph was
+# already on.
+#
+# Note what limit 0 does NOT do: security pull requests still arrive, under
+# their own fixed limit of 10 per ecosystem. The `ignore` rules below are what
+# constrains those. The options reference says "All options marked with a
+# [shield] icon also change how Dependabot creates pull requests for security
+# updates", and `ignore` carries that icon while open-pull-requests-limit does
+# not - so the Expo rules below should hold for security PRs too. That is the
+# documented rule plus an icon rather than a sentence saying so outright, so
+# the FIRST batch of mobile security PRs is worth reading by hand to confirm
+# nothing bumps the Expo SDK out from under the app.
 #
 # Every PR this opens is checked by .github/workflows/ci.yml - typecheck, lint
 # and tests per package - which is what makes them triageable rather than a
