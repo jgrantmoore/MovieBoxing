@@ -211,7 +211,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-023 🟡 | P1 | Release | API+Mobile | No in-app account deletion (App Store guideline 5.1.1(v)) | M |
 | MB-024 ◐ | P1 | Release | Mobile | AdMob: no UMP/GDPR consent; permission prompts on launch (Android app ID parked) | M |
 | MB-025 🟡 | P1 | Bug | Web | Access token never refreshed → logout every ~15 min; Google sign-in broken | M |
-| MB-026 ◐ | P1 | Security | API | No rate limiting; CORS `*`; unauthenticated socket rooms | M |
+| MB-026 🟡 | P1 | Security | API | No rate limiting; CORS `*`; unauthenticated socket rooms | M |
 | MB-027 ◐ | P1 | Security | All | Dependency advisories (critical in `next`, `next-auth`, API transitive) | M |
 | **MB-050** | **P2** | Feature | API+Mobile | **Server push notifications: no endpoint, table or sender exists** | M |
 | MB-051 | P2 | Security | API | No per-account lockout or captcha; rate limiting alone is not a brute-force defence | M |
@@ -423,7 +423,8 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 - **Problem:** There's no rate limiting on login, register, verify, check-username, contact or search. HTTP and socket CORS are `*`. Any client can `joinDraft` any league room, with no auth on the socket. A leftover `test_event` emit fires on every connection (line 39).
 - **Fix:** Add `express-rate-limit` (strict on auth). Restrict origins to `movieboxing.com` (native apps don't need CORS). Authenticate the socket handshake with the JWT and check league membership before `join`.
 - **Done on `develop` (2026-12-09):** rate limiting on all six named endpoint groups, a CORS allowlist shared by HTTP and sockets, the `test_event` emit removed, handshake JWT verification, and `joinDraft` validation + league-existence check + a per-socket room cap.
-- **Deliberately NOT done: the membership gate on `join`.** It is implemented and tested behind `SOCKET_REQUIRE_AUTH`, but left off, and **MB-052 settled that this is permanent** - league contents are public by choice, so the room has nothing members-only in it. The switch stays as a tested option; if leagues never gain private content, it and the membership branch in `authorizeJoin` can be deleted.
+- **Deliberately NOT done, and NOT outstanding: the membership gate on `join`.** It is implemented and tested behind `SOCKET_REQUIRE_AUTH`, but left off, and **MB-052 settled that this is permanent** - league contents are public by choice, so the room has nothing members-only in it. The switch stays as a tested option; if leagues never gain private content, it and the membership branch in `authorizeJoin` can be deleted.
+- **Marked 🟡, corrected from ◐ on 2026-12-09.** It was ◐ while the gate was "pending MB-052". Closing MB-052 as intended behaviour turned that from unfinished work into a decision, so there is nothing left in this item: rate limiting, the CORS allowlist, handshake verification, `joinDraft` validation, the room cap and the `test_event` removal are all done, and the one remaining line of the original fix is declined on purpose. Per-account lockout, which per-IP limiting cannot provide, is its own item (**MB-051**) rather than a missing piece of this one.
 - **The `*` CORS was never the hole it looks like.** CORS stops a browser on another site reading responses with the user's cookies; it does not stop anyone calling the API directly, and the native apps are not subject to it. Worth fixing, but the JWT on each route is the actual gate.
 - **Deploy note:** no client-side breakage. Both clients now send a socket token, which the server does not yet require, so the API and the apps can ship in either order.
 
@@ -432,9 +433,10 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 - **Problem:** Web has critical advisories in **direct** dependencies `next@16.1.6` and `next-auth`/`@auth/core`. The API has a critical transitive `proxy-addr` advisory and high ones in `socket.io`/`engine.io`/`ws`/`body-parser`. Mobile has 68, mostly in the Expo toolchain.
 - **Fix:** Upgrade `next`, `next-auth` and `socket.io`. Run `npm audit fix` and re-test. Add Dependabot/Renovate.
 - **Done on `develop` (2026-12-09):** API production advisories are at **0** (the critical `proxy-addr` included, which MB-026's `trust proxy` depends on), fixed entirely in the lockfile with no direct dependency touched. Web is 13 to 6 via `next` 16.1.6 to 16.5.1, a non-major upgrade that clears a critical and two highs; it builds. Mobile is 68 to 53.
-- **Blocked, deliberately:** the last two web criticals are `next-auth` and `@auth/core`, both semver-major, and both are the subject of MB-025 and possibly retired by MB-042. Do them with that decision, not before.
+- **Handed to MB-054, not blocked:** the last two web criticals are `next-auth` and `@auth/core`, both semver-major. MB-042 has since been decided - web is kept, not retired - so the question is no longer *whether* but *when*, and the upgrade touches the same code as MB-025. It is tracked in **MB-054** with the rest of the deferred web work and is no longer counted against this item.
 - **Will not fix by upgrading:** mobile's remaining 53. npm's own suggestions are downgrades - `expo` to 52.0.49, `socket.io-client` to 4.2.0, `expo-router` to a mis-tagged 58.0.35 - so `--force` would take the app two Expo SDK majors backwards. They clear when Expo ships updated transitives; several are build-time only.
-- **Still to do:** Dependabot or Renovate, now that CI exists to run against its PRs.
+- **Why this is still ◐, precisely:** one thing, **Dependabot or Renovate**. It is named in the fix above and is not done. Everything else here has either landed (API at 0, web's `next` upgrade), moved to an item that owns it (**MB-054** for the two web criticals), or cannot be fixed by upgrading at all (mobile's 53, where npm's suggestions are downgrades).
+- **Not counted as outstanding:** mobile's remaining advisories. There is no upgrade that fixes them, so leaving them is the only available action, not a deferred one. They clear when Expo ships updated transitives. Re-check after each SDK bump.
 
 ### MB-050 · P2 · Server push notifications don't exist
 
@@ -466,10 +468,10 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 - **Fix:** Fix the type and lint errors. Add a CI workflow (tsc + lint per package). Add API integration tests (supertest + a test Postgres) that start with the P0 authorization cases and draft/trade transactions.
 - **Done on `develop` (2026-12-09):** all type errors across the three packages, all 11 mobile lint errors, a CI workflow with a job per package, and the first tests in the repo - 16 of them, on the session-handling logic from MB-019, which is where the gap was most expensive.
 - **Still open, in the order I would take them:**
-  1. **A CI Postgres for the smoke suite.** This is the big one. The 110-assertion suite already covers the P0 authorization cases and the draft/trade transactions this item asks for - what it lacks is somewhere to run unattended. A `services: postgres` container plus `migrations/000_baseline_schema.sql` and the seed would do it; TMDB is the awkward part, though `seedSyntheticMovies` already exists as a fallback for exactly this.
+  1. **A CI Postgres for the smoke suite.** This is the big one. The suite - 140 assertions as of 2026-12-09, plus 11 socket ones - already covers the P0 authorization cases and the draft/trade transactions this item asks for - what it lacks is somewhere to run unattended. A `services: postgres` container plus `migrations/000_baseline_schema.sql` and the seed would do it; TMDB is the awkward part, though `seedSyntheticMovies` already exists as a fallback for exactly this.
   2. ~~**Web lint:** 52 errors.~~ **Moved to MB-054** (2026-12-09). MB-042 is decided - web keeps parity eventually but gets only functional and major-bug work for now, and a lint backlog is neither. CI reports it without blocking, which is the right place for it to sit.
   3. **Mobile warnings:** 71, largely unused variables and `==`. Harmless, and a `--max-warnings` ratchet in CI would stop them growing.
-  4. **Component and screen tests.** The 16 tests cover plain modules only; nothing renders a screen yet.
+  4. **Component and screen tests.** All 31 mobile tests cover plain modules only; nothing renders a screen yet, which is why MB-021's and MB-024's client changes are reviewed rather than tested.
 - Supertest was deliberately **not** added. The smoke suite exercises the same endpoints over real HTTP against a real database, so a second harness asserting the same things in-process would be duplicated effort - the missing piece is CI infrastructure, not another test library.
 
 ### MB-031 · P2 · Input validation and error format
