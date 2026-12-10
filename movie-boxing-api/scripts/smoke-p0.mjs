@@ -137,6 +137,10 @@ const main = async () => {
 
     r = await req('/auth/login', { method: 'POST', body: { username: `smoke${uniq}`, password: 'SmokeTest123!' } });
     check('unverified user cannot log in', r.status === 403, `${r.status}`);
+    // MB-016: the client routes to the verify screen off this userId, so the
+    // 403 carrying it is a contract, not an incidental detail.
+    check('the 403 carries the userId the verify screen needs',
+        r.json?.userId != null, `userId=${r.json?.userId}`);
 
     let last;
     for (let i = 0; i < 6; i++) {
@@ -146,6 +150,43 @@ const main = async () => {
 
     r = await req('/auth/resend-code', { method: 'POST', body: { userId: newUserId } });
     check('resend-code route exists', r.status !== 404, `${r.status}`);
+    check('resend-code answers in JSON with a message', r.json?.message != null,
+        `${r.status} ${r.text.slice(0, 60)}`);
+
+    // MB-017. Every register error used to be a bare text body while success
+    // was JSON, so the client's response.json() threw and showed a connection
+    // error for what was really a taken username.
+    console.log('\n--- MB-017 register reports why it refused ---');
+    r = await req('/auth/register', {
+        method: 'POST',
+        body: { name: 'Dupe', username: 'admin', email: `dupe${uniq}@seed.test`, password: 'SmokeTest123!' },
+    });
+    check('a taken username is refused with 409', r.status === 409, `${r.status}`);
+    check('...as JSON, not text', r.json != null, `body: ${r.text.slice(0, 60)}`);
+    check('...with a message a user can act on', typeof r.json?.message === 'string' && r.json.message.length > 0,
+        `message=${r.json?.message}`);
+    check('...naming which field collided', r.json?.field === 'username', `field=${r.json?.field}`);
+
+    r = await req('/auth/register', {
+        method: 'POST',
+        body: { name: 'Dupe', username: `ok${uniq}`, email: 'admin@seed.test', password: 'SmokeTest123!' },
+    });
+    check('a taken email is refused, naming the email field',
+        r.status === 409 && r.json?.field === 'email', `${r.status} field=${r.json?.field}`);
+
+    r = await req('/auth/register', {
+        method: 'POST',
+        body: { name: 'Bad', username: 'has a space', email: `sp${uniq}@seed.test`, password: 'SmokeTest123!' },
+    });
+    check('a malformed username is refused as JSON', r.status === 400 && r.json?.message != null,
+        `${r.status} ${r.text.slice(0, 60)}`);
+
+    r = await req('/auth/register', {
+        method: 'POST',
+        body: { name: 'Bad', username: `em${uniq}`, email: 'not-an-email', password: 'SmokeTest123!' },
+    });
+    check('a malformed email is refused as JSON', r.status === 400 && r.json?.message != null,
+        `${r.status} ${r.text.slice(0, 60)}`);
 
     // A real trade, proposed and accepted. acceptTrade swaps the two movies with
     // two separate UPDATEs, so between them the requested movie sits on both

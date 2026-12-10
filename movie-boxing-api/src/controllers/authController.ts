@@ -243,26 +243,30 @@ export const login = async (req: Request, res: Response) => {
 export const register = async (req: Request, res: Response) => {
     const { name, username, email, password } = req.body;
 
+    // MB-017. Every error here used to be a bare text body while the success
+    // was JSON, so the client's response.json() threw on the way to showing
+    // the real reason and the user got "The arena is unreachable." for a taken
+    // username. register was the only endpoint in this file still doing that.
     if (!email || !password || !name || !username) {
-        return res.status(400).send("Must enter all fields to create account.");
+        return res.status(400).json({ message: "Must enter all fields to create account." });
     }
 
     // Username and email rules live in one place now, shared with updateUser
     // (MB-014): the two used to disagree, which is what MB-048 exploited.
     const usernameCheck = validateUsername(username);
     if (!usernameCheck.ok) {
-        return res.status(400).send(usernameCheck.message);
+        return res.status(400).json({ message: usernameCheck.message });
     }
     const parsedUsername = usernameCheck.value;
 
     const emailCheck = validateEmail(email);
     if (!emailCheck.ok) {
-        return res.status(400).send(emailCheck.message);
+        return res.status(400).json({ message: emailCheck.message });
     }
     const parsedEmail = emailCheck.value;
 
     if (isProfane(name)) {
-        return res.status(400).send("Username or display name contains inappropriate language.");
+        return res.status(400).json({ message: "Username or display name contains inappropriate language." });
     }
 
     try {
@@ -272,11 +276,12 @@ export const register = async (req: Request, res: Response) => {
         });
 
         if (conflict) {
-            return res.status(409).send(
-                conflict === 'email'
+            return res.status(409).json({
+                message: conflict === 'email'
                     ? "That email address is already in use."
-                    : "This fighter name is already taken."
-            );
+                    : "This fighter name is already taken.",
+                field: conflict,
+            });
         }
 
         const hashedPassword = await bcrypt.hash(password, 12);
@@ -312,15 +317,17 @@ export const register = async (req: Request, res: Response) => {
         // UQ_Users_Email / UQ_Users_Username can still fire. Report the
         // collision instead of a generic 500.
         if (err?.code === '23505') {
-            return res.status(409).send(
-                String(err.constraint || '') === 'UQ_Users_Email'
+            const isEmailConstraint = String(err.constraint || '') === 'UQ_Users_Email';
+            return res.status(409).json({
+                message: isEmailConstraint
                     ? "That email address is already in use."
-                    : "This fighter name is already taken."
-            );
+                    : "This fighter name is already taken.",
+                field: isEmailConstraint ? 'email' : 'username',
+            });
         }
 
         console.error('Registration failed:', err);
-        return res.status(500).send("Internal Server Error");
+        return res.status(500).json({ message: "Internal Server Error" });
     }
 };
 

@@ -65,6 +65,13 @@
 - **Verified:** 96 assertions pass (up from 72). Stashing the fixes turns **10** of them red, each for its own reason - most tellingly `the crowned winner IS the leaderboard leader -> winner=2 leader=1`, the MB-011 disagreement caught in the act, and `a newcomer cannot join a league that has drafted -> 201`, which is MB-010 letting someone into a drafted league.
 - The seed grew to support this: a `drifter` user in no league (the only way to test a newcomer joining), a `Spare Lobby` open league (the suite starts `Draft Night`'s draft, so the happy paths of joining and leaving needed somewhere untouched), and two ended leagues whose box office is rigged so starters-only and bench-included pick different winners. See `movie-boxing-api/seed/README.md`.
 
+**MB-016, MB-017 and half of MB-015 fixed (2026-12-09), on `develop` only - not deployed.**
+- **MB-017:** `register` was the last endpoint in `authController` still answering errors with a bare text body while its success was JSON, which is exactly why the client's `response.json()` threw and showed "The arena is unreachable." for a taken username. It now returns `{ message }`, plus `field: 'username' | 'email'` on a collision so the screen can point at the offending input. On the client, `readBody` in `src/api/client.ts` reads a body once and copes with either shape, and `apiRequest`/`putRequest` now surface a JSON body's `message` instead of throwing its braces at the user - which improves error text across every screen, not just this one.
+- **MB-016:** login routes an unverified account to the verify step. The API already answered 403 with the `userId`; the app showed the message and stopped, and since the verify UI was reachable only in the moments after registering - and registering again returns 409 - anyone who closed the app before entering the code was locked out permanently. Login now offers "Verify Now" and pushes to `/register?verifyUserId=<id>`, which enters the existing verify step directly; its cancel link goes back to login rather than revealing an empty register form.
+- The verify step still lives inside `register.tsx` behind a route param rather than becoming its own screen. Extracting it means unpicking a render tree shared by three modes, which belongs with the MB-038 split, not here.
+- **MB-015 (half):** `/auth/resend-code` has been routed since MB-005, so the client call now reaches something real. It used to say "Sent!" whatever happened, because `fetch` does not throw on 404; it now reports what the server said, including the 60-second cooldown.
+- **Verified:** 105 assertions pass (up from 96). Stashing the fix turns 6 red, including `...as JSON, not text -> body: This fighter name is already taken.` - the text body that made the client throw, caught directly. Two assertions also pin the contracts the client now depends on: the 403 carrying `userId`, and `resend-code` answering in JSON.
+
 **Migrations 001 and 002 applied to production (2026-12-09).** All six checks returned zero rows immediately before applying, in the same psql session. The database now has `UQ_TeamMovies_League_Movie` and `UQ_TeamMovies_Team_Slot` (both `DEFERRABLE INITIALLY DEFERRED`) and `UQ_Users_Email` / `UQ_Users_Username` (immediate).
 
 The deferred pair was then exercised on staging, which carries the identical constraints: a trade is proposed and accepted end to end. `acceptTrade` swaps the two movies with two separate UPDATEs, so between them the requested movie sits on **both** teams in the same league — a transient violation of `UQ_TeamMovies_League_Movie` that only survives because the constraint is deferred. The smoke suite now covers this (32 assertions), so making either constraint immediate would fail loudly rather than breaking trades in production. `assignMovie` and `replaceMovie` delete the slot before inserting inside a transaction, so neither constraint affects them.
@@ -112,9 +119,9 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-012 🟡 | P1 | Security | API | `updateLeague` returned the join-password hash | S |
 | MB-013 🟡 | P1 | Bug | API | Free-agent `Slot` was unbounded (roster could exceed its size) | S |
 | MB-014 🟡 | P1 | Security | API+Mobile | Profile update: no current password, no username validation, no session revocation | M |
-| MB-015 | P1 | Bug | API+Mobile | Mobile calls nonexistent endpoints (`/auth/resend-code`, `/user/save-push-token`) | M |
-| MB-016 | P1 | Bug | Mobile | Unverified users are stuck with no path to verify or resend | S |
-| MB-017 | P1 | Bug | Mobile | Register screen shows "arena is unreachable" for every validation error | S |
+| MB-015 🟡 | P1 | Bug | API+Mobile | Mobile called nonexistent endpoints (`/auth/resend-code`, `/user/save-push-token`) | M |
+| MB-016 🟡 | P1 | Bug | Mobile | Unverified users were stuck with no path to verify or resend | S |
+| MB-017 🟡 | P1 | Bug | API+Mobile | Register screen showed "arena is unreachable" for every validation error | S |
 | MB-018 | P1 | Bug | Mobile | Google new-user username prompt never shows | S |
 | MB-019 | P1 | Bug | Mobile | Auth failure leaves app "logged in" without tokens; 5xx on refresh logs users out | S |
 | MB-020 | P1 | Bug | Mobile | Release reminders are cancelled for every team except the last one viewed | S |
@@ -125,6 +132,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-025 | P1 | Bug | Web | Access token never refreshed → logout every ~15 min; Google sign-in broken | M |
 | MB-026 | P1 | Security | API | No rate limiting; CORS `*`; unauthenticated socket rooms | M |
 | MB-027 | P1 | Security | All | Dependency advisories (critical in `next`, `next-auth`, API transitive) | M |
+| **MB-050** | **P2** | Feature | API+Mobile | **Server push notifications: no endpoint, table or sender exists** | M |
 | MB-028 | P2 | Quality | API | Hard-coded "user 7" restrictions and personal names in prod code | S |
 | MB-029 | P2 | Infra | API | No schema/migrations in repo; add DB constraints | L |
 | MB-030 | P2 | Infra | All | No tests or CI; TypeScript and lint errors | L |
@@ -241,16 +249,23 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 - **Where:** `MovieBoxingApp/app/(auth)/register.tsx:177` → `/auth/resend-code`; `MovieBoxingApp/app/_layout.tsx:43` → `/user/save-push-token`. The API has `resendCode` (`authController.ts:288`), but it isn't routed, and there's no push-token endpoint or table.
 - **Problem:** "Resend code" always shows "Sent!" (fetch doesn't throw on 404) and nothing is sent. Push tokens are never stored. Registration also runs once at launch, before login, and never again.
 - **Fix:** Route `resendCode` with rate limits. Add a push-token endpoint and table if server push is planned; otherwise remove the call. Register the token after login and on token change.
+- **Resend half done on `develop` (2026-12-09).** `/auth/resend-code` was routed in MB-005 with a 60-second cooldown, and the client now reports what the server actually said instead of always claiming "Sent!".
+- **Push half resolved by dropping the call (2026-12-09), as Grant decided.** A push server is wanted eventually, but it does not exist in any form today - no endpoint, no table, no sender - so the client no longer calls into nothing. The feature itself is now tracked properly as **MB-050**.
+- **What was kept, and why it matters:** `registerForPushNotificationsAsync` was the *only* place the app asked for notification permission, and the release reminders in `teamNotificationScheduler.ts` are local notifications that need it. Removing the whole function would have silently turned the reminders off. It is now `ensureNotificationPermissionAsync`: permission and the Android channel, no token.
+- **A bug fell out of this.** The old function bailed out early on simulators with an `alert()`, because `getExpoPushTokenAsync` needs a physical device - which meant local reminders never got permission on a simulator either. That guard belonged around the token, not around permission, and went with it.
 
 ### MB-016 · P1 · Unverified users are stuck
 - **Where:** `MovieBoxingApp/app/(auth)/login.tsx:55-90`; API `authController.ts:137-139`.
 - **Problem:** Login returns 403 with `userId` for unverified users, but the app only shows the message. The verify screen is reachable only straight after registering. Re-registering returns 409.
 - **Fix:** On a 403 with `userId`, route to the verify screen with a working resend (MB-015).
+- **Done on `develop` (2026-12-09).** Login offers "Verify Now" on a 403 that carries a `userId` and pushes to `/register?verifyUserId=<id>`, which opens the existing verify step with a working resend. Cancel returns to login. The smoke suite now asserts the 403 carries that `userId`, since the client depends on it.
 
 ### MB-017 · P1 · Registration errors are misreported
 - **Where:** `MovieBoxingApp/app/(auth)/register.tsx:116-140`; API `authController.ts:178-201` uses `res.send(text)`.
 - **Problem:** The client calls `response.json()` on a text body. The parse throws, and the user sees "The arena is unreachable." for taken usernames, profanity and format errors.
 - **Fix:** Return JSON `{message}` from the API (MB-031), and parse defensively on the client.
+- **Done on `develop` (2026-12-09),** both halves. `register` returns `{ message }` and names the colliding `field`; the client reads bodies through `readBody`, which handles JSON or text. `apiRequest`/`putRequest` were given the same treatment, so a JSON error anywhere now reaches the user as its message rather than as raw JSON.
+- `refresh` and `logout` still answer in text. Nothing reads their bodies, so it changes no behaviour; folding them in belongs to MB-031.
 
 ### MB-018 · P1 · Google new-user username prompt never shows
 - **Where:** `MovieBoxingApp/app/(auth)/register.tsx:190-198`; `src/context/AuthContext.tsx:92-145`.
@@ -301,6 +316,19 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 - **Where:** `npm audit --omit=dev` (see Appendix).
 - **Problem:** Web has critical advisories in **direct** dependencies `next@16.1.6` and `next-auth`/`@auth/core`. The API has a critical transitive `proxy-addr` advisory and high ones in `socket.io`/`engine.io`/`ws`/`body-parser`. Mobile has 68, mostly in the Expo toolchain.
 - **Fix:** Upgrade `next`, `next-auth` and `socket.io`. Run `npm audit fix` and re-test. Add Dependabot/Renovate.
+
+### MB-050 · P2 · Server push notifications don't exist
+
+- **Context:** split out of MB-015 on 2026-12-09. The app used to POST its Expo push token to `/user/save-push-token` at every launch; that endpoint has never existed, so the call 404'd silently and the token was dropped. Grant confirmed a push server is wanted eventually, so the call was removed rather than left broken, and the feature is tracked here.
+- **What exists today:** nothing server-side. Every notification is **local**, scheduled on the device by `MovieBoxingApp/src/utils/teamNotificationScheduler.ts` for the day before a movie releases. The API has no endpoint, no `UserPushTokens` table, and no code anywhere that sends a push.
+- **What building it needs:**
+  - a `UserPushTokens` table (`UserId`, `Token`, `Platform`, `CreatedAt`, `LastSeenAt`), unique on `Token`, with a migration in `movie-boxing-api/migrations/` and a foreign key to `"Users"` — the first table added since MB-029 was written, so add it with keys rather than inheriting that problem
+  - `POST /api/user/push-token` behind `requireAuth`, upserting on `Token` and re-pointing a token that moved to a different account
+  - deleting the user's tokens on logout, and on account deletion (MB-023)
+  - something that actually sends: Expo's push API, driven by whatever event is worth a push (a trade proposed, the draft reaching your turn, a movie releasing)
+- **Client work, both of which were wrong before and must not come back:** register the token **after login** and again when it changes, not once at launch before the user exists; and keep `getExpoPushTokenAsync`'s physical-device check around the token only. It used to wrap the whole function, which stopped local reminders getting permission on simulators.
+- **Decide first whether a push is wanted at all.** The local reminders already cover the main case (your movie opens tomorrow), and server push mostly adds the social events — a trade offer, your draft turn. Worth confirming that is the value before building the table.
+- **Related:** MB-015 (where this came from), MB-020 (the local reminders are buggy across teams), MB-024 (permission is requested at launch with no context), MB-029 (foreign keys), MB-023 (account deletion must clear tokens).
 
 ### MB-028 · P2 · Personal jokes in production code
 - **Where:** `movie-boxing-api/src/controllers/teamControllers.ts:539`, `userController.ts:218` (`userId == 7` → "Nick, you have lost … privileges"); `utils/helpers.ts:166-175` (comment naming a person).
@@ -431,7 +459,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 All ten P0s are fixed and **live in production** as of 2026-12-09, and so are the database constraints that back them. One P0-grade hole was found afterwards, while finishing MB-048: the single-column uniqueness constraints never closed the username-squats-an-email attack, and it was still live on 2026-12-09. It is fixed on `develop` (MB-014 + MB-049) and **not yet deployed**.
 
 1. **The P0 round is closed.** All ten items are fixed and live in production, and the database constraints that back MB-004 and MB-048 are applied there.
-2. **MB-014, MB-049 and the rest of MB-048 are done on `develop`** (2026-12-09) and waiting on a deploy. Read the deploy-order warning in MB-014 first: the API change needs an app build to go with it, or password changes break for people on the current store build. **MB-009, MB-010, MB-011, MB-012 and MB-013 are also done on `develop`** (2026-12-09), waiting on the same deploy. That clears every P1 on the API except MB-015 (which is half client-side). Next: **MB-015/MB-016/MB-017**, which close the registration and verification flow on the client side and pair with the server work already done.
+2. **MB-014, MB-049 and the rest of MB-048 are done on `develop`** (2026-12-09) and waiting on a deploy. Read the deploy-order warning in MB-014 first: the API change needs an app build to go with it, or password changes break for people on the current store build. **MB-009, MB-010, MB-011, MB-012 and MB-013 are also done on `develop`** (2026-12-09), waiting on the same deploy. That clears every P1 on the API except MB-015 (which is half client-side). **MB-015, MB-016 and MB-017 are done too**, which closes every P1 on the API and leaves the client auth flow at **MB-018** and **MB-019**, then the store-submission items (MB-023, MB-024, MB-020, MB-021, MB-030). Server push is no longer a bug but a feature nobody has built: **MB-050**.
 3. **Before the next store submission:** MB-023, MB-024, MB-018, MB-019, MB-020, MB-021, MB-030 (at least a green tsc/lint CI).
 4. **Then:** MB-022, MB-025/MB-042 (decide on web first), MB-026, MB-027, the remaining P2 items, then P3.
 

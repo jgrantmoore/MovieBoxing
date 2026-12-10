@@ -3,6 +3,41 @@ import { API_BASE } from '@/src/config';
 
 const BASE_URL = API_BASE;
 
+/**
+ * Read a response body once, whatever shape the server sent it in.
+ *
+ * MB-017. The API mixed JSON and bare text — and still does outside the auth
+ * routes (MB-031) — while the screens called response.json() unconditionally.
+ * On a text body that parse threw, the catch block ran, and the real reason
+ * ("This fighter name is already taken.") was replaced by a connection error.
+ *
+ * Returns the parsed object when there is one, plus the best human-readable
+ * message available, so callers never have to guess.
+ */
+export const readBody = async <T = any>(
+  response: Response
+): Promise<{ data: T | null; message: string | null }> => {
+  let text = '';
+  try {
+    text = await response.text();
+  } catch {
+    return { data: null, message: null };
+  }
+
+  if (!text.trim()) return { data: null, message: null };
+
+  try {
+    const data = JSON.parse(text) as any;
+    const message =
+      typeof data?.message === 'string' ? data.message :
+      typeof data?.error === 'string' ? data.error : null;
+    return { data, message };
+  } catch {
+    // A plain text body. That IS the message.
+    return { data: null, message: text };
+  }
+};
+
 export const apiRequest = async <T = any>(
   endpoint: string,
   options: RequestInit = {}
@@ -64,9 +99,11 @@ export const apiRequest = async <T = any>(
 
   // 4. Handle non-200 responses
   if (!response.ok) {
-    const errorText = await response.text();
-    const error = new Error(errorText || `Request failed: ${response.status}`);
+    // MB-017: a JSON error body should surface its message, not its braces.
+    const { data, message } = await readBody(response);
+    const error = new Error(message || `Request failed: ${response.status}`);
     (error as any).status = response.status;
+    (error as any).body = data;
     throw error;
   }
 
@@ -152,9 +189,11 @@ export const putRequest = async <T = any>(
 
   // 4. Handle non-200 responses
   if (!response.ok) {
-    const errorText = await response.text();
-    const error = new Error(errorText || `Request failed: ${response.status}`);
+    // MB-017: a JSON error body should surface its message, not its braces.
+    const { data, message } = await readBody(response);
+    const error = new Error(message || `Request failed: ${response.status}`);
     (error as any).status = response.status;
+    (error as any).body = data;
     throw error;
   }
 

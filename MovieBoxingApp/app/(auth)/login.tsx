@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { useAuth } from '../../src/context/AuthContext';
 import { API_BASE } from '../../src/config';
+import { readBody } from '../../src/api/client';
 import { Mail, Lock, Eye, EyeOff, ChevronRight } from 'lucide-react-native';
 import { useRouter, Stack } from 'expo-router';
 
@@ -69,9 +70,9 @@ export default function Login() {
                 }),
             });
 
-            const data = await response.json();
+            const { data, message } = await readBody<any>(response);
 
-            if (response.ok && data.accessToken && data.refreshToken) {
+            if (response.ok && data?.accessToken && data?.refreshToken) {
                 const userPayload = {
                     userId: data.userId,
                     displayName: data.displayName,
@@ -79,9 +80,24 @@ export default function Login() {
                     email: data.email
                 };
                 await login(data.accessToken, data.refreshToken, userPayload);
-            } else {
-                Alert.alert("Ref Stopped the Fight", data.message || "Invalid credentials");
+                return;
             }
+
+            // MB-016. An unverified account gets 403 with its userId. The app
+            // used to show the message and stop there, which left the user
+            // stuck for good: the verify screen was reachable only in the
+            // moments after registering, and registering again returns 409.
+            // Send them to it instead, where "resend code" works.
+            if (response.status === 403 && data?.userId) {
+                Alert.alert(
+                    "One Step Left",
+                    message || "Please verify your email before logging in.",
+                    [{ text: "Verify Now", onPress: () => router.push(`/register?verifyUserId=${data.userId}`) }]
+                );
+                return;
+            }
+
+            Alert.alert("Ref Stopped the Fight", message || "Invalid credentials");
         } catch (err) {
             Alert.alert("Connection Error", "The arena is unreachable.");
         } finally {

@@ -2,7 +2,7 @@ import { Stack, useRouter, useSegments } from 'expo-router';
 import { AuthProvider, useAuth } from '../src/context/AuthContext';
 import { storage } from '../src/utils/storage';
 import { useEffect, useState } from 'react';
-import { registerForPushNotificationsAsync } from '../src/utils/notifications';
+import { ensureNotificationPermissionAsync } from '../src/utils/notifications';
 import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
 import { useColorScheme, Platform } from 'react-native';
 import mobileAds from 'react-native-google-mobile-ads';
@@ -11,7 +11,6 @@ import {
   requestTrackingPermissionsAsync,
   PermissionStatus,
 } from 'expo-tracking-transparency';
-import { apiRequest } from '../src/api/client';
 import { DashboardTutorial } from '@/src/components/DashboardTutorial';
 // 1. Swapped out the copilot provider import
 import { TourGuideProvider } from 'rn-tourguide';
@@ -34,23 +33,15 @@ function RootLayoutNav() {
   }, []);
 
   useEffect(() => {
-    const setupNotifications = async () => {
-      const token = await registerForPushNotificationsAsync();
-
-      if (token) {
-        // Send token to your PostgreSQL DB table (e.g., UserPushTokens)
-        try {
-          await apiRequest('/user/save-push-token', {
-            method: 'POST',
-            body: JSON.stringify({ pushToken: token }),
-          });
-        } catch (err) {
-          console.error("Failed to sync push token with backend:", err);
-        }
-      }
-    };
-
-    setupNotifications();
+    // MB-015. This used to POST the Expo push token to
+    // /user/save-push-token, which does not exist — no endpoint, no table,
+    // nothing that sends a push — so the call 404'd silently at every
+    // launch. It is gone until there is a server to receive it (MB-050).
+    //
+    // The permission request stays: the release reminders in
+    // teamNotificationScheduler.ts are local notifications and this is the
+    // only place that asks. (Asking at launch, with no context, is MB-024.)
+    ensureNotificationPermissionAsync();
   }, []);
 
   // Initialize App Tracking Transparency & AdMob
