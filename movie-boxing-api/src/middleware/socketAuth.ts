@@ -15,23 +15,24 @@ import { pool } from '../config/db.js';
  *   3. Nobody knew who was connected, so there was no way to gate anything
  *      later without a protocol change.
  *
- * WHAT THE ITEM CALLS A LEAK, AND WHY GATING IT ALONE WOULD BE THEATRE
+ * WHAT THE ITEM CALLS A LEAK, AND WHY IT IS NOT ONE
  *   The rooms carry `draftUpdate` ({ lastPick, nextPick, isFinished }) and
  *   `draftStarted` ({ leagueId }). Meanwhile GET /api/leagues?id=N is a mixed
  *   route that hands a guest the whole league including every team's picks,
  *   and /leaderboard and /release-order have no auth at all. So the socket
  *   reveals strictly LESS than plain HTTP already does to anyone who asks.
  *
- *   Requiring membership to join a room would therefore buy no privacy while
- *   costing real behaviour: guests watching a public league's draft would stop
- *   getting live updates, and every already-shipped client - none of which
- *   sends a token - would lose them too.
+ *   That open reading is DELIBERATE, confirmed by Grant on 2026-12-09: a
+ *   league being "private" governs who may JOIN it, not who may look at it.
+ *   A league's rosters and standings are meant to be readable by anyone with
+ *   the link, private or not. So there is nothing here for a membership check
+ *   to protect, and requiring one would only stop guests watching a draft
+ *   they are welcome to watch.
  *
- *   The genuine question is whether a non-member should be able to read a
- *   private league at all. That is MB-052, and it has to be answered on the
- *   HTTP side first. The mechanism for gating sockets is built here and
- *   switches on with SOCKET_REQUIRE_AUTH=true once that is settled and clients
- *   have shipped a token.
+ *   SOCKET_REQUIRE_AUTH therefore stays OFF, and is not waiting on anything.
+ *   It is kept as a working, tested switch in case leagues ever gain content
+ *   that genuinely is members-only; if that never happens, this and the
+ *   membership branch in authorizeJoin can be deleted outright.
  */
 
 /** Env-overridable so the bound can be exercised in a test. */
@@ -69,7 +70,7 @@ export const identifySocket = (socket: Socket): SocketUser => {
 
 /**
  * Handshake gate. Anonymous sockets are allowed unless SOCKET_REQUIRE_AUTH is
- * on; see the note above for why that is the default.
+ * on, which it is not and is not expected to be - see the note above.
  */
 export const socketAuthMiddleware = (socket: Socket, next: (err?: Error) => void) => {
   const user = identifySocket(socket);
@@ -109,6 +110,7 @@ export const authorizeJoin = async (
   const { rows } = await pool.query('SELECT 1 FROM "Leagues" WHERE "LeagueId" = $1', [leagueId]);
   if (rows.length === 0) return { ok: false, reason: `no such league: ${leagueId}` };
 
+  // Off by design, not pending: league contents are public on purpose.
   if (process.env.SOCKET_REQUIRE_AUTH === 'true') {
     const user = (socket.data as { user: SocketUser }).user;
     if (!user) return { ok: false, reason: 'not authenticated' };

@@ -102,7 +102,7 @@
 - **`trust proxy` is set deliberately**, because the limiter keys on `req.ip`. Wrong in one direction and every user shares one bucket, so one noisy client throttles everybody; wrong in the other and a client spoofs `X-Forwarded-For` to dodge the limit. One hop when a platform is detected, none when run directly. It is printed at boot along with the CORS list and the socket mode.
 - **CORS is an allowlist** (`CORS_ORIGINS`, defaulting to movieboxing.com), with localhost allowed outside production. **A request with no `Origin` is still allowed, and must be** - the native apps send none, and CORS does not apply to them at all. Refusing those would break every phone while protecting nobody.
 - **Sockets:** the leftover `test_event` is gone; the handshake verifies a JWT when one is sent; `joinDraft` validates the id (`joinDraft({})` used to create a room literally named `league_[object Object]`), checks the league exists, and caps rooms per socket. Both clients now send their token.
-- **The membership gate is BUILT AND TESTED but switched OFF** (`SOCKET_REQUIRE_AUTH`), and the reason is the real finding here. The rooms carry `{lastPick, nextPick, isFinished}`. Meanwhile **a guest with no credentials can read a private league in full**: proved live against a private, drafted league - three teams, owner names, and every pick title, plus the leaderboard. So gating the room buys no privacy while costing live updates for guests and for every already-shipped client. That exposure is **MB-052**, and it has to be answered on the HTTP side first; the switch flips when it is.
+- **The membership gate is BUILT AND TESTED but switched OFF** (`SOCKET_REQUIRE_AUTH`). The rooms carry `{lastPick, nextPick, isFinished}`, while a guest can already read a whole league over HTTP - which I took for a leak, proved live against a private drafted league, and filed as MB-052. **Grant closed that as intended**: "private" governs who may join, not who may look. So there is nothing for the gate to protect and it stays off **by design, not pending**; it is kept as a tested option in case leagues ever gain members-only content.
 - **Verified live:** 118 smoke assertions (up from 110) and 11 socket assertions, all passing. With the gate turned on, 4 more pass: an anonymous handshake is rejected, an invalid token is rejected, a member joins, and a non-member is refused with `user 4 is not in league 1`.
 - **Rate limiting is not a brute-force defence** and is not claimed as one - per-IP limiting cannot be, since attackers rotate IPs and an office NAT shares a bucket. Per-account lockout is **MB-051**.
 - **The smoke suite now needs `RATE_LIMIT_AUTH_MAX=200`** to run, because it deliberately produces dozens of failed auth attempts. That is documented in its header. The limiter is still exercised, against the username-check endpoint, which has its own budget.
@@ -181,14 +181,16 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-021 🟡 | P1 | Bug | Mobile | League screen spins forever if any one of 4 requests fails | S |
 | MB-022 🟡 | P1 | Bug | API+clients | Movie search ignores league release-date preference | M |
 | MB-023 | P1 | Release | API+Mobile | No in-app account deletion (App Store guideline 5.1.1(v)) | M |
-| MB-024 | P1 | Release | Mobile | AdMob: no UMP/GDPR consent; verify Android app ID; permission prompts on launch | M |
+| MB-024 | P1 | Release | Mobile | AdMob: no UMP/GDPR consent; permission prompts on launch (Android app ID parked) | M |
 | MB-025 | P1 | Bug | Web | Access token never refreshed → logout every ~15 min; Google sign-in broken | M |
 | MB-026 ◐ | P1 | Security | API | No rate limiting; CORS `*`; unauthenticated socket rooms | M |
 | MB-027 ◐ | P1 | Security | All | Dependency advisories (critical in `next`, `next-auth`, API transitive) | M |
 | **MB-050** | **P2** | Feature | API+Mobile | **Server push notifications: no endpoint, table or sender exists** | M |
 | MB-051 | P2 | Security | API | No per-account lockout or captcha; rate limiting alone is not a brute-force defence | M |
-| **MB-052** | **P1** | Security | API | **A private league is fully readable by anyone, no login needed** | M |
+| MB-052 ✅ | ~~P1~~ | Security | API | A private league is readable by anyone - **intended**, closed 2026-12-09 | - |
 | MB-053 | P3 | Bug | API | A film with no known release date is recorded as released today | S |
+| MB-054 | P4 | Chore | Web | Deferred web work: parity with mobile, verify flow, shared types, lint backlog | L |
+| MB-055 | P3 | Feature | API | Account deletion: admin handover, movies back to the pool, deletion during a draft | M |
 | MB-028 | P2 | Quality | API | Hard-coded "user 7" restrictions and personal names in prod code | S |
 | MB-029 | P2 | Infra | API | No schema/migrations in repo; add DB constraints | L |
 | MB-030 ◐ | P2 | Infra | All | No tests or CI; TypeScript and lint errors (CI + mobile green; **web lint and API tests left**) | L |
@@ -381,7 +383,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 - **Problem:** There's no rate limiting on login, register, verify, check-username, contact or search. HTTP and socket CORS are `*`. Any client can `joinDraft` any league room, with no auth on the socket. A leftover `test_event` emit fires on every connection (line 39).
 - **Fix:** Add `express-rate-limit` (strict on auth). Restrict origins to `movieboxing.com` (native apps don't need CORS). Authenticate the socket handshake with the JWT and check league membership before `join`.
 - **Done on `develop` (2026-12-09):** rate limiting on all six named endpoint groups, a CORS allowlist shared by HTTP and sockets, the `test_event` emit removed, handshake JWT verification, and `joinDraft` validation + league-existence check + a per-socket room cap.
-- **Deliberately NOT done: the membership gate on `join`.** It is implemented and tested behind `SOCKET_REQUIRE_AUTH`, but left off. The room carries less than `GET /api/leagues?id=N` already hands any guest, so enforcing it would cost live updates for guests and for every shipped client in exchange for no privacy. See **MB-052** - fix the HTTP exposure, then turn this on.
+- **Deliberately NOT done: the membership gate on `join`.** It is implemented and tested behind `SOCKET_REQUIRE_AUTH`, but left off, and **MB-052 settled that this is permanent** - league contents are public by choice, so the room has nothing members-only in it. The switch stays as a tested option; if leagues never gain private content, it and the membership branch in `authorizeJoin` can be deleted.
 - **The `*` CORS was never the hole it looks like.** CORS stops a browser on another site reading responses with the user's cookies; it does not stop anyone calling the API directly, and the native apps are not subject to it. Worth fixing, but the JWT on each route is the actual gate.
 - **Deploy note:** no client-side breakage. Both clients now send a socket token, which the server does not yet require, so the API and the apps can ship in either order.
 
@@ -425,7 +427,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 - **Done on `develop` (2026-12-09):** all type errors across the three packages, all 11 mobile lint errors, a CI workflow with a job per package, and the first tests in the repo - 16 of them, on the session-handling logic from MB-019, which is where the gap was most expensive.
 - **Still open, in the order I would take them:**
   1. **A CI Postgres for the smoke suite.** This is the big one. The 110-assertion suite already covers the P0 authorization cases and the draft/trade transactions this item asks for - what it lacks is somewhere to run unattended. A `services: postgres` container plus `migrations/000_baseline_schema.sql` and the seed would do it; TMDB is the awkward part, though `seedSyntheticMovies` already exists as a fallback for exactly this.
-  2. **Web lint:** 52 errors, mostly `no-explicit-any`. Worth deciding MB-042 (keep or retire the web app) before spending a day on it.
+  2. ~~**Web lint:** 52 errors.~~ **Moved to MB-054** (2026-12-09). MB-042 is decided - web keeps parity eventually but gets only functional and major-bug work for now, and a lint backlog is neither. CI reports it without blocking, which is the right place for it to sit.
   3. **Mobile warnings:** 71, largely unused variables and `==`. Harmless, and a `--max-warnings` ratchet in CI would stop them growing.
   4. **Component and screen tests.** The 16 tests cover plain modules only; nothing renders a screen yet.
 - Supertest was deliberately **not** added. The smoke suite exercises the same endpoints over real HTTP against a real database, so a second harness asserting the same things in-process would be duplicated effort - the missing piece is CI infrastructure, not another test library.
@@ -485,9 +487,13 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 - **Problem:** The admin gate is client-side only and embeds the owner's personal email in the public bundle. `triggerApiAction` ignores its `endpoint` argument and `.json()`-parses a text response, so it always reports failure. The refresh token is copied into the browser-visible session (`session.refreshToken`). `leagues/[id]/page.tsx:405,496` calls `/teams/my-teams?id=…`, which ignores `id` and returns the caller's own teams.
 - **Fix:** Add an `IsAdmin` user flag enforced server-side, keep tokens in the encrypted JWT only, and fix the admin refetch.
 
-### MB-042 · P2 · Web app direction
+### MB-042 ✅ · P2 · Web app direction - DECIDED
 - **Problem:** The web client duplicates the mobile features with its own bugs (MB-025, MB-041) and lags behind (no verify flow, broken Google login, `/leagues/*` gated by middleware so shared league links require a web login).
-- **Decision needed:** Keep web at feature parity (then share types and logic with mobile), or reduce it to a marketing, privacy and deep-link site and retire the app pages.
+- **DECIDED 2026-12-09 (Grant): keep web at parity, but not now.** *"Only worry about keeping it functional in its current form and major bug fixes. Everything else for the web should go to its own priority to be handled way later."*
+- **So the rule for web work from here:**
+  - **In scope now:** keeping it working, and major functional bugs - a user cannot sign in, a page cannot load, data is shown wrong. MB-025 is in scope on that test; it logs everyone out every 15 minutes and Google sign-in never works at all.
+  - **Deferred to P4:** feature parity with mobile, the verify flow, sharing types and logic with mobile, the lint backlog, and any refactor. These are now **MB-054**.
+  - Parity is still the eventual intent, so nothing should be built in a way that makes it harder - but no parity work happens until it is picked up deliberately.
 
 ### MB-043 · P3 · Dead code
 - Web: `app/leagues/old/`, `app/leaderboard/page.tsx`, `app/release-order/page.tsx` (Apps Script + TMDB token), `app/components/MovieCardOld.tsx`, `hooks/useDraftSocket.ts` + `@microsoft/signalr`, the duplicate next-auth type augmentation (`auth.ts:6-36` vs `types/next-auth.d.ts`).
@@ -565,12 +571,13 @@ Items marked *needs verification* depend on runtime state or the live DB schema,
 - **Fix:** Count failures per account as well as per IP, with a short lockout that grows on repetition, and a captcha after a threshold. Email the owner when their account is locked. Keep the per-IP limiter as the cheap first line.
 - **Note:** `src/middleware/rateLimit.ts` says in its own comments that it is not this, so nobody reads those numbers as more protection than they are.
 
-### MB-052 · P1 · A private league is fully readable with no login
+### MB-052 · ~~P1~~ · CLOSED, NOT A BUG · Private leagues are readable by anyone
 - **Where:** `movie-boxing-api/src/routes/leagueRoutes.ts`; `getLeague`, `getLeagueInfo`, `getLeaderboard`, `getLeagueReleaseOrder`.
 - **Problem:** The join password gates *joining* a league, not *reading* it. `GET /api/leagues?id=N` uses `authenticateToken` without `requireAuth`, so a guest is served the whole league; `/leaderboard` and `/release-order` have no auth middleware at all. **Confirmed live (2026-12-09)** against a private, drafted league: an anonymous request returned `isPrivate: true` together with all three teams, their owners' display names, and every pick title, plus the leaderboard with owner names. Nothing identifies the caller, so there is no audit trail either.
-- **Why it matters beyond the data:** it is why MB-026's socket membership gate is switched off. A room that carries `{lastPick, nextPick, isFinished}` cannot sensibly be protected while the full roster is a public GET away.
-- **Fix:** Decide the intended rule first, because this is a product question as much as a security one - most plausibly: anyone may see that a private league exists and its name, members and admin, but rosters, picks and the leaderboard need membership. Then enforce it in all four endpoints and add `requireAuth` where guests have no business at all. Once settled, turn on `SOCKET_REQUIRE_AUTH` so the socket matches.
-- **Watch out:** the mobile league screen and the web pages fetch these endpoints for public leagues too; tightening them without checking the guest paths will break browsing. The search and "my leagues" endpoints already scope correctly and are not affected.
+- **CLOSED 2026-12-09, working as intended.** Grant: *"Let people see private leagues. The 'private' moniker is only representative of who can join."* So `JoinPasswordHash` gates joining and nothing else, and a league's rosters, picks and standings are readable by anyone with the link whether it is private or not. The four endpoints are correct as they stand and the investigation above describes the feature, not a fault.
+- **Kept on record because it is a reasonable thing to mistake for a bug.** Anyone auditing these routes will notice `authenticateToken` without `requireAuth` and reach for the same conclusion I did; this entry is here so they do not "fix" it.
+- **What it settles elsewhere:** MB-026's `SOCKET_REQUIRE_AUTH` is off **by design, not pending**. There is no members-only content for a socket gate to protect, and requiring membership would only stop guests watching a draft they are welcome to watch. The switch and the membership branch in `authorizeJoin` are kept as a tested option in case that ever changes; if it never does, they can be deleted.
+- **If this ever is revisited,** the thing to re-examine is not the rosters but the owners' display names and the absence of any audit trail on who read what - neither of which is a concern while the data itself is public by choice.
 
 ### MB-053 · P3 · A film with no known release date is recorded as released today
 - **Where:** `movie-boxing-api/src/utils/helpers.ts` (`createMovieFromTMDBId`), `src/services/movieService.ts` (`syncMovieData`).
@@ -578,3 +585,21 @@ Items marked *needs verification* depend on runtime state or the live DB schema,
 - **How it stands:** MB-022 consolidated three copies of this into one `selectReleaseDates`, which returns `null` when TMDB knows nothing. The today-fallback now lives at the two call sites that write to the table, so the behaviour is unchanged but visible in one place instead of three.
 - **Fix:** Either make the columns nullable and teach scoring, the window check and the reminder scheduler to treat a null date as "not released and not draftable", or keep them NOT NULL and store a sentinel far in the future, which fails safe - unreleased, undraftable - instead of failing as "out today".
 - **Low priority** because TMDB has a date for essentially everything the discover query returns; this is a correctness edge, not something users are hitting.
+
+### MB-054 · P4 · Deferred web work
+- **Context:** created 2026-12-09 when MB-042 was decided. Web keeps feature parity as an eventual goal, but for now takes only the work that keeps it functional plus major bug fixes. Everything else lives here until someone picks it up deliberately.
+- **What is parked here:**
+  - **Parity with mobile:** the email verification flow, the resend path, the Google new-user username prompt (MB-018's web half), and whatever else mobile gains while this sits.
+  - **The lint backlog:** 52 errors, mostly `@typescript-eslint/no-explicit-any`. CI reports them without blocking, which is where they belong until this is picked up.
+  - **Shared types and logic with mobile.** Both clients hand-roll the same league and team shapes; a shared package would stop them drifting, and is the thing most likely to pay for itself.
+  - **`/leagues/*` is gated by middleware**, so a shared league link asks for a web login before showing anything - bad for the one thing web is uniquely good at.
+  - **`next-auth` and `@auth/core` are both on semver-major-behind versions with critical advisories** (the remainder of MB-027). The upgrade belongs with this work, since it touches the same code MB-025 does.
+- **Not parked here:** anything that stops web working. That stays at its own priority - see MB-042 for the test.
+
+### MB-055 · P3 · Account deletion: the cases anonymizing postpones
+- **Context:** created 2026-12-09 alongside MB-023, which deletes an account by anonymizing it. That satisfies the store requirement and the privacy expectation, and leaves the league-shaped questions for here. Grant's sketch, recorded as given:
+- **Reassign the league admin when the admin leaves** - probably to the earliest-joining player. Today an anonymized admin keeps `AdminUserId`, so the league has an admin who is a tombstone: nobody can rename it, change its settings or start its draft.
+- **Release the departing team's movies back into the pool**, so the rest of the league can draft or claim them instead of them sitting on a dead roster for the season.
+- **Deletion during a draft should not simply proceed.** Refusing outright is drastic; deferring is kinder - accept the request, stop it blocking, and carry it out when the draft finishes. That needs somewhere to record a pending deletion and something to act on it.
+- **Also worth deciding here:** whether a fully anonymized account should eventually be purged (a `DELETE` after N days with no league still running), and what happens to leagues where *every* member has left.
+- **Why it is P3 and not higher:** the store requirement and the user's own privacy ask are met by MB-023. These are correctness and fairness problems for the *other* players in a league, and they only bite when someone actually leaves mid-season.
