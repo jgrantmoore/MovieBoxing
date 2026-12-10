@@ -41,14 +41,22 @@
 # already on.
 #
 # Note what limit 0 does NOT do: security pull requests still arrive, under
-# their own fixed limit of 10 per ecosystem. The `ignore` rules below are what
-# constrains those. The options reference says "All options marked with a
+# their own fixed limit of 10 per ecosystem. The `ignore` rules below are meant
+# to constrain those - the options reference says "All options marked with a
 # [shield] icon also change how Dependabot creates pull requests for security
 # updates", and `ignore` carries that icon while open-pull-requests-limit does
-# not - so the Expo rules below should hold for security PRs too. That is the
-# documented rule plus an icon rather than a sentence saying so outright, so
-# the FIRST batch of mobile security PRs is worth reading by hand to confirm
-# nothing bumps the Expo SDK out from under the app.
+# not. That is a documented rule plus an icon rather than prose, and it is
+# still untested here.
+#
+# READ THIS IF YOU ARE MOVING THIS FILE OR A COPY OF IT:
+# DEPENDABOT READS THIS FILE FROM THE DEFAULT BRANCH ONLY.
+#
+# On 2026-12-09 the repository toggles were switched on while this file existed
+# only on `develop`. Dependabot therefore ran with no configuration at all and
+# immediately opened six PRs against `main`, two of them exactly what the rules
+# below exist to stop: expo 54.0.37 -> 58.1.2 (four SDK majors) and expo-router
+# 6.0.24 -> a mis-tagged 58.0.35. The rules were not ignored; they were not
+# there to read. Land this file on the default branch BEFORE enabling anything.
 #
 # Every PR this opens is checked by .github/workflows/ci.yml - typecheck, lint
 # and tests per package - which is what makes them triageable rather than a
