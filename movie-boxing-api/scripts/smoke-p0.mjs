@@ -19,7 +19,11 @@
  *
  * RUN THE API WITH A RAISED AUTH LIMIT (MB-026):
  *
- *   PORT=7071 ENABLE_CRON=false RATE_LIMIT_AUTH_MAX=200 npm run dev
+ *   PORT=7071 ENABLE_CRON=false RATE_LIMIT_AUTH_MAX=200 PUSH_DRY_RUN=true npm run dev
+ *
+ * PUSH_DRY_RUN matters (MB-050): making a draft pick and proposing a trade now
+ * fire push notifications, and without it this suite tries to reach Expo for
+ * real on every one.
  *
  * The auth limiter counts FAILED attempts, and this suite deliberately
  * produces dozens of them (taken names, malformed input, bad Google tokens),
@@ -750,6 +754,84 @@ const main = async () => {
         `${r.status} ${r.text.slice(0, 50)}`);
 
     // ---------------------------------------------------------------
+    // ---------------------------------------------------------------------
+    // MB-050 push token registration
+    // ---------------------------------------------------------------------
+    // Runs before MB-023 because that section closes `bench`, and the
+    // token-reassignment check below needs two live accounts.
+    //
+    // RUN THE API WITH PUSH_DRY_RUN=true. Without it these calls are harmless
+    // (registration never sends anything), but the trade and draft hooks
+    // further up would try to reach Expo for real.
+    console.log('\n--- MB-050 push notifications ---');
+
+    const TOKEN_A = 'ExponentPushToken[smoke-device-a]';
+    const TOKEN_B = 'ExponentPushToken[smoke-device-b]';
+
+    let pt = await req('/user/push-token', {
+        method: 'POST', token: admin.accessToken,
+        body: { token: TOKEN_A, platform: 'ios', timeZone: 'America/New_York' },
+    });
+    check('a valid push token registers', pt.status === 200, `${pt.status} ${pt.text.slice(0, 80)}`);
+
+    pt = await req('/user/push-token', {
+        method: 'POST', token: admin.accessToken,
+        body: { token: TOKEN_A, platform: 'ios', timeZone: 'Europe/London' },
+    });
+    check('registering the same token twice is fine (upsert, not a duplicate)',
+        pt.status === 200, `${pt.status}`);
+
+    pt = await req('/user/push-token', { method: 'POST', token: admin.accessToken, body: {} });
+    check('a missing token is refused', pt.status === 400, `${pt.status}`);
+    check('...naming the field', pt.json?.field === 'token', JSON.stringify(pt.json));
+
+    pt = await req('/user/push-token', {
+        method: 'POST', token: admin.accessToken, body: { token: 'not-an-expo-token' },
+    });
+    check('a token that is not an Expo token is refused', pt.status === 400, `${pt.status}`);
+
+    pt = await req('/user/push-token', {
+        method: 'POST', token: admin.accessToken,
+        body: { token: TOKEN_B, timeZone: 'Mars/Olympus_Mons' },
+    });
+    check('a nonsense timezone does not refuse the registration', pt.status === 200, `${pt.status}`);
+
+    pt = await req('/user/push-token', { method: 'POST', body: { token: TOKEN_A } });
+    check('registering without a session is refused', pt.status === 401, `${pt.status}`);
+
+    // The privacy case the UNIQUE on "Token" exists for: one handset, two
+    // people. Registering admin's token as rival must MOVE it, not duplicate
+    // it, or admin keeps receiving pushes about rival's leagues.
+    pt = await req('/user/push-token', {
+        method: 'POST', token: rival.accessToken,
+        body: { token: TOKEN_A, platform: 'ios', timeZone: 'America/Chicago' },
+    });
+    check('a token re-registered by another user is accepted', pt.status === 200, `${pt.status}`);
+    // admin may no longer remove it - it is not theirs now.
+    pt = await req('/user/push-token', {
+        method: 'DELETE', token: admin.accessToken, body: { token: TOKEN_A },
+    });
+    check('...and the previous owner can no longer unregister it',
+        pt.status === 200 && pt.json?.removed === 0, `${pt.status} removed=${pt.json?.removed}`);
+    // the new owner can.
+    pt = await req('/user/push-token', {
+        method: 'DELETE', token: rival.accessToken, body: { token: TOKEN_A },
+    });
+    check('...while the new owner can', pt.status === 200 && pt.json?.removed === 1,
+        `${pt.status} removed=${pt.json?.removed}`);
+
+    pt = await req('/user/push-token', {
+        method: 'DELETE', token: admin.accessToken, body: { token: TOKEN_B },
+    });
+    check('a device unregisters on logout', pt.status === 200 && pt.json?.removed === 1,
+        `removed=${pt.json?.removed}`);
+
+    pt = await req('/user/push-token', {
+        method: 'DELETE', token: admin.accessToken, body: { token: 'ExponentPushToken[never-seen]' },
+    });
+    check('unregistering an unknown token is not an error', pt.status === 200 && pt.json?.removed === 0,
+        `${pt.status} removed=${pt.json?.removed}`);
+
     // MB-023. Closing an account. THIS SECTION MUST STAY LAST: it
     // consumes the `bench` account, so nothing after it can log in as
     // bench. Re-seed before the next run, which this suite needs anyway.

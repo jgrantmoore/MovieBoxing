@@ -179,7 +179,7 @@ Status markers:
 | **◐** | partly done, see the item for what is left |
 | *(none)* | not started |
 
-A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and some carry a deploy-order constraint (MB-014 in particular) — read the item before shipping it.
+A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and some carry a deploy-order constraint (MB-014 in particular) — read the item before shipping it. As of 2026-12-09 the app is TestFlight-only, so MB-014's ordering constraint is informational rather than blocking; it becomes real at the first public release.
 
 | ID | Pri | Area | Package | Title | Effort |
 |---|---|---|---|---|---|
@@ -213,12 +213,14 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-025 🟡 | P1 | Bug | Web | Access token never refreshed → logout every ~15 min; Google sign-in broken | M |
 | MB-026 🟡 | P1 | Security | API | No rate limiting; CORS `*`; unauthenticated socket rooms | M |
 | MB-027 🟡 | P1 | Security | All | Dependency advisories (API at 0; mobile has no available fix, web majors in MB-054) | M |
-| **MB-050** | **P2** | Feature | API+Mobile | **Server push notifications: no endpoint, table or sender exists** | M |
+| MB-050 🟡 | P2 | Feature | API+Mobile | Server push notifications: release reminders, trade offers, draft turns | M |
 | MB-051 | P2 | Security | API | No per-account lockout or captcha; rate limiting alone is not a brute-force defence | M |
 | MB-052 ✅ | ~~P1~~ | Security | API | A private league is readable by anyone - **intended**, closed 2026-12-09 | - |
 | MB-053 | P3 | Bug | API | A film with no known release date is recorded as released today | S |
 | MB-054 | P4 | Chore | Web | Deferred web work: parity with mobile, verify flow, shared types, lint backlog | L |
 | MB-055 | P3 | Feature | API | Account deletion: admin handover, movies back to the pool, deletion during a draft | M |
+| MB-056 | P2 | Release | Mobile+API | No minimum-version gate: old builds cannot be told to update, and cannot be reached at all | M |
+| MB-057 | P3 | Chore | API | Push follow-ups: no receipts job, `NotificationLog` unbounded, no per-recipient throttle | S |
 | MB-028 | P2 | Quality | API | Hard-coded "user 7" restrictions and personal names in prod code | S |
 | MB-029 | P2 | Infra | API | No schema/migrations in repo; add DB constraints | L |
 | MB-030 ◐ | P2 | Infra | All | No tests or CI; TypeScript and lint errors (CI + mobile green; **web lint and API tests left**) | L |
@@ -328,7 +330,8 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 - So the security hole is closed, but the error message is now wrong in a way a real user will hit by simply picking a taken username. The fix below changed from "nice to have" to user-facing.
 - **Fix:** Require `currentPassword`. Delete the user's `RefreshTokens` on password change. Share one username/email validator between `register` and `updateUser` so a collision returns 409 with a clear message instead of 500. Catch the constraint violation (Postgres `23505`) as a backstop rather than letting it reach the generic handler.
 - **Done on `develop` (2026-12-09), API and mobile.** All of the above, plus the username format and length rules the endpoint never had — which is what closes the MB-048 squatting attack, since a valid username cannot contain `@`. A password change revokes every refresh token and then issues the calling device a new one, so other devices are signed out and this one is not.
-- **⚠️ Deploy order matters.** The API now rejects a password change that arrives without `currentPassword`. The store build of the app does not send it, so **deploying the API before shipping an app build breaks password changes for existing users** (400, surfaced as "Enter your current password to change it."). Display-name and username changes are unaffected, and so is the Google new-user username prompt, which sends a username only. Either ship the app build first or accept the gap.
+- **⚠️ Deploy order matters, but it is NOT binding today.** The API now rejects a password change that arrives without `currentPassword`. The build in testers' hands does not send it, so deploying the API before shipping an app build breaks password changes for anyone on the old build (400, surfaced as "Enter your current password to change it."). Display-name and username changes are unaffected, and so is the Google new-user username prompt, which sends a username only.
+- **Grant confirmed 2026-12-09: the app is not publicly released.** It is on TestFlight with a handful of friends who can tolerate a few days of breakage, so **this ordering constraint is informational, not blocking** - deploy in whichever order suits. Password reset by email is the fallback in the meantime either way. The constraint becomes real at the first public App Store release, and **MB-056** is the item that gives it a lever instead of a warning.
 - **Not changed:** the `userId == 7` naming block (MB-028) and the plain-text error bodies (MB-031) are both left alone; error bodies stay text because both mobile callers read the response with `response.text()`.
 
 ### MB-015 · P1 · Mobile calls endpoints that don't exist
@@ -463,6 +466,13 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 - **What makes these PRs triageable** rather than guesswork is that CI (MB-030) now runs typecheck, lint and tests on each one. But the smoke suite is still not in CI, so a green API dependency PR is not proof the API behaves: run `npm run smoke:p0` by hand before merging anything touching `express`, `pg`, `socket.io` or `jsonwebtoken`.
 - **Not counted as outstanding:** mobile's remaining advisories. There is no upgrade that fixes them, so leaving them is the only available action, not a deferred one. They clear when Expo ships updated transitives. Re-check after each SDK bump.
 
+### MB-057 · P3 · Push notification follow-ups
+
+- Split out of MB-050 on 2026-12-09, once the feature worked. None of these is urgent; all three are the kind of thing that is cheap now and annoying later.
+- **No receipts job.** `checkExpoReceipts` in `pushService.ts` is written and correct but nothing calls it on a schedule. Token pruning therefore happens only on the immediate ticket error, which catches most dead tokens but not the ones Expo only reports asynchronously. Wire it to a daily cron over the ticket ids from the previous day.
+- **`NotificationLog` grows without bound.** Nothing prunes it. Deleting rows older than a season is safe: every release key embeds a date, so an old row can never suppress a current notification. At this scale it is years away.
+- **No per-recipient throttle.** Proposing and cancelling trades repeatedly would generate a push each time, since the dedupe key is the trade id and a new proposal is a new id. Not an abuse vector worth building for at this scale, but it is the obvious one. A cap of N `trade_offer` pushes per recipient per hour, read straight off `NotificationLog`, would do it.
+
 ### MB-050 · P2 · Server push notifications don't exist
 
 - **Context:** split out of MB-015 on 2026-12-09. The app used to POST its Expo push token to `/user/save-push-token` at every launch; that endpoint has never existed, so the call 404'd silently and the token was dropped. Grant confirmed a push server is wanted eventually, so the call was removed rather than left broken, and the feature is tracked here.
@@ -475,6 +485,23 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 - **Client work, both of which were wrong before and must not come back:** register the token **after login** and again when it changes, not once at launch before the user exists; and keep `getExpoPushTokenAsync`'s physical-device check around the token only. It used to wrap the whole function, which stopped local reminders getting permission on simulators.
 - **Decide first whether a push is wanted at all.** The local reminders already cover the main case (your movie opens tomorrow), and server push mostly adds the social events — a trade offer, your draft turn. Worth confirming that is the value before building the table.
 - **Related:** MB-015 (where this came from), MB-020 (the local reminders are buggy across teams), MB-024 (permission is requested at launch with no context), MB-029 (foreign keys), MB-023 (account deletion must clear tokens).
+
+**BUILT 2026-12-09 (🟡 on `develop`).** Grant asked for release reminders to move server-side "in case something changes in between the user's app opens", plus the social notifications named above.
+
+- **Why server-side release reminders are the right call, not just a preference.** The nightly TMDB sync already detects `hasUSReleaseDateChanged`, so the server learns on the night a film moves. A device that is not opened again keeps the OS notification it scheduled from stale data and fires on the wrong day. That gap cannot be closed on the client.
+- **What it cost, and this was unavoidable:** the on-device scheduler fired at 9 AM *on the user's own clock*, for free. A cron tick happens at one instant worldwide. So `UserPushTokens` stores each device's IANA timezone and the job runs **hourly**, sending only to users whose own local time has reached the reminder hour. A daily tick could only ever be right for one timezone.
+- **The local scheduler was NOT deleted.** Push is best-effort — no token, denied permission, a simulator, no network. The server is authoritative *when it has a token for that device*, and `teamNotificationScheduler.ts` stands down only then, falling back to local scheduling otherwise. It still cancels this team's stale local reminders before standing down, or a user who registered after scheduling some would be told twice for every release.
+- **One notification per film per morning, not one per team.** Found by running it: the seed admin owns *Avengers: Doomsday* on three teams in three leagues, and the first version sent **three pushes for one film**. Each was individually correct — the lineup decision really is per league — but three buzzes is what makes people disable notifications. Candidates are now grouped by (user, film, date) into one message naming the leagues, with the single-league wording left byte-identical to what the device used so the common case did not silently reword.
+- **The dedupe key carries the release date** (`release:<userId>:<movieId>:<date>`), which is the feature rather than an implementation detail: when a studio moves a film, the key changes and the user is told again. A key of user+movie alone would read as "already sent" and swallow exactly the correction this exists to deliver.
+- **The snake-draft arithmetic was extracted, not copied.** `notifyDraftTurn` needs precisely the calculation `pickMovie` already used to verify a turn. Two copies would have been MB-022's fault again, so both now call `draftOrderForPickPosition` in `helpers.ts`.
+- **A failing push never fails the thing that caused it.** Everything in `pushService.ts` swallows its own errors; the trade and draft hooks are called with `void` so neither a user's pick nor a trade proposal waits on a round trip to Expo.
+- **Verified** (`npm run verify:push`, 22 assertions, `PUSH_DRY_RUN=true`): a film releasing tomorrow produces one reminder however many leagues it spans; a second run the same morning sends nothing; **a moved release date produces a second, corrected reminder**; nothing is sent at 3 AM local; a user with no device gets nothing; and over real HTTP, the *target* of a trade is notified while the proposer is not, and the *next* drafter is put on the clock. Plus 32 API unit tests (timezone arithmetic across DST, ticket-to-token mapping, chunking at 100) and 4 new mobile tests for the handoff. The smoke suite is 140 → **152**.
+- **Discrimination checked:** dropping the date from the dedupe key, mis-mapping the ticket index, and swapping UTC calendar arithmetic for local-clock arithmetic each turn exactly one test red — the last only in a DST timezone, the same way MB-022's day-early bug hid on a UTC server.
+- **NEEDS WORK ONLY GRANT CAN DO, and nothing is delivered until it is done:**
+  1. **APNs and FCM credentials must be uploaded to Expo** (`eas credentials`). Without them `getExpoPushTokenAsync` still returns a token in development but every send fails. This is the same shape as MB-024's device gate.
+  2. **Run migration `003_push_notifications.sql`.** Applied to development only.
+  3. **A real device run.** Everything above was verified with `PUSH_DRY_RUN=true`, which proves the selection logic, the timing and the dedupe, and proves nothing about delivery. No push has reached a handset.
+- **Follow-ups split out as MB-057:** no receipts job, `NotificationLog` unbounded, no per-recipient throttle.
 
 ### MB-028 · P2 · Personal jokes in production code
 - **Where:** `movie-boxing-api/src/controllers/teamControllers.ts:539`, `userController.ts:218` (`userId == 7` → "Nick, you have lost … privileges"); `utils/helpers.ts:166-175` (comment naming a person).
@@ -670,3 +697,19 @@ Items marked *needs verification* depend on runtime state or the live DB schema,
 - **Deletion during a draft should not simply proceed.** Refusing outright is drastic; deferring is kinder - accept the request, stop it blocking, and carry it out when the draft finishes. That needs somewhere to record a pending deletion and something to act on it.
 - **Also worth deciding here:** whether a fully anonymized account should eventually be purged (a `DELETE` after N days with no league still running), and what happens to leagues where *every* member has left.
 - **Why it is P3 and not higher:** the store requirement and the user's own privacy ask are met by MB-023. These are correctness and fairness problems for the *other* players in a league, and they only bite when someone actually leaves mid-season.
+
+### MB-056 · P2 · No minimum-version gate, and no way to reach an old build
+- **Context:** filed 2026-12-09 at Grant's request, out of MB-014. That item needed the app build shipped before the API could tighten password changes, and there was no mechanism to require it - the only options were to wait for voluntary adoption or break the stragglers. This item is that missing mechanism.
+- **Problem:** nothing in the app reports its version to the API, nothing asks whether it is still supported, and there is no blocking update prompt. Confirmed by search: no `minSupported`/`forceUpdate`/`minBuild` anywhere in `MovieBoxingApp`, no version header sent by `src/api/client.ts`, and nothing server-side reading one. **`expo-updates` is not installed either** and `app.json` has no `updates` key, so a published build cannot be changed over the air. An installed build is therefore unreachable by any means short of the user choosing to update from the App Store.
+- **Why this is a one-way door, and the reason to do it before release:** a version gate only works if it is already in the build that needs gating. It cannot be added retroactively to copies already installed. Whatever ships as the first public build is the oldest version that can ever be told to update - every build older than the gate is permanently beyond reach.
+- **Fix:**
+  1. **A server endpoint** - extend `/health` or add `/config` - returning something like `{ minSupportedBuild, recommendedBuild, storeUrl }`. **Server-driven on purpose:** raising the floor must not itself require an app release, which would be circular.
+  2. **A launch check** in `app/_layout.tsx`, next to the session and ads work, comparing the build number from `expo-constants` against `minSupportedBuild`.
+  3. **Two tiers, not one.** A *recommended* update is a dismissable prompt; a *required* update is a blocking screen with a store link and no way past it. Most releases want the soft one; the hard one is for a change like MB-014's.
+  4. **Send the build number on every request** (an `X-App-Version` header in `src/api/client.ts`). That makes server-side version-conditional behaviour possible at all, and makes client adoption measurable - which is what tells you when it is safe to tighten something. Note the limit: a header is self-reported and trivially spoofed, so it is a migration and telemetry tool, **never** a security control.
+- **Design traps worth getting right the first time:**
+  - **Fail open.** If the config request fails or times out, the app must start normally. A gate that blocks on a network error turns an API outage, or a flight with no signal, into an app that will not open.
+  - **Compare build numbers, not version strings.** `app.json` currently carries `version: "1.0.0"` with `ios.buildNumber: "1.2.0"`, and `eas.json` sets `appVersionSource: "remote"`, so the build number is the thing EAS actually increments. Semver string comparison invites `1.10.0 < 1.9.0`.
+  - **Cache the answer** so the check is not on the critical path of every cold start.
+- **Related, deliberately not filed:** installing `expo-updates` would solve the other half of this - pushing JS-only fixes to installed builds without a store release, which would have made MB-014's ordering problem vanish. Different work, and Grant has not asked for it; noted here so the connection is not lost.
+- **Why P2 and not P1:** nothing is broken today. The app is on TestFlight with a few friends who can absorb a few days of breakage, which is exactly why MB-014's deploy-order warning is not blocking. **This should be in the first public build**, and after that it is a P1-shaped problem that can no longer be fixed retroactively.

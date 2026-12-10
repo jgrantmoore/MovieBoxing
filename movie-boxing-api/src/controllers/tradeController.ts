@@ -1,5 +1,6 @@
 import { type Request, type Response } from 'express';
 import { pool } from '../config/db.js';
+import { notifyTradeOffered } from '../services/notificationService.js';
 import { declinePendingTradesForMovies } from '../utils/helpers.js';
 
 /**
@@ -74,6 +75,13 @@ export const createTrade = async (req: Request, res: Response) => {
         `;
 
         const { rows } = await pool.query(insertQuery, [ProposingTeamId, TargetTeamId, OfferedMovieId, RequestedMovieId, Incentive || null]);
+
+        // MB-050: tell the other side. Deliberately NOT awaited - the proposer
+        // is waiting on this response and should not also wait on a round trip
+        // to Expo. notifyTradeOffered swallows its own errors, so this cannot
+        // become an unhandled rejection, and a failed push must never turn a
+        // successfully recorded trade into an error.
+        void notifyTradeOffered(Number(rows[0].TradeId ?? rows[0].tradeid));
 
         return res.status(201).json(rows[0]);
     } catch (error) {

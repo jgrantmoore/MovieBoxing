@@ -549,3 +549,22 @@ export const releaseDateFor = (
     preference: ReleasePreference,
     dates: { usReleaseDate: string | null; internationalReleaseDate: string | null }
 ): string | null => (preference === 'us' ? dates.usReleaseDate : dates.internationalReleaseDate);
+
+/**
+ * MB-050: which team's turn is it at a given global pick position?
+ *
+ * Snake draft: round 1 runs 1..N by "DraftOrder", round 2 runs N..1, and so on.
+ * Returns the "DraftOrder" value of the team that is up.
+ *
+ * Extracted because the notification code needs exactly the arithmetic that
+ * pickMovie already used to VERIFY a turn. Two copies of this would be the same
+ * fault MB-022 was about - three divergent copies of the release-date rule - so
+ * both the check and the notification now call this one function. If the draft
+ * ever stops being a snake, there is one place to change.
+ */
+export const draftOrderForPickPosition = (pickPosition: number, totalTeams: number): number => {
+    if (totalTeams <= 0) return 0;
+    const round = Math.ceil(pickPosition / totalTeams);
+    const relativePos = (pickPosition - 1) % totalTeams;
+    return round % 2 === 0 ? totalTeams - relativePos : relativePos + 1;
+};

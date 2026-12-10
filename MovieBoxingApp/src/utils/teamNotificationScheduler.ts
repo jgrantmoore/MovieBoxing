@@ -1,4 +1,5 @@
 import * as Notifications from 'expo-notifications';
+import { serverRemindersActive } from '@/src/utils/notifications';
 import { LeagueTeam } from '@/src/types/league';
 
 // Identifier prefix so we only cancel movie notifications, leaving other app reminders untouched
@@ -45,6 +46,18 @@ export async function updateTeamPickNotifications(team: LeagueTeam): Promise<voi
     // reminder the app had scheduled and then re-add one team's, so a user in
     // three leagues only ever had reminders for the last league they opened.
     await cancelTeamPickNotifications(teamId);
+
+    // MB-050. The server now sends release reminders, and it is strictly better
+    // at it: it recomputes from current data every hour, so a film that moves
+    // from the 14th to the 21st gets a corrected reminder, while anything
+    // scheduled here is frozen at whatever the date was when the app was last
+    // opened. When the server has a token for this device, stand down - leaving
+    // both on would notify twice for every release.
+    //
+    // The cancel above still runs first, on purpose: a user who had local
+    // reminders scheduled BEFORE this version, or before they registered,
+    // would otherwise keep firing them alongside the server's.
+    if (await serverRemindersActive()) return;
 
     if (!team.Picks || team.Picks.length === 0) return;
 

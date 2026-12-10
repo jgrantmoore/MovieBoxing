@@ -14,6 +14,7 @@ import contactRoutes from './routes/contactRoutes.js';
 import cron from 'node-cron';
 import { syncMovieData } from './services/movieService.js';
 import { snapshotEndingLeagues } from './services/leagueService.js';
+import { sendReleaseReminders } from './services/notificationService.js';
 import { corsOptions, isOriginAllowed, allowedOrigins } from './middleware/corsOptions.js';
 import { socketAuthMiddleware, authorizeJoin, type SocketUser } from './middleware/socketAuth.js';
 import {
@@ -131,6 +132,16 @@ if (process.env.ENABLE_CRON === 'false') {
     cron.schedule('0 23 * * *', () => syncMovieData(), cronOptions);
     //Runs at 12:05 AM EST every day to snapshot box office for leagues that ended the previous day
     cron.schedule('5 0 * * *', () => snapshotEndingLeagues(), cronOptions);
+    // MB-050: release reminders, HOURLY rather than once a day.
+    //
+    // Hourly is not belt-and-braces, it is the design. The job sends to users
+    // whose own local time has just reached the reminder hour, which it reads
+    // from the timezone stored with each push token - so a daily tick in one
+    // timezone could only ever be correct for the users who happen to live in
+    // it. It runs at :10 to stay clear of the 23:00 TMDB sync and the 00:05
+    // snapshot, so a reminder is computed from a database that has already
+    // taken that night's release-date changes.
+    cron.schedule('10 * * * *', () => sendReleaseReminders(), cronOptions);
     console.log(`Cron: scheduled (timezone ${cronOptions.timezone})`);
 }
 

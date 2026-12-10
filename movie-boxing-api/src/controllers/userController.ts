@@ -469,6 +469,10 @@ export const deleteUser = async (req: Request, res: Response) => {
         await client.query('DELETE FROM "RefreshTokens" WHERE "UserId" = $1', [userId]);
         await client.query('DELETE FROM "VerificationCodes" WHERE "UserId" = $1', [userId]);
         await client.query('DELETE FROM "DraftPlans" WHERE "UserId" = $1', [userId]);
+        // MB-050. This row is ANONYMIZED, not deleted, so the ON DELETE CASCADE
+        // on "UserPushTokens" never fires - the devices would otherwise keep
+        // receiving pushes for an account the user believes is closed.
+        await client.query('DELETE FROM "UserPushTokens" WHERE "UserId" = $1', [userId]);
         // Keep the support thread, drop the person it points at.
         await client.query('UPDATE "ContactRequests" SET "UserId" = NULL WHERE "UserId" = $1', [userId]);
 
@@ -494,5 +498,105 @@ export const deleteUser = async (req: Request, res: Response) => {
         return res.status(500).json({ message: 'Could not close the account.' });
     } finally {
         client.release();
+    }
+};
+
+/**
+ * MB-050: register this device for push notifications.
+ *
+ * POST /api/user/push-token   { token, platform?, timeZone? }
+ *
+ * Upserts on "Token", which is what makes a shared handset safe. If someone
+ * logs out and a colleague logs in on the same phone, that phone reports the
+ * same Expo token; without the re-point, the previous account would keep
+ * receiving pushes about a stranger's leagues. ON CONFLICT moves it.
+ *
+ * The client calls this AFTER login and whenever the token changes - never at
+ * launch before a user exists, which is the mistake MB-015 removed.
+ */
+export const savePushToken = async (req: Request, res: Response) => {
+    const userId = req.user?.userId;
+    if (!userId) return res.status(401).json({ message: 'Not authenticated.' });
+
+    const { token, platform, timeZone } = req.body ?? {};
+
+    if (typeof token !== 'string' || token.trim().length === 0) {
+        return res.status(400).json({ message: 'A push token is required.', field: 'token' });
+    }
+    const trimmed = token.trim();
+
+    // Expo tokens have a fixed shape. Rejecting anything else keeps junk and
+    // raw FCM/APNs tokens out of a table whose whole contract is "these can be
+    // handed to Expo's push API".
+    if (!/^Expo(nent)?PushToken\[[^\]]+\]$/.test(trimmed)) {
+        return res.status(400).json({
+            message: 'That is not an Expo push token.',
+            field: 'token',
+        });
+    }
+    if (trimmed.length > 255) {
+        return res.status(400).json({ message: 'Push token is too long.', field: 'token' });
+    }
+
+    const platformValue =
+        platform === 'ios' || platform === 'android' ? platform : null;
+
+    // A bad timezone is stored as NULL rather than refused: it only costs the
+    // user correctly-timed release reminders, and refusing would also cost them
+    // trade and draft pushes, which do not depend on it.
+    let timeZoneValue: string | null = null;
+    if (typeof timeZone === 'string' && timeZone.length > 0 && timeZone.length <= 64) {
+        try {
+            new Intl.DateTimeFormat('en-US', { timeZone });
+            timeZoneValue = timeZone;
+        } catch {
+            console.warn(`[push] rejected unknown timezone from user ${userId}: ${timeZone}`);
+        }
+    }
+
+    try {
+        await pool.query(
+            `INSERT INTO "UserPushTokens" ("UserId", "Token", "Platform", "TimeZone")
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT ("Token") DO UPDATE
+                SET "UserId"     = EXCLUDED."UserId",
+                    "Platform"   = COALESCE(EXCLUDED."Platform", "UserPushTokens"."Platform"),
+                    "TimeZone"   = COALESCE(EXCLUDED."TimeZone", "UserPushTokens"."TimeZone"),
+                    "LastSeenAt" = now()`,
+            [userId, trimmed, platformValue, timeZoneValue]
+        );
+        return res.json({ success: true });
+    } catch (err) {
+        console.error('Error saving push token:', err);
+        return res.status(500).json({ message: 'Could not save the push token.' });
+    }
+};
+
+/**
+ * MB-050: unregister a device.
+ *
+ * DELETE /api/user/push-token   { token }
+ *
+ * Called on logout. Scoped to the caller's own tokens, so knowing someone
+ * else's token string is not enough to unsubscribe them.
+ */
+export const deletePushToken = async (req: Request, res: Response) => {
+    const userId = req.user?.userId;
+    if (!userId) return res.status(401).json({ message: 'Not authenticated.' });
+
+    const { token } = req.body ?? {};
+    if (typeof token !== 'string' || token.trim().length === 0) {
+        return res.status(400).json({ message: 'A push token is required.', field: 'token' });
+    }
+
+    try {
+        const { rowCount } = await pool.query(
+            `DELETE FROM "UserPushTokens" WHERE "Token" = $1 AND "UserId" = $2`,
+            [token.trim(), userId]
+        );
+        return res.json({ success: true, removed: rowCount ?? 0 });
+    } catch (err) {
+        console.error('Error deleting push token:', err);
+        return res.status(500).json({ message: 'Could not remove the push token.' });
     }
 };

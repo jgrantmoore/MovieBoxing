@@ -3,6 +3,7 @@ import { storage } from '../utils/storage';
 import { GoogleSignin, statusCodes } from '../utils/googleAuth';
 import { API_BASE } from '../config';
 import { onSessionExpired } from '../utils/authEvents';
+import { registerPushTokenAsync, unregisterPushTokenAsync } from '../utils/notifications';
 
 interface User {
     userId: string;
@@ -100,6 +101,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loadStorage();
     }, []);
 
+    /**
+     * MB-050: register this device for push notifications once there is a
+     * session, and only then.
+     *
+     * Deliberately an effect on `session` rather than a call inside login():
+     * there are three ways a session appears - password login, Google login,
+     * and the silent refresh on startup for someone who never logged out - and
+     * a call in login() would miss the third, which is how most sessions
+     * actually begin. MB-015's note was explicit that the old code registered
+     * at launch BEFORE a user existed; this is the other half of fixing that.
+     *
+     * Keyed on the user id so switching accounts re-registers (the server then
+     * re-points the token away from the previous account), while a mere token
+     * refresh does not.
+     */
+    const pushRegisteredFor = useRef<string | null>(null);
+    useEffect(() => {
+        const userId = session?.user?.userId;
+        if (!userId) {
+            pushRegisteredFor.current = null;
+            return;
+        }
+        if (pushRegisteredFor.current === userId) return;
+        pushRegisteredFor.current = userId;
+        // Not awaited: nothing in the app should wait on a push registration,
+        // and it falls back to local reminders on any failure.
+        void registerPushTokenAsync();
+    }, [session]);
+
     const login = async (accessToken: string, refreshToken: string, user: any) => {
         try {
             const userString = JSON.stringify(user);
@@ -187,6 +217,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (loggingOut.current) return;
         loggingOut.current = true;
         try {
+            // MB-050: unregister this device FIRST, while the access token is
+            // still in storage - the endpoint is authenticated, so doing this
+            // after the `finally` below would always fail with a 401. Without
+            // it, the next person to log in on this handset inherits pushes
+            // about the previous user's leagues until the server re-points the
+            // token.
+            await unregisterPushTokenAsync();
+
             const refreshToken = await storage.getItemAsync('refreshToken');
 
             // Logout from Google nativeside as well so they can switch accounts

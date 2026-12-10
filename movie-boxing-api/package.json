@@ -11,7 +11,9 @@
     "seed:dev": "tsx scripts/seed-dev.ts",
     "smoke:p0": "node scripts/smoke-p0.mjs",
     "typecheck": "tsc --noEmit",
-    "smoke:sockets": "node scripts/smoke-sockets.mjs"
+    "smoke:sockets": "node scripts/smoke-sockets.mjs",
+    "test": "node --import tsx --test src/__tests__/*.test.ts",
+    "verify:push": "tsx scripts/verify-push.ts"
   },
   "keywords": [],
   "author": "",

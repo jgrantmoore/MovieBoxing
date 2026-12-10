@@ -16,6 +16,15 @@ const TAG = 'movie_pick_reminder_';
 let mockScheduled: any[] = [];
 let mockNextId = 1;
 
+// MB-050. The scheduler now asks whether the SERVER is handling release
+// reminders for this device, and stands down if it is. Mocked here rather than
+// adding setNotificationHandler to the expo mock below: the real module calls
+// that at import time, and this test has no business caring about it.
+let mockServerActive = false;
+jest.mock('@/src/utils/notifications', () => ({
+  serverRemindersActive: jest.fn(async () => mockServerActive),
+}));
+
 jest.mock('expo-notifications', () => ({
   SchedulableTriggerInputTypes: { DATE: 'date' },
   getAllScheduledNotificationsAsync: jest.fn(async () => mockScheduled),
@@ -43,6 +52,12 @@ const future = (daysAhead: number) => {
 
 const team = (TeamId: number, picks: any[]): LeagueTeam =>
   ({ TeamId, Picks: picks } as LeagueTeam);
+
+beforeEach(() => {
+  // Default to "no push token", i.e. the local scheduler is in charge, which
+  // is what every MB-020 test below assumes.
+  mockServerActive = false;
+});
 
 const teamIdsIn = () => mockScheduled.map(n => n.content.data?.teamId);
 
@@ -177,5 +192,55 @@ describe('cancelTeamPickNotifications (MB-020)', () => {
     mockScheduled = [existing(undefined, 1), existing(202, 2)];
     await cancelTeamPickNotifications(101);
     expect(mockScheduled.map(n => n.content.data.teamId)).toEqual([202]);
+  });
+});
+
+/**
+ * MB-050: the handoff between local and server reminders.
+ *
+ * Both can schedule a "releases tomorrow" reminder, and both firing means the
+ * user is told twice for every release. The server wins when it has a token,
+ * because only it can react to a release date MOVING.
+ */
+describe('MB-050 local/server handoff', () => {
+  it('schedules nothing when the server is handling reminders', async () => {
+    mockServerActive = true;
+    mockScheduled = [];
+    await updateTeamPickNotifications(team(1, [
+      { MovieId: 10, Title: 'Dune', ReleaseDate: future(10), IsStarting: true },
+    ]));
+    expect(mockScheduled).toHaveLength(0);
+  });
+
+  it('still clears reminders left over from before registration', async () => {
+    // Someone who used an older build, or who registered a token after local
+    // reminders were already scheduled, would otherwise keep firing them
+    // alongside the server's. The cancel must happen BEFORE standing down.
+    mockServerActive = true;
+    mockScheduled = [existing(1, 10), existing(1, 11)];
+    await updateTeamPickNotifications(team(1, [
+      { MovieId: 10, Title: 'Dune', ReleaseDate: future(10), IsStarting: true },
+    ]));
+    expect(mockScheduled).toHaveLength(0);
+  });
+
+  it('leaves OTHER teams alone when standing down', async () => {
+    // The MB-020 bug, in the new code path: standing down must not become a
+    // blanket cancel.
+    mockServerActive = true;
+    mockScheduled = [existing(1, 10), existing(2, 20)];
+    await updateTeamPickNotifications(team(1, [
+      { MovieId: 10, Title: 'Dune', ReleaseDate: future(10), IsStarting: true },
+    ]));
+    expect(mockScheduled.map(n => n.content.data.teamId)).toEqual([2]);
+  });
+
+  it('schedules locally when the server has no token for this device', async () => {
+    mockServerActive = false;
+    mockScheduled = [];
+    await updateTeamPickNotifications(team(1, [
+      { MovieId: 10, Title: 'Dune', ReleaseDate: future(10), IsStarting: true },
+    ]));
+    expect(mockScheduled).toHaveLength(1);
   });
 });

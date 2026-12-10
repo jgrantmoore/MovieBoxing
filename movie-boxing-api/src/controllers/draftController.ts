@@ -1,7 +1,8 @@
 import { type Request, type Response } from 'express';
 import { pool } from '../config/db.js';
-import { getMovieData } from '../utils/helpers.js';
+import { getMovieData, draftOrderForPickPosition } from '../utils/helpers.js';
 import { io } from '../index.js';
+import { notifyDraftTurn } from '../services/notificationService.js';
 
 /**
  * Draft/Pick a movie for a team.
@@ -87,13 +88,9 @@ export const pickMovie = async (req: Request, res: Response) => {
         const currentPicksCount = parseInt(stats.CurrentPicks);
 
         // 3. VERIFY CURRENT TURN (SNAKE LOGIC)
-        const currentRound = Math.ceil(currentPickPosition / totalTeams);
-        const isCurrentRoundEven = currentRound % 2 === 0;
-        const relativePos = (currentPickPosition - 1) % totalTeams;
-
-        const expectedOrder = isCurrentRoundEven
-            ? (totalTeams - relativePos)
-            : (relativePos + 1);
+        // MB-050: this arithmetic now lives in one place, because the push
+        // notification for "it's your turn" needs the identical calculation.
+        const expectedOrder = draftOrderForPickPosition(currentPickPosition, totalTeams);
 
         if (userDraftOrder !== expectedOrder || Number(stats.OwnerUserId) !== ownerUserId) {
             await client.query('ROLLBACK');
@@ -161,6 +158,14 @@ export const pickMovie = async (req: Request, res: Response) => {
             nextPick: isLastPick ? currentPickPosition : nextPickPosition,
             isFinished: isLastPick
         });
+
+        // MB-050: push the next drafter. The socket broadcast above only
+        // reaches people with the app OPEN, which is precisely not the person
+        // who needs telling. Not awaited: a draft pick is watched live and must
+        // not wait on Expo. No push on the final pick - nobody is on the clock.
+        if (!isLastPick) {
+            void notifyDraftTurn(leagueId, nextPickPosition);
+        }
 
         return res.status(201).json({
             success: true,
