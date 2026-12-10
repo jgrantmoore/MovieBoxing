@@ -107,29 +107,12 @@ export async function createMovieFromTMDBId(tmdbId: number) {
         const movieData: any = await movieRes.json();
         const releaseData: any = await releaseRes.json();
 
-        // --- Release Date Logic (Same as your original) ---
-        const allReleases = (releaseData.results || []).flatMap((r: any) =>
-            r.release_dates.map((rd: any) => rd.release_date)
-        );
-        const sortedReleases = allReleases.sort((a: string, b: string) =>
-            new Date(a).getTime() - new Date(b).getTime()
-        );
-
-        const usEntry = releaseData.results?.find((r: any) => r.iso_3166_1 === 'US');
-        let usReleaseDate = usEntry?.release_dates.find((rd: any) => rd.type === 3)?.release_date
-            || usEntry?.release_dates[0]?.release_date
-            || sortedReleases[0] || movieData.release_date || new Date().toISOString();
-
-        let internationalReleaseDate: string;
-        const allType2or3Dates = (releaseData.results || []).flatMap((entry: any) =>
-            entry.release_dates.filter((rd: any) => rd.type === 2 || rd.type === 3).map((rd: any) => rd.release_date)
-        );
-
-        if (allType2or3Dates.length > 0) {
-            internationalReleaseDate = allType2or3Dates.sort((a: string, b: string) => new Date(a).getTime() - new Date(b).getTime())[0];
-        } else {
-            internationalReleaseDate = sortedReleases[0] || movieData.release_date || new Date().toISOString();
-        }
+        // MB-022: one shared selector, so this agrees with search and with the
+        // nightly sync. Both columns are NOT NULL, hence the today fallback -
+        // see selectReleaseDates and MB-053.
+        const picked = selectReleaseDates(releaseData.results, movieData.release_date);
+        const usReleaseDate = picked.usReleaseDate || new Date().toISOString();
+        const internationalReleaseDate = picked.internationalReleaseDate || new Date().toISOString();
 
         // --- Postgres Insert ---
         const insertQuery = `
@@ -146,8 +129,10 @@ export async function createMovieFromTMDBId(tmdbId: number) {
             tmdbId,
             movieData.title,
             movieData.overview || "",
-            new Date(usReleaseDate),
-            new Date(internationalReleaseDate),
+            // MB-022: a calendar-date STRING, not a Date - see
+            // toCalendarDateString for the day that went missing.
+            toCalendarDateString(usReleaseDate),
+            toCalendarDateString(internationalReleaseDate),
             movieData.poster_path,
             movieData.budget || 0,
             movieData.revenue || 0,
@@ -442,3 +427,125 @@ export function phaseRefusal(phase: LeaguePhase, action: string): string {
             return `Cannot ${action} right now.`;
     }
 }
+
+// ---------------------------------------------------------------------------
+// Release-date selection (MB-022)
+//
+// There were THREE copies of this logic - searchMovies computed a date live
+// from TMDB, getMovieData computed one when first storing a film, and
+// syncMovieData recomputed one every night - and they did not agree. Their
+// fallback chains differed, so for a film with sparse release data, search
+// could filter on one date while the draft validated against another. That is
+// the real reason "search shows films you cannot draft": not only the missing
+// preference, but two different answers to "when does this come out".
+//
+// One selector now, used by all three.
+// ---------------------------------------------------------------------------
+
+/** Which date a league scores and validates by. Matches "PreferredReleaseDate". */
+export type ReleasePreference = 'us' | 'in';
+
+export const normalizeReleasePreference = (value: unknown): ReleasePreference =>
+    String(value ?? '').toLowerCase() === 'us' ? 'us' : 'in';
+
+type TmdbReleaseResults = Array<{
+    iso_3166_1?: string;
+    release_dates?: Array<{ type?: number; release_date?: string }>;
+}>;
+
+const earliest = (dates: string[]): string | undefined =>
+    dates.filter(Boolean).sort((a, b) => new Date(a).getTime() - new Date(b).getTime())[0];
+
+/**
+ * Pick the US and international release dates from a TMDB /release_dates
+ * payload.
+ *
+ * Returns null when TMDB knows nothing at all. Callers that write to
+ * "Movies" must substitute something, because both columns are NOT NULL -
+ * they use today's date, which is what all three copies did before. That is
+ * preserved rather than endorsed: a film with no known release date being
+ * recorded as released today is its own bug, filed as MB-053.
+ *
+ * - US: the US theatrical date (type 3); failing that the first US date of any
+ *   type; failing that the earliest date anywhere; failing that TMDB's own
+ *   top-level release_date.
+ * - International: the earliest premiere-or-theatrical date (type 2 or 3)
+ *   anywhere in the world; failing that the earliest date of any type; failing
+ *   that TMDB's top-level release_date.
+ */
+export const selectReleaseDates = (
+    releaseResults: TmdbReleaseResults | undefined,
+    tmdbReleaseDate?: string | null
+): { usReleaseDate: string | null; internationalReleaseDate: string | null } => {
+    const results = releaseResults || [];
+
+    const allDates = results.flatMap(r => (r.release_dates || []).map(rd => rd.release_date || ''));
+    const premiereOrTheatrical = results.flatMap(r =>
+        (r.release_dates || [])
+            .filter(rd => rd.type === 2 || rd.type === 3)
+            .map(rd => rd.release_date || '')
+    );
+
+    const earliestAnywhere = earliest(allDates);
+    const fallback = tmdbReleaseDate || null;
+
+    const internationalReleaseDate =
+        earliest(premiereOrTheatrical) || earliestAnywhere || fallback;
+
+    const usEntry = results.find(r => r.iso_3166_1 === 'US');
+    const usTheatrical = (usEntry?.release_dates || []).find(rd => rd.type === 3)?.release_date;
+    const usAny = (usEntry?.release_dates || [])[0]?.release_date;
+
+    const usReleaseDate = usTheatrical || usAny || earliestAnywhere || fallback;
+
+    return {
+        usReleaseDate: usReleaseDate || null,
+        internationalReleaseDate: internationalReleaseDate || null,
+    };
+};
+
+/**
+ * Format a release date for a Postgres `date` column (MB-022).
+ *
+ * Passing a JS Date instead silently loses a day on any machine behind UTC.
+ * TMDB gives dates as UTC midnight; node-postgres serialises a Date for a
+ * `date` parameter using the LOCAL calendar day, so on a US-timezone machine
+ * "2026-12-18T00:00:00.000Z" was written as 2026-12-17. Measured: every one of
+ * the 14 seeded films was stored exactly one day early.
+ *
+ * It only shows up where the writer's clock is not UTC - Railway is, which is
+ * why production looked fine while a locally run seed or sync poisoned the
+ * development database. Keep the calendar day as a string and there is no
+ * instant to convert.
+ */
+export const toCalendarDateString = (value: string | Date | null | undefined): string | null => {
+    if (!value) return null;
+
+    // A Date here is almost always one node-postgres built from a `date`
+    // column, and it builds those at LOCAL midnight. So read the local parts:
+    // toISOString() would be right for a negative UTC offset and a day out for
+    // a positive one, which is the same trap in the other direction.
+    if (value instanceof Date) {
+        if (Number.isNaN(value.getTime())) return null;
+        const y = value.getFullYear();
+        const m = String(value.getMonth() + 1).padStart(2, '0');
+        const d = String(value.getDate()).padStart(2, '0');
+        return `${y}-${m}-${d}`;
+    }
+
+    // A string from TMDB is UTC midnight, and its first ten characters are
+    // already the calendar day it means. Take them literally rather than
+    // parsing, so no timezone ever enters the picture.
+    const text = String(value);
+    const match = /^(\d{4}-\d{2}-\d{2})/.exec(text);
+    if (match) return match[1];
+
+    const parsed = new Date(text);
+    return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString().slice(0, 10);
+};
+
+/** The one date a league with this preference cares about. */
+export const releaseDateFor = (
+    preference: ReleasePreference,
+    dates: { usReleaseDate: string | null; internationalReleaseDate: string | null }
+): string | null => (preference === 'us' ? dates.usReleaseDate : dates.internationalReleaseDate);

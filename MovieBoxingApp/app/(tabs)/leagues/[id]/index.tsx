@@ -246,12 +246,13 @@ export default function LeagueDetails() {
 
   const handleSearchMovies = async (query: string) => {
     try {
-      const results = await apiRequest<any[]>(`/movies/search?q=${query}`, {
+      // MB-022: encode the query - an unencoded "&" or "+" silently truncated
+      // or corrupted the search. The window and release preference come from
+      // the league server-side now, so they are no longer sent.
+      const results = await apiRequest<any[]>(`/movies/search?q=${encodeURIComponent(query)}`, {
         method: "POST",
         body: JSON.stringify({
-          StartDate: leagueInfo?.StartDate,
-          EndDate: leagueInfo?.EndDate,
-          LeagueId: id, // Pass LeagueId to check for existing owners
+          LeagueId: id, // also what populates OwnedBy
         }),
       });
       return results;

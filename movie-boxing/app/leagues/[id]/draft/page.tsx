@@ -159,10 +159,12 @@ export default function DraftArena({ params }: { params: Promise<{ id: string }>
     // 4. MOVIE SEARCH
     useEffect(() => {
         if (!debouncedSearch || !leagueInfo) return setMovies([]);
-        fetch(`${process.env.NEXT_PUBLIC_API_URL}/movies/search?q=${debouncedSearch}`, {
+        // MB-022: encode the query, and let the API read the window and the
+        // release preference off the league instead of trusting these.
+        fetch(`${process.env.NEXT_PUBLIC_API_URL}/movies/search?q=${encodeURIComponent(debouncedSearch)}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ StartDate: leagueInfo.StartDate, EndDate: leagueInfo.EndDate })
+            body: JSON.stringify({ LeagueId: leagueInfo.LeagueId })
         })
             .then(res => res.json())
             .then(data => setMovies(data))

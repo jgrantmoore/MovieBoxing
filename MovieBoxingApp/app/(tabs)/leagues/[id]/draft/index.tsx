@@ -180,9 +180,14 @@ export default function DraftArena() {
     useEffect(() => {
         if (!debouncedSearch || !leagueInfo) return setMovies([]);
         setIsSearching(true);
+        // MB-022: send LeagueId and let the API read the window and the
+        // release preference off the league. Without it, search filtered by
+        // the international date even in a US-preference league, so it offered
+        // films the draft would refuse and hid films that were draftable. It
+        // also means OwnedBy comes back populated, which needs LeagueId.
         apiRequest(`/movies/search?q=${encodeURIComponent(debouncedSearch)}`, {
             method: 'POST',
-            body: JSON.stringify({ StartDate: leagueInfo.StartDate, EndDate: leagueInfo.EndDate })
+            body: JSON.stringify({ LeagueId: id })
         }).then(setMovies);
         setIsSearching(false);
     }, [debouncedSearch, leagueInfo]);

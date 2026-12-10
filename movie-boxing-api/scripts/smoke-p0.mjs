@@ -698,6 +698,53 @@ const main = async () => {
     check('localhost is allowed outside production, so next dev still works',
         probe.acao === 'http://localhost:3000', `acao=${probe.acao}`);
 
+    // ---------------------------------------------------------------
+    // MB-022. Search must agree with the draft about dates.
+    // ---------------------------------------------------------------
+    console.log('\n--- MB-022 search uses the league, not the request body ---');
+
+    r = await req('/movies/search?q=Avengers', { method: 'POST', body: { LeagueId: 2 } });
+    check('search with a LeagueId succeeds', r.status === 200, `${r.status}`);
+    const leagueHits = Array.isArray(r.json) ? r.json : [];
+
+    // The date search filters on must be the date the draft validates against.
+    // These used to be three separate implementations that disagreed, and the
+    // stored column was additionally written a day early.
+    const stored = await req('/movies');
+    const storedByTitle = new Map(
+        (Array.isArray(stored.json) ? stored.json : []).map(m => [
+            m.Title || m.title,
+            String(m.USReleaseDate || m.usreleasedate || '').slice(0, 10),
+        ])
+    );
+    const comparable = leagueHits.filter(m => storedByTitle.has(m.title));
+    const mismatched = comparable.filter(m => (m.release_date || '').slice(0, 10) !== storedByTitle.get(m.title));
+    check('the date search filters on matches the stored date the draft checks',
+        comparable.length > 0 && mismatched.length === 0,
+        comparable.length === 0
+            ? 'no overlap to compare'
+            : `${comparable.length} compared, ${mismatched.length} mismatched` +
+              (mismatched[0] ? ` (e.g. ${mismatched[0].title}: ${mismatched[0].release_date?.slice(0,10)} vs ${storedByTitle.get(mismatched[0].title)})` : ''));
+
+    // LeagueId drives the window, so a client cannot widen its own search.
+    r = await req('/movies/search?q=Avengers', {
+        method: 'POST',
+        body: { LeagueId: 2, StartDate: '1900-01-01', EndDate: '2100-01-01' },
+    });
+    const widened = Array.isArray(r.json) ? r.json : [];
+    check('a client cannot widen the window by sending its own dates',
+        widened.length === leagueHits.length, `${widened.length} vs ${leagueHits.length}`);
+
+    r = await req('/movies/search?q=Avengers', { method: 'POST', body: { LeagueId: 99999 } });
+    check('an unknown LeagueId is refused with 404', r.status === 404, `${r.status}`);
+
+    r = await req('/movies/search?q=Avengers', { method: 'POST', body: { LeagueId: 'abc' } });
+    check('a non-numeric LeagueId is refused with 400', r.status === 400, `${r.status}`);
+
+    r = await req('/movies/search', { method: 'POST', body: { LeagueId: 2 } });
+    check('a missing query is refused as JSON', r.status === 400 && typeof r.json?.message === 'string',
+        `${r.status} ${r.text.slice(0, 50)}`);
+
     console.log(`\n${pass} passed, ${fail} failed\n`);
     process.exit(fail ? 1 : 0);
 };

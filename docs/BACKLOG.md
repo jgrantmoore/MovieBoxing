@@ -79,6 +79,16 @@
 - **MB-018:** `loginWithGoogle` returned `void`, so `result.isNewUser` was always `undefined` and the prompt never appeared - a new Google user was stuck with the placeholder username built from their email prefix. It returns `{ isNewUser, username, cancelled }` now (the API has always sent `isNewUser`; the client threw it away). The prompt also works from the **login** screen, which creates accounts just as readily as register did and had no prompt at all, and it pre-fills the API's placeholder so the suggestion is already known to be free.
 - **Verified, with an honest limit.** 110 assertions pass (up from 105), but all of them are server-side: four new ones pin the contract MB-019 now rests on - a garbage refresh token gives 403, a missing one 401, a logged-out one 403, and none of them 5xx. **The client behaviour itself is reviewed, not exercised.** The mobile package has no test runner at all (no jest, no test script, no tests), so there is nowhere to assert that a 500 keeps the session or that four concurrent 401s produce one refresh. That is MB-030, and these two items are a good argument for it.
 
+**MB-022 fixed (2026-12-09), on `develop` only - not deployed. It was two bugs, and the second one was invisible.**
+- **The preference, as the item describes.** No client sent `ReleasePreference`, so search always filtered on the international date while the draft validated against the league's own `PreferredReleaseDate`. The API now reads the window *and* the preference off the league from `LeagueId`, so a client cannot widen its own search or drift out of step with the draft.
+- **Demonstrated with a real film.** *Mission: Impossible - The Final Reckoning* is US 2025-05-23, international 2025-05-17. In a US-preference league starting 2025-05-18 it is draftable - and search used to hide it. Across 12 films checked, 8 had different dates under the two preferences, by up to 16 days.
+- **There were THREE copies of the release-date logic**, not one missing parameter: search computed a date live, `getMovieData` computed one on insert, and the nightly sync recomputed one. Their fallback chains differed, so for a film with sparse release data they gave different answers. One shared `selectReleaseDates` now.
+- **The second bug: every stored release date was a day early.** `new Date(usReleaseDate)` was passed for a Postgres `date` column, and node-postgres serialises a Date using the LOCAL calendar day - so on a US-timezone machine a TMDB date of `2026-12-18T00:00:00.000Z` was written as `2026-12-17`. Measured: **14 of 14 seeded films stored exactly one day early**, which is why search and the draft still disagreed even after unifying the logic. Railway runs in UTC, so production looked fine while any locally run seed or sync quietly poisoned the development database.
+- The change-detection comparison in the nightly sync had the same flaw in the opposite direction (wrong for a *positive* UTC offset), so it now goes through the same helper as the write.
+- **Verified:** 124 smoke assertions, up from 118. Reverting just the write fix turns the new date-agreement assertion red with `Avengers: Doomsday: 2026-12-18 vs 2026-12-17`. Before: 0 of 14 films agreed between search and storage; after: 14 of 14.
+- **A note on MB-020:** its client-side `parseReleaseDateLocal` is robust to this either way, since it reads the first ten characters of whatever the API sends. But until this fix the API was sending a day-early date, so reminders were landing a day early for a second, unrelated reason.
+- Filed **MB-053**: a film TMDB knows no date for is recorded as released today. All three copies did that; the behaviour is preserved rather than endorsed, and now says so in one place.
+
 **MB-026 partly done (2026-12-09), on `develop` only - not deployed. Found something worse on the way: MB-052.**
 - **Rate limiting is in** (`express-rate-limit`, `src/middleware/rateLimit.ts`), sized by what abuse *costs* rather than one global number: email-sending endpoints strictest (10 per 15 min), TMDB-backed search next (40/min), auth moderate (20/min), a generous 1000/min backstop over the rest.
 - **The auth limiter counts FAILURES only.** A successful login is not abuse and should not spend a household's budget; a wrong password is the thing worth slowing. This makes the number a guess-rate cap instead of a cap on using the app.
@@ -162,7 +172,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-019 🟡 | P1 | Bug | Mobile | Auth failure left app "logged in" without tokens; 5xx on refresh logged users out | S |
 | MB-020 🟡 | P1 | Bug | Mobile | Release reminders are cancelled for every team except the last one viewed | S |
 | MB-021 🟡 | P1 | Bug | Mobile | League screen spins forever if any one of 4 requests fails | S |
-| MB-022 | P1 | Bug | API+clients | Movie search ignores league release-date preference | M |
+| MB-022 🟡 | P1 | Bug | API+clients | Movie search ignores league release-date preference | M |
 | MB-023 | P1 | Release | API+Mobile | No in-app account deletion (App Store guideline 5.1.1(v)) | M |
 | MB-024 | P1 | Release | Mobile | AdMob: no UMP/GDPR consent; verify Android app ID; permission prompts on launch | M |
 | MB-025 | P1 | Bug | Web | Access token never refreshed → logout every ~15 min; Google sign-in broken | M |
@@ -171,6 +181,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | **MB-050** | **P2** | Feature | API+Mobile | **Server push notifications: no endpoint, table or sender exists** | M |
 | MB-051 | P2 | Security | API | No per-account lockout or captcha; rate limiting alone is not a brute-force defence | M |
 | **MB-052** | **P1** | Security | API | **A private league is fully readable by anyone, no login needed** | M |
+| MB-053 | P3 | Bug | API | A film with no known release date is recorded as released today | S |
 | MB-028 | P2 | Quality | API | Hard-coded "user 7" restrictions and personal names in prod code | S |
 | MB-029 | P2 | Infra | API | No schema/migrations in repo; add DB constraints | L |
 | MB-030 ◐ | P2 | Infra | All | No tests or CI; TypeScript and lint errors (CI + mobile green; **web lint and API tests left**) | L |
@@ -339,6 +350,9 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 - **Where:** API `movieController.ts:84` (defaults `ReleasePreference = 'in'`); mobile `app/(tabs)/leagues/[id]/draft/index.tsx:172`, `app/(tabs)/leagues/[id]/index.tsx:222`; web draft/league pages.
 - **Problem:** No client sends `ReleasePreference`, so search filters by the international date while `pickMovie` validates by the league's preference (`draftController.ts:73`). In US-preference leagues, users see movies they can't draft and miss eligible ones. Mobile `index.tsx:222` also doesn't URL-encode `q`.
 - **Fix:** Look up the league server-side from `LeagueId` (don't trust the client) and apply its preference. Encode the query.
+- **Fixed on `develop` (2026-12-09).** `searchMovies` reads `StartDate`, `EndDate` and `PreferredReleaseDate` from the league; an unknown `LeagueId` is a 404 and a non-numeric one a 400. All four client call sites now send `LeagueId` and encode the query - the mobile draft screen sent no `LeagueId` at all, which also meant `OwnedBy` was never populated there.
+- **One web call site had no `Content-Type` header**, so `express.json()` never parsed its body and the dates it sent were discarded outright: the admin search was filtering by nothing and returning every TMDB match. Fixed in passing.
+- **The deeper cause was two bugs.** Three divergent copies of the release-date logic, now one `selectReleaseDates`; and every stored date written a day early, because a JS `Date` was passed for a `date` column (see the dated entry above for the measurement). Either alone was enough to make search and the draft disagree.
 
 ### MB-023 · P1 · No account deletion
 - **Where:** No endpoint in the API and no UI in mobile or web.
@@ -546,3 +560,10 @@ Items marked *needs verification* depend on runtime state or the live DB schema,
 - **Why it matters beyond the data:** it is why MB-026's socket membership gate is switched off. A room that carries `{lastPick, nextPick, isFinished}` cannot sensibly be protected while the full roster is a public GET away.
 - **Fix:** Decide the intended rule first, because this is a product question as much as a security one - most plausibly: anyone may see that a private league exists and its name, members and admin, but rosters, picks and the leaderboard need membership. Then enforce it in all four endpoints and add `requireAuth` where guests have no business at all. Once settled, turn on `SOCKET_REQUIRE_AUTH` so the socket matches.
 - **Watch out:** the mobile league screen and the web pages fetch these endpoints for public leagues too; tightening them without checking the guest paths will break browsing. The search and "my leagues" endpoints already scope correctly and are not affected.
+
+### MB-053 · P3 · A film with no known release date is recorded as released today
+- **Where:** `movie-boxing-api/src/utils/helpers.ts` (`createMovieFromTMDBId`), `src/services/movieService.ts` (`syncMovieData`).
+- **Problem:** `"USReleaseDate"` and `"InternationalReleaseDate"` are both `NOT NULL`, so when TMDB knows no release date at all the code substitutes `new Date()`. A film with an unknown release date is therefore recorded as having come out today, which makes it look released to scoring and to the draft's window check, and schedules a reminder for yesterday.
+- **How it stands:** MB-022 consolidated three copies of this into one `selectReleaseDates`, which returns `null` when TMDB knows nothing. The today-fallback now lives at the two call sites that write to the table, so the behaviour is unchanged but visible in one place instead of three.
+- **Fix:** Either make the columns nullable and teach scoring, the window check and the reminder scheduler to treat a null date as "not released and not draftable", or keep them NOT NULL and store a sentinel far in the future, which fails safe - unreleased, undraftable - instead of failing as "out today".
+- **Low priority** because TMDB has a date for essentially everything the discover query returns; this is a correctness edge, not something users are hitting.
