@@ -79,6 +79,13 @@
 - **MB-018:** `loginWithGoogle` returned `void`, so `result.isNewUser` was always `undefined` and the prompt never appeared - a new Google user was stuck with the placeholder username built from their email prefix. It returns `{ isNewUser, username, cancelled }` now (the API has always sent `isNewUser`; the client threw it away). The prompt also works from the **login** screen, which creates accounts just as readily as register did and had no prompt at all, and it pre-fills the API's placeholder so the suggestion is already known to be free.
 - **Verified, with an honest limit.** 110 assertions pass (up from 105), but all of them are server-side: four new ones pin the contract MB-019 now rests on - a garbage refresh token gives 403, a missing one 401, a logged-out one 403, and none of them 5xx. **The client behaviour itself is reviewed, not exercised.** The mobile package has no test runner at all (no jest, no test script, no tests), so there is nowhere to assert that a 500 keeps the session or that four concurrent 401s produce one refresh. That is MB-030, and these two items are a good argument for it.
 
+**MB-027 partly done (2026-12-09), on `develop` only - not deployed. The API is clean; the rest cannot be fixed by upgrading.**
+- **API: 7 production advisories to 0**, including the critical `proxy-addr` - which matters more than usual this week, since MB-026's `trust proxy` setting runs through it. All seven were transitive with real fixes available, so `npm audit fix` resolved them with **no change to any direct dependency**: the lockfile moved, `package.json` did not. Verified after: build, 124 smoke assertions, 11 socket assertions, all green.
+- **Web: 13 to 6**, criticals 3 to 2. The useful part was `next` 16.1.6 to **16.5.1**, which npm reports as `isSemVerMajor: false` - a minor upgrade that clears one critical and two highs (`postcss`, `sharp`). It typechecks and `next build` succeeds on it.
+- **Mobile: 68 to 53, and that is where it stops.** The remaining highs are all in the Expo toolchain, and npm's suggested remedies are **downgrades**: `expo` 54.0.38 to 52.0.49 (two SDK majors back), `socket.io-client` 4.8.4 to 4.2.0, `expo-router` 6.0.24 to a mis-tagged "58.0.35". `npm audit fix --force` here would wreck the app to satisfy a report. Several of the rest (`tar`, `image-size`, `postcss`, `brace-expansion`) are build-time only.
+- **What is left needs a decision, not a command.** The two remaining web criticals are `next-auth` and `@auth/core`, both semver-major - and both are the packages **MB-025** is about and **MB-042** may retire. Upgrading them is the same piece of work as fixing web auth, so it should follow the keep-or-retire call rather than precede it.
+- **Not done: Dependabot or Renovate.** Worth adding now that CI exists (MB-030), but a bot filing PRs against three lockfiles is only useful once someone has decided who triages them.
+
 **MB-022 fixed (2026-12-09), on `develop` only - not deployed. It was two bugs, and the second one was invisible.**
 - **The preference, as the item describes.** No client sent `ReleasePreference`, so search always filtered on the international date while the draft validated against the league's own `PreferredReleaseDate`. The API now reads the window *and* the preference off the league from `LeagueId`, so a client cannot widen its own search or drift out of step with the draft.
 - **Demonstrated with a real film.** *Mission: Impossible - The Final Reckoning* is US 2025-05-23, international 2025-05-17. In a US-preference league starting 2025-05-18 it is draftable - and search used to hide it. Across 12 films checked, 8 had different dates under the two preferences, by up to 16 days.
@@ -177,7 +184,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-024 | P1 | Release | Mobile | AdMob: no UMP/GDPR consent; verify Android app ID; permission prompts on launch | M |
 | MB-025 | P1 | Bug | Web | Access token never refreshed → logout every ~15 min; Google sign-in broken | M |
 | MB-026 ◐ | P1 | Security | API | No rate limiting; CORS `*`; unauthenticated socket rooms | M |
-| MB-027 | P1 | Security | All | Dependency advisories (critical in `next`, `next-auth`, API transitive) | M |
+| MB-027 ◐ | P1 | Security | All | Dependency advisories (critical in `next`, `next-auth`, API transitive) | M |
 | **MB-050** | **P2** | Feature | API+Mobile | **Server push notifications: no endpoint, table or sender exists** | M |
 | MB-051 | P2 | Security | API | No per-account lockout or captcha; rate limiting alone is not a brute-force defence | M |
 | **MB-052** | **P1** | Security | API | **A private league is fully readable by anyone, no login needed** | M |
@@ -382,6 +389,10 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 - **Where:** `npm audit --omit=dev` (see Appendix).
 - **Problem:** Web has critical advisories in **direct** dependencies `next@16.1.6` and `next-auth`/`@auth/core`. The API has a critical transitive `proxy-addr` advisory and high ones in `socket.io`/`engine.io`/`ws`/`body-parser`. Mobile has 68, mostly in the Expo toolchain.
 - **Fix:** Upgrade `next`, `next-auth` and `socket.io`. Run `npm audit fix` and re-test. Add Dependabot/Renovate.
+- **Done on `develop` (2026-12-09):** API production advisories are at **0** (the critical `proxy-addr` included, which MB-026's `trust proxy` depends on), fixed entirely in the lockfile with no direct dependency touched. Web is 13 to 6 via `next` 16.1.6 to 16.5.1, a non-major upgrade that clears a critical and two highs; it builds. Mobile is 68 to 53.
+- **Blocked, deliberately:** the last two web criticals are `next-auth` and `@auth/core`, both semver-major, and both are the subject of MB-025 and possibly retired by MB-042. Do them with that decision, not before.
+- **Will not fix by upgrading:** mobile's remaining 53. npm's own suggestions are downgrades - `expo` to 52.0.49, `socket.io-client` to 4.2.0, `expo-router` to a mis-tagged 58.0.35 - so `--force` would take the app two Expo SDK majors backwards. They clear when Expo ships updated transitives; several are build-time only.
+- **Still to do:** Dependabot or Renovate, now that CI exists to run against its PRs.
 
 ### MB-050 · P2 · Server push notifications don't exist
 
