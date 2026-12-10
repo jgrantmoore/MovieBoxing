@@ -159,7 +159,14 @@ httpServer.listen(port, () => {
         // loud at boot rather than discovering them from a support ticket.
         `cors=[${allowedOrigins().join(' ')}] ` +
         `trust_proxy=${app.get('trust proxy')} ` +
-        `socket_auth_required=${process.env.SOCKET_REQUIRE_AUTH === 'true'}`
+        `socket_auth_required=${process.env.SOCKET_REQUIRE_AUTH === 'true'} ` +
+        // MB-050, same reasoning. Push has two silent-failure modes that look
+        // identical from the outside - running in dry-run when it should be
+        // live, and running live with no APNs/FCM credentials uploaded to Expo
+        // - and in both cases users simply never hear anything. Say it at boot.
+        `push=${process.env.PUSH_DRY_RUN === 'true' ? 'DRY-RUN (sends nothing)' : 'live'} ` +
+        `expo_access_token=${process.env.EXPO_ACCESS_TOKEN ? 'set' : 'unset'} ` +
+        `reminder_hour=${process.env.PUSH_REMINDER_HOUR ?? '9'}`
     );
     console.log(`Server & Sockets running on port ${port}`);
 });
