@@ -79,6 +79,14 @@
 - **MB-018:** `loginWithGoogle` returned `void`, so `result.isNewUser` was always `undefined` and the prompt never appeared - a new Google user was stuck with the placeholder username built from their email prefix. It returns `{ isNewUser, username, cancelled }` now (the API has always sent `isNewUser`; the client threw it away). The prompt also works from the **login** screen, which creates accounts just as readily as register did and had no prompt at all, and it pre-fills the API's placeholder so the suggestion is already known to be free.
 - **Verified, with an honest limit.** 110 assertions pass (up from 105), but all of them are server-side: four new ones pin the contract MB-019 now rests on - a garbage refresh token gives 403, a missing one 401, a logged-out one 403, and none of them 5xx. **The client behaviour itself is reviewed, not exercised.** The mobile package has no test runner at all (no jest, no test script, no tests), so there is nowhere to assert that a 500 keeps the session or that four concurrent 401s produce one refresh. That is MB-030, and these two items are a good argument for it.
 
+**MB-020 and MB-021 fixed (2026-12-09), on `develop` only - not deployed.**
+- **MB-020 was three faults.** The blanket cancel is the one the item names: `updateTeamPickNotifications` cancelled *every* movie reminder and rescheduled one team's, so a user in three leagues kept only the last league they opened. `teamId` was already being written into each reminder's data - it just was not being read - so cancelling selectively needed no new tagging.
+- The `{}` case from pull-to-refresh is fixed at both ends: the function returns early with no team id, and the call site no longer invents an empty team.
+- **The "needs verification" note was right, and understated.** Release dates arrive from a Postgres `date` column as UTC midnight, so `new Date(...)` gave the evening *before* in any US timezone. A 4 July release scheduled its "day before at 9am" reminder on **2 July** - a day earlier than intended, two days before the film opened. `parseReleaseDateLocal` now reads the calendar parts off the string, which lands on the right day in any timezone.
+- **Verified, and this time the client is actually tested.** 15 new tests. Against the old scheduler they fail 5 in UTC and **8 in `America/Los_Angeles`**, including `Expected: 4, Received: 3` for the release month and `Expected: 3, Received: 2` for the reminder day. The fixed version passes 15/15 in UTC, Los Angeles and Tokyo.
+- **MB-021:** `Promise.all` over four endpoints meant one failure - trade history, say - left `leagueInfo` null while `if (loading || !leagueInfo)` kept the spinner up for ever, with an alert and no retry. Now `Promise.allSettled`: the league request is the only essential one, the other three degrade to empty tabs, and a genuine failure gets an error screen with Try Again. Partial failures are logged rather than alerted, because pull-to-refresh would pop an alert every time.
+- **MB-021 is reviewed, not tested.** It is inline component logic and there is still no renderer in the test setup - the component-test gap already listed under MB-030.
+
 **MB-030 started (2026-12-09), on `develop` only - not deployed. First tests and first CI in this repo.**
 - **Every package typechecks green.** The 4 mobile errors are fixed: `renderItem` destructured an `array` property `FlatList` does not provide (so `totalTeams` always took its fallback - the branch was dead), `defaultType` was typed `string` and widened the preset union when used as an index, and `justifySpaceBetween` was not a style key at all.
 - **`justifySpaceBetween` was REMOVED, not corrected.** React Native ignored the invalid key entirely, so deleting it keeps today's layout exactly. The backlog said it "should be `justifyContent`" - applying that would change the layout, which cannot be verified from here. If space-between was the intent, that is a deliberate visual change to make and look at.
@@ -141,8 +149,8 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-017 🟡 | P1 | Bug | API+Mobile | Register screen showed "arena is unreachable" for every validation error | S |
 | MB-018 🟡 | P1 | Bug | Mobile | Google new-user username prompt never showed | S |
 | MB-019 🟡 | P1 | Bug | Mobile | Auth failure left app "logged in" without tokens; 5xx on refresh logged users out | S |
-| MB-020 | P1 | Bug | Mobile | Release reminders are cancelled for every team except the last one viewed | S |
-| MB-021 | P1 | Bug | Mobile | League screen spins forever if any one of 4 requests fails | S |
+| MB-020 🟡 | P1 | Bug | Mobile | Release reminders are cancelled for every team except the last one viewed | S |
+| MB-021 🟡 | P1 | Bug | Mobile | League screen spins forever if any one of 4 requests fails | S |
 | MB-022 | P1 | Bug | API+clients | Movie search ignores league release-date preference | M |
 | MB-023 | P1 | Release | API+Mobile | No in-app account deletion (App Store guideline 5.1.1(v)) | M |
 | MB-024 | P1 | Release | Mobile | AdMob: no UMP/GDPR consent; verify Android app ID; permission prompts on launch | M |
@@ -302,11 +310,17 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 - **Where:** `MovieBoxingApp/src/utils/teamNotificationScheduler.ts:14, 69-81`; `app/(tabs)/leagues/[id]/index.tsx:149`.
 - **Problem:** `updateTeamPickNotifications` cancels **every** movie reminder before scheduling the current team's. A user in 3 leagues only gets reminders for the last league they opened. Pull-to-refresh in a league where the user has no team passes `{}`, which cancels everything. *Needs verification:* date-only UTC release dates may also fire a day early in US timezones.
 - **Fix:** Tag reminders with `teamId` and cancel only that team's, or reschedule across all of the user's teams from `/teams/my-teams`.
+- **Fixed on `develop` (2026-12-09).** Reminders already carried `teamId` in their data, so the fix was to read it: `cancelTeamPickNotifications(teamId?)` cancels one team's when given one and every team's when not (which is what logout wants). A team with no id returns early instead of reaching the blanket cancel, and the pull-to-refresh call site no longer passes `{}`.
+- **The timezone note is confirmed and was worse than "a day early".** Dates arrive as UTC midnight from a `date` column; in any US timezone that parses as the previous evening, so a 4 July release reminded on 2 July. Reminders fired a day earlier than intended for every negative-offset user, which is most of them. `parseReleaseDateLocal` reads the Y-M-D off the string instead of trusting the instant.
+- **15 tests**, including a legacy reminder with no `teamId` (cleared on any pass, or it would linger for ever) and the rule that reminders this app did not tag are never touched. The old code fails 8 of them in `America/Los_Angeles`.
 
 ### MB-021 · P1 · League screen spins forever on partial failure
 - **Where:** `MovieBoxingApp/app/(tabs)/leagues/[id]/index.tsx:126-131, 311`.
 - **Problem:** `Promise.all` over 4 endpoints. If any one fails (for example trade history), `leagueInfo` stays null and the spinner never ends. There's no retry.
 - **Fix:** Use `Promise.allSettled`, render whatever loaded, and show an error state with retry.
+- **Fixed on `develop` (2026-12-09).** `Promise.allSettled`, with the league request treated as the only essential one - release order, leaderboard and trade history degrade to empty tabs. `if (loading || !leagueInfo)` was one branch doing two jobs; it is now a spinner while loading and, separately, an error screen with Try Again and Go Back when there is nothing to show.
+- Partial failures are logged, not alerted. The old code raised "Technical Foul" on any failure, and alerting on every partial refresh would be worse than the gap it reports.
+- **Reviewed, not tested:** inline component logic, and nothing renders a screen in the test setup yet (see MB-030).
 
 ### MB-022 · P1 · Search ignores the league's release preference
 - **Where:** API `movieController.ts:84` (defaults `ReleasePreference = 'in'`); mobile `app/(tabs)/leagues/[id]/draft/index.tsx:172`, `app/(tabs)/leagues/[id]/index.tsx:222`; web draft/league pages.

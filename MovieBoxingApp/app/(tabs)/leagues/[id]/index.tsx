@@ -64,6 +64,8 @@ export default function LeagueDetails() {
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  // MB-021: why the league could not be loaded, shown with a retry.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"teams" | "release" | "leaderboard" | "trades">("teams");
 
   const [otherTeam, setOtherTeam] = useState<LeagueTeam | null>(null);
@@ -122,21 +124,43 @@ export default function LeagueDetails() {
   const fetchLeagueData = async (showIndicator = true) => {
     if (showIndicator) setLoading(true);
     try {
-      // Promise.all ensures we fetch everything in parallel
-      const [info, schedule, rankings, trades] = await Promise.all([
+      // MB-021. This was Promise.all over four endpoints, so ONE of them
+      // failing - trade history, say - left leagueInfo null and the screen
+      // spinning for ever, with no retry. allSettled lets the league render
+      // from whatever arrived; only the league request itself is essential.
+      const [info, schedule, rankings, trades] = await Promise.allSettled([
         apiRequest<LeagueData>(`/leagues?id=${id}`),
         apiRequest<any[]>(`/leagues/release-order?id=${id}`),
         apiRequest<any[]>(`/leagues/leaderboard?id=${id}`),
         apiRequest<any[]>(`/trades/history?id=${id}`),
       ]);
-      setLeagueInfo(info);
-      setTeams(info.Teams || []);
-      setReleaseSchedule(schedule || []);
-      setLeaderboard(rankings || []);
-      setTradeHistory(trades || []);
-    } catch (err) {
-      console.error("Critical Data Fetch Error:", err);
-      Alert.alert("Technical Foul", "Could not load all league data.");
+
+      if (info.status === "fulfilled" && info.value) {
+        setLeagueInfo(info.value);
+        setTeams(info.value.Teams || []);
+        setLoadError(null);
+      } else {
+        const reason = info.status === "rejected" ? info.reason : null;
+        console.error("League fetch failed:", reason);
+        // Keep any data already on screen; only a first load with nothing to
+        // show falls through to the error state below.
+        setLoadError(reason?.message || "Could not load this league.");
+      }
+
+      // The rest are optional: an empty tab beats a dead screen.
+      setReleaseSchedule(schedule.status === "fulfilled" ? schedule.value || [] : []);
+      setLeaderboard(rankings.status === "fulfilled" ? rankings.value || [] : []);
+      setTradeHistory(trades.status === "fulfilled" ? trades.value || [] : []);
+
+      const missing = [
+        schedule.status === "rejected" && "release order",
+        rankings.status === "rejected" && "leaderboard",
+        trades.status === "rejected" && "trade history",
+      ].filter(Boolean);
+      if (missing.length > 0) {
+        // Deliberately not an Alert: pull-to-refresh would pop one every time.
+        console.warn(`League ${id} loaded without: ${missing.join(", ")}`);
+      }
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -146,7 +170,10 @@ export default function LeagueDetails() {
   const onRefresh = async () => {
     setRefreshing(true);
     fetchLeagueData(false);
-    await updateTeamPickNotifications(myTeam || ({} as LeagueTeam));
+    // MB-020: only reschedule when there IS a team here. This used to pass
+    // `{}`, which reached a blanket cancel and wiped every other league's
+    // reminders on a pull-to-refresh.
+    if (myTeam) await updateTeamPickNotifications(myTeam);
   };
 
   const handleBack = () => router.back();
@@ -308,10 +335,34 @@ export default function LeagueDetails() {
     }, [sortedTeams, session?.user?.userId])
   );
 
-  if (loading || !leagueInfo) {
+  if (loading) {
     return (
       <View className="flex-1 bg-slate-950 items-center justify-center">
         <ActivityIndicator color="#dc2626" size="large" />
+      </View>
+    );
+  }
+
+  // MB-021. Nothing to show and the league request failed. This used to be the
+  // same branch as `loading`, so it span for ever instead of saying so.
+  if (!leagueInfo) {
+    return (
+      <View className="flex-1 bg-slate-950 items-center justify-center px-8">
+        <Text className="text-white font-black uppercase italic text-xl text-center">
+          Couldn&apos;t load this league
+        </Text>
+        <Text className="text-neutral-500 text-xs text-center mt-3 font-bold">
+          {loadError || "Something went wrong."}
+        </Text>
+        <TouchableOpacity
+          onPress={() => fetchLeagueData()}
+          className="bg-red-600 px-8 py-4 rounded-2xl mt-8"
+        >
+          <Text className="text-white font-black uppercase italic tracking-widest">Try Again</Text>
+        </TouchableOpacity>
+        <TouchableOpacity onPress={handleBack} className="mt-5">
+          <Text className="text-neutral-500 font-bold text-xs uppercase tracking-widest">Go Back</Text>
+        </TouchableOpacity>
       </View>
     );
   }
