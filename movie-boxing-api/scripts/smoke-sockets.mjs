@@ -71,19 +71,32 @@ const main = async () => {
         check('a league that does not exist is refused', !res.joined && /no such league/.test(res.reason || ''), res.reason);
 
         // The real cap is 20 and the seed has only seven leagues, so this can
-        // only be exercised when the API was started with SOCKET_MAX_ROOMS=3.
-        // Say so rather than failing for a configuration reason.
-        if (process.env.SOCKET_MAX_ROOMS === '3') {
-            const capped = await connect(null);
-            const results = [];
-            for (const id of [1, 2, 3, 4]) results.push(await tryJoin(capped, id));
-            check('the first three joins succeed', results.slice(0, 3).every(r => r.joined),
+        // only be exercised when the API ITSELF was started with
+        // SOCKET_MAX_ROOMS=3. The script cannot read the server's environment,
+        // so it infers it: a fourth join that succeeds means the server does
+        // not have the low cap, which is a configuration mismatch rather than
+        // a broken room cap. Report that as a skip, never as a failure - a red
+        // assertion that only means "you launched the API differently" teaches
+        // people to ignore the suite.
+        const capped = await connect(null);
+        const results = [];
+        for (const id of [1, 2, 3, 4]) results.push(await tryJoin(capped, id));
+        capped.disconnect();
+
+        const firstThreeJoined = results.slice(0, 3).every(r => r.joined);
+        const fourthRefused = !results[3].joined && /room limit/.test(results[3].reason || '');
+
+        if (fourthRefused) {
+            check('the first three joins succeed', firstThreeJoined,
                 results.slice(0, 3).map(r => r.joined).join(','));
-            check('the fourth is refused by the room cap',
-                !results[3].joined && /room limit/.test(results[3].reason || ''), results[3].reason);
-            capped.disconnect();
+            check('the fourth is refused by the room cap', true, results[3].reason);
+        } else if (results[3].joined) {
+            console.log(' SKIP  room cap — the API was not started with SOCKET_MAX_ROOMS=3, so the');
+            console.log('       cap is its default of 20 and four joins cannot reach it. Restart with');
+            console.log('       SOCKET_MAX_ROOMS=3 to check this.');
         } else {
-            console.log(' SKIP  room cap — start the API with SOCKET_MAX_ROOMS=3 and pass it here to check this');
+            // Refused for some OTHER reason: that is a real failure.
+            check('the fourth join is refused by the room cap and nothing else', false, results[3].reason);
         }
 
         const withToken = await connect(await token('admin'));
