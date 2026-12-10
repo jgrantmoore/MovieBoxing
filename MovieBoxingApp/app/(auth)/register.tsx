@@ -399,7 +399,7 @@ export default function Register() {
                                 </View>
                                 <Text className="text-white font-black italic uppercase text-xl text-center">Pick Your Fighter Name</Text>
                                 <Text className="text-neutral-500 text-xs text-center mt-2 font-bold px-6">
-                                    You're almost in! Choose a unique username to represent you in the leagues.
+                                    You&apos;re almost in! Choose a unique username to represent you in the leagues.
                                 </Text>
                             </View>
 

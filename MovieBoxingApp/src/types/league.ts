@@ -33,10 +33,6 @@ export interface TopPerformer {
     LeagueName: string;
 }
 
-export interface LeagueData {
-    LeagueId: number;
-}
-
 export interface LeagueTeam {
     TeamId: number;
     TeamName: string;

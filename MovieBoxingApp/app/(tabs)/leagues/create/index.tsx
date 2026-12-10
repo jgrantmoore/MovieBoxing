@@ -63,14 +63,16 @@ export default function CreateLeague() {
             winter: { label: 'Fall / Winter Season', start: winterStart, end: winterEnd, desc: 'Labor Day through May 1' },
             nextYear: { label: `Full Year ${year + 1}`, start: nextYearStart, end: nextYearEnd, desc: `Jan 1 - Dec 31, ${year + 1}` },
             restOfYear: { label: `the Rest of ${year}`, start: restOfYearStart, end: restOfYearEnd, desc: `Today through Dec 31, ${year}` },
-            defaultType: month === 11 ? 'nextYear' : 'restOfYear'
+            // MB-030: literal types, so indexing `presets` with this narrows
+            // to a preset object instead of widening the union with `string`.
+            defaultType: (month === 11 ? 'nextYear' : 'restOfYear') as 'nextYear' | 'restOfYear'
         };
     }, []);
 
     // Date State
     const [selectedPreset, setSelectedPreset] = useState<string>(presets.defaultType);
-    const [startDate, setStartDate] = useState<Date>(presets[presets.defaultType as keyof typeof presets].start);
-    const [endDate, setEndDate] = useState<Date>(presets[presets.defaultType as keyof typeof presets].end);
+    const [startDate, setStartDate] = useState<Date>(presets[presets.defaultType].start);
+    const [endDate, setEndDate] = useState<Date>(presets[presets.defaultType].end);
     const [showAdvancedDates, setShowAdvancedDates] = useState(false);
 
     // Form State
@@ -195,7 +197,7 @@ export default function CreateLeague() {
                 className="flex-1 px-6 pt-8"
                 keyboardDismissMode="on-drag"
                 keyboardShouldPersistTaps="handled"
-                contentContainerStyle={{ flexGrow: 1, justifySpaceBetween: 'space-between' }}
+                contentContainerStyle={{ flexGrow: 1 }}
             >
                 <View className="flex-1 justify-center">
                     {/* STEP 1: League Name */}
@@ -331,7 +333,7 @@ export default function CreateLeague() {
                     {step === 4 && (
                         <View className="bg-neutral-900 rounded-3xl p-6 border border-neutral-800 items-center">
                             <Text className="text-neutral-400 text-md font-bold uppercase mb-2 text-center">How many starting movies per team?</Text>
-                            <Text className="text-neutral-300 text-sm font-mono mb-10 text-center">These movies' box office totals will combine to make up each team's score.</Text>
+                            <Text className="text-neutral-300 text-sm font-mono mb-10 text-center">These movies&apos; box office totals will combine to make up each team&apos;s score.</Text>
                             <TextInput
                                 keyboardType="numeric"
                                 className="text-white font-black italic text-6xl text-center border-b-2 border-red-600 w-32 py-2"

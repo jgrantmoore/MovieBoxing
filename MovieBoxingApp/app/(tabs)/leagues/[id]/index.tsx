@@ -540,7 +540,7 @@ export default function LeagueDetails() {
             )}
           </View>
         }
-        renderItem={({ item: team, index, array }) => {
+        renderItem={({ item: team, index }) => {
           const isUser = team.OwnerUserId === Number(session?.user?.userId);
           const isBenchOpen = openBench.has(team.TeamId);
           const totalBoxOffice = (team.Picks || []).reduce(
@@ -550,7 +550,10 @@ export default function LeagueDetails() {
           const displaySlots = isBenchOpen ? TOTAL_SLOTS : STARTING_SLOTS;
 
           // Total items in list
-          const totalTeams = array ? array.length : teams.length;
+          // MB-030: this used to read `array` off the render info, which
+          // FlatList does not provide — it was always undefined, so this
+          // always was teams.length.
+          const totalTeams = teams.length;
 
           // Show ad after item 1 if single team, or after every 2nd team (index 1, 3, 5...)
           const shouldShowAd = totalTeams === 1 || (index + 1) % 2 === 0;
@@ -796,7 +799,7 @@ export default function LeagueDetails() {
               }}
               className="text-neutral-600 text-[10px] font-bold">
               <Text className="text-neutral-600 text-[10px] font-bold italic border-b border-neutral-600">
-                Visit {leagueInfo?.WinnerName}'s Profile
+                Visit {leagueInfo?.WinnerName}&apos;s Profile
               </Text>
             </TouchableOpacity>
           </View>

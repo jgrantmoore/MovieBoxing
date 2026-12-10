@@ -1,0 +1,90 @@
+# MB-030. The first CI in this repo.
+#
+# Each package has its own lockfile and is checked on its own, so a failure
+# names the package it came from.
+#
+# What is ENFORCED (the job fails):
+#   api     typecheck, build
+#   mobile  typecheck, lint, tests
+#   web     typecheck
+#
+# What is REPORTED but not enforced:
+#   web lint — 52 errors, mostly @typescript-eslint/no-explicit-any. Making it
+#   blocking today would just paint the branch red for a backlog item nobody
+#   has started (MB-030's lint half, and MB-042 may retire this package
+#   entirely). Mobile lint IS blocking: its errors were fixed, so it starts
+#   clean at 0 errors and 71 warnings, and the gate keeps it there.
+#
+# NOT here: movie-boxing-api/scripts/smoke-p0.mjs, the 110-assertion suite
+# that is the real integration test. It needs a live Postgres it is allowed to
+# wipe plus a TMDB key, so it cannot run on a pull request without secrets and
+# a throwaway database. Running it is still a manual step before a deploy:
+#   npm run seed:dev && npm run smoke:p0
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api:
+    name: API
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: movie-boxing-api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: movie-boxing-api/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+
+  mobile:
+    name: Mobile
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: MovieBoxingApp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: MovieBoxingApp/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test -- --ci
+
+  web:
+    name: Web
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: movie-boxing
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: movie-boxing/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      # Reported, not enforced — see the note at the top of this file.
+      - run: npm run lint
+        continue-on-error: true

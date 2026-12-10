@@ -81,7 +81,7 @@ export const DashboardTutorial = (page: any) => {
         </View>
 
         <Text className=" text-white text-[12px] font-black uppercase italic tracking-wide mb-3 px-2">
-          Here's how it works:
+          Here&apos;s how it works:
         </Text>
 
         {/* Fleshed out Feature Blocks */}
@@ -127,7 +127,7 @@ export const DashboardTutorial = (page: any) => {
                 3. Dominate the Box Office
               </Text>
               <Text className="text-xs text-neutral-500 mt-1 leading-relaxed">
-                As real-world box office numbers roll in, your team's valuation rises. Highest total box office claims the title.
+                As real-world box office numbers roll in, your team&apos;s valuation rises. Highest total box office claims the title.
               </Text>
             </View>
           </View>

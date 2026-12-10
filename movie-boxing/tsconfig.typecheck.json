@@ -1,0 +1,17 @@
+{
+  // MB-030. Typechecking the SOURCE only.
+  //
+  // tsconfig.json deliberately includes ".next/types/**/*.ts" — Next generates
+  // route validators there during `next build`, and `next build` wants them
+  // checked. But those files are build output: when they go stale they refer
+  // to pages that no longer exist, and `tsc --noEmit` then reports errors for
+  // code that is not in the repository. Right now a local checkout with an old
+  // .next reports three missing modules for the pages MB-007 deleted, while CI
+  // (which has no .next) is clean — a discrepancy that teaches people to
+  // ignore the typechecker.
+  //
+  // `next build` still validates the generated types via tsconfig.json.
+  "extends": "./tsconfig.json",
+  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", "**/*.mts"],
+  "exclude": ["node_modules", ".next"]
+}
