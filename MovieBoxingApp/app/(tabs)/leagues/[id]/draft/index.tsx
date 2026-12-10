@@ -153,7 +153,11 @@ export default function DraftArena() {
         const socketUrl = API_ORIGIN;
         socketRef.current = io(socketUrl, {
             transports: ["websocket"],
-            forceNew: true
+            forceNew: true,
+            // MB-026: identify the socket. The server allows anonymous sockets
+            // today, so this is not yet required - sending it now is what lets
+            // SOCKET_REQUIRE_AUTH be switched on without breaking this screen.
+            auth: { token: session?.accessToken }
         });
 
         socketRef.current.on("connect", () => {
@@ -162,10 +166,16 @@ export default function DraftArena() {
 
         socketRef.current.on("draftUpdate", fetchData);
 
+        // MB-026: the server refuses a bad or unauthorised join explicitly
+        // now, instead of silently joining a room that never gets traffic.
+        socketRef.current.on("joinDraftRefused", ({ reason }: { reason: string }) => {
+            console.warn(`Draft room refused for league ${id}: ${reason}`);
+        });
+
         return () => {
             socketRef.current?.disconnect();
         };
-    }, [id, fetchData]);
+    }, [id, fetchData, session?.accessToken]);
 
     useEffect(() => {
         if (!debouncedSearch || !leagueInfo) return setMovies([]);

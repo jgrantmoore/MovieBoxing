@@ -10,7 +10,8 @@
     "dev": "tsx watch src/index.ts",
     "seed:dev": "tsx scripts/seed-dev.ts",
     "smoke:p0": "node scripts/smoke-p0.mjs",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "smoke:sockets": "node scripts/smoke-sockets.mjs"
   },
   "keywords": [],
   "author": "",
@@ -20,6 +21,7 @@
     "cors": "^2.8.6",
     "dotenv": "^17.4.1",
     "express": "^5.2.1",
+    "express-rate-limit": "^8.7.5",
     "glin-profanity": "^3.3.0",
     "google-auth-library": "^10.6.2",
     "jsonwebtoken": "^9.0.3",
@@ -36,6 +38,7 @@
     "@types/node": "^25.5.2",
     "@types/node-cron": "^3.0.11",
     "@types/pg": "^8.20.0",
+    "socket.io-client": "^4.8.4",
     "ts-node": "^10.9.2",
     "tsx": "^4.21.0",
     "typescript": "^6.0.2"

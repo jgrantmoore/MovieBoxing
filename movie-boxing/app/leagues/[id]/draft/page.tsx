@@ -127,7 +127,10 @@ export default function DraftArena({ params }: { params: Promise<{ id: string }>
                     closeOnBeforeunload: true,
                     autoConnect: true,
                     transports: ["websocket"], // Skip polling entirely
-                    upgrade: false
+                    upgrade: false,
+                    // MB-026: identify the socket, so SOCKET_REQUIRE_AUTH can
+                    // be switched on later without breaking this page.
+                    auth: { token: session?.accessToken }
                 });
                 socketRef.current.on("connect", () => {
                     console.log("Socket connected:", socketRef.current?.id);

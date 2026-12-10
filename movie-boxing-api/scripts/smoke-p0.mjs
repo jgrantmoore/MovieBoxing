@@ -12,6 +12,16 @@
  *
  * The MB-014 section changes bench's password and puts it back, so that section
  * is re-runnable on its own; everything above it is not.
+ *
+ * RUN THE API WITH A RAISED AUTH LIMIT (MB-026):
+ *
+ *   PORT=7071 ENABLE_CRON=false RATE_LIMIT_AUTH_MAX=200 npm run dev
+ *
+ * The auth limiter counts FAILED attempts, and this suite deliberately
+ * produces dozens of them (taken names, malformed input, bad Google tokens),
+ * so it trips the production default of 20/minute part way through. The limiter
+ * itself is still exercised below, against the username-check endpoint, which
+ * has its own budget and so cannot poison the auth one.
  */
 const BASE = process.env.SMOKE_BASE || 'https://movieboxing-api-development.up.railway.app/api';
 const PW = 'DevPassword123!';
@@ -632,6 +642,61 @@ const main = async () => {
     check('logout accepts the refresh token', r.status === 200 || r.status === 204, `${r.status}`);
     r = await req('/auth/refresh', { method: 'POST', body: { refreshToken: revoked.refreshToken } });
     check('a logged-out refresh token is refused with 403', r.status === 403, `${r.status}`);
+
+    // ---------------------------------------------------------------
+    // MB-026. Abuse controls: rate limiting, CORS, socket joins.
+    // ---------------------------------------------------------------
+    console.log('\n--- MB-026 rate limiting ---');
+
+    // Hammer the username check, which has its own budget (30/min by default)
+    // and is deliberately NOT the auth budget, so tripping it here leaves the
+    // rest of the suite able to log in.
+    let limited = null;
+    let seenHeader = null;
+    for (let i = 0; i < 45 && !limited; i++) {
+        const resp = await fetch(`${BASE}/auth/check-username`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: `ratelimitprobe${i}` }),
+        });
+        seenHeader = seenHeader || resp.headers.get('ratelimit-limit') || resp.headers.get('ratelimit');
+        if (resp.status === 429) limited = { status: resp.status, body: await resp.text() };
+    }
+    check('hammering an endpoint eventually returns 429', limited !== null,
+        limited ? `429 after the limit` : 'never limited in 45 requests');
+    check('...and the 429 body is JSON with a message, not bare text',
+        limited !== null && (() => { try { return typeof JSON.parse(limited.body).message === 'string'; } catch { return false; } })(),
+        limited ? limited.body.slice(0, 60) : 'n/a');
+    check('...and the response advertises the limit in a standard header',
+        seenHeader !== null, seenHeader ? `ratelimit-limit present` : 'no ratelimit header');
+
+    // The limiter must not be global: a different endpoint keeps working while
+    // check-username is throttled. This is the bug where one limiter in front
+    // of everything takes the whole API down for a user who typed too fast.
+    r = await req('/leagues/leaderboard?id=2');
+    check('a throttled endpoint does not throttle the rest of the API', r.status === 200, `${r.status}`);
+
+    console.log('\n--- MB-026 CORS ---');
+
+    // The native apps send no Origin at all, so this must keep working. Every
+    // other assertion in this file has relied on it, but pin it explicitly.
+    r = await req('/leagues/leaderboard?id=2');
+    check('a request with no Origin is allowed (native apps send none)', r.status === 200, `${r.status}`);
+
+    const corsProbe = async (origin) => {
+        const resp = await fetch(`${BASE}/leagues/leaderboard?id=2`, { headers: { Origin: origin } });
+        return { status: resp.status, acao: resp.headers.get('access-control-allow-origin') };
+    };
+
+    let probe = await corsProbe('https://evil.example.com');
+    check('an unlisted origin gets NO access-control-allow-origin header',
+        probe.acao === null, `acao=${probe.acao}`);
+    check('...and specifically not "*", which is what it used to send',
+        probe.acao !== '*', `acao=${probe.acao}`);
+
+    probe = await corsProbe('http://localhost:3000');
+    check('localhost is allowed outside production, so next dev still works',
+        probe.acao === 'http://localhost:3000', `acao=${probe.acao}`);
 
     console.log(`\n${pass} passed, ${fail} failed\n`);
     process.exit(fail ? 1 : 0);

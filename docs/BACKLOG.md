@@ -79,6 +79,17 @@
 - **MB-018:** `loginWithGoogle` returned `void`, so `result.isNewUser` was always `undefined` and the prompt never appeared - a new Google user was stuck with the placeholder username built from their email prefix. It returns `{ isNewUser, username, cancelled }` now (the API has always sent `isNewUser`; the client threw it away). The prompt also works from the **login** screen, which creates accounts just as readily as register did and had no prompt at all, and it pre-fills the API's placeholder so the suggestion is already known to be free.
 - **Verified, with an honest limit.** 110 assertions pass (up from 105), but all of them are server-side: four new ones pin the contract MB-019 now rests on - a garbage refresh token gives 403, a missing one 401, a logged-out one 403, and none of them 5xx. **The client behaviour itself is reviewed, not exercised.** The mobile package has no test runner at all (no jest, no test script, no tests), so there is nowhere to assert that a 500 keeps the session or that four concurrent 401s produce one refresh. That is MB-030, and these two items are a good argument for it.
 
+**MB-026 partly done (2026-12-09), on `develop` only - not deployed. Found something worse on the way: MB-052.**
+- **Rate limiting is in** (`express-rate-limit`, `src/middleware/rateLimit.ts`), sized by what abuse *costs* rather than one global number: email-sending endpoints strictest (10 per 15 min), TMDB-backed search next (40/min), auth moderate (20/min), a generous 1000/min backstop over the rest.
+- **The auth limiter counts FAILURES only.** A successful login is not abuse and should not spend a household's budget; a wrong password is the thing worth slowing. This makes the number a guess-rate cap instead of a cap on using the app.
+- **`trust proxy` is set deliberately**, because the limiter keys on `req.ip`. Wrong in one direction and every user shares one bucket, so one noisy client throttles everybody; wrong in the other and a client spoofs `X-Forwarded-For` to dodge the limit. One hop when a platform is detected, none when run directly. It is printed at boot along with the CORS list and the socket mode.
+- **CORS is an allowlist** (`CORS_ORIGINS`, defaulting to movieboxing.com), with localhost allowed outside production. **A request with no `Origin` is still allowed, and must be** - the native apps send none, and CORS does not apply to them at all. Refusing those would break every phone while protecting nobody.
+- **Sockets:** the leftover `test_event` is gone; the handshake verifies a JWT when one is sent; `joinDraft` validates the id (`joinDraft({})` used to create a room literally named `league_[object Object]`), checks the league exists, and caps rooms per socket. Both clients now send their token.
+- **The membership gate is BUILT AND TESTED but switched OFF** (`SOCKET_REQUIRE_AUTH`), and the reason is the real finding here. The rooms carry `{lastPick, nextPick, isFinished}`. Meanwhile **a guest with no credentials can read a private league in full**: proved live against a private, drafted league - three teams, owner names, and every pick title, plus the leaderboard. So gating the room buys no privacy while costing live updates for guests and for every already-shipped client. That exposure is **MB-052**, and it has to be answered on the HTTP side first; the switch flips when it is.
+- **Verified live:** 118 smoke assertions (up from 110) and 11 socket assertions, all passing. With the gate turned on, 4 more pass: an anonymous handshake is rejected, an invalid token is rejected, a member joins, and a non-member is refused with `user 4 is not in league 1`.
+- **Rate limiting is not a brute-force defence** and is not claimed as one - per-IP limiting cannot be, since attackers rotate IPs and an office NAT shares a bucket. Per-account lockout is **MB-051**.
+- **The smoke suite now needs `RATE_LIMIT_AUTH_MAX=200`** to run, because it deliberately produces dozens of failed auth attempts. That is documented in its header. The limiter is still exercised, against the username-check endpoint, which has its own budget.
+
 **MB-020 and MB-021 fixed (2026-12-09), on `develop` only - not deployed.**
 - **MB-020 was three faults.** The blanket cancel is the one the item names: `updateTeamPickNotifications` cancelled *every* movie reminder and rescheduled one team's, so a user in three leagues kept only the last league they opened. `teamId` was already being written into each reminder's data - it just was not being read - so cancelling selectively needed no new tagging.
 - The `{}` case from pull-to-refresh is fixed at both ends: the function returns early with no team id, and the call site no longer invents an empty team.
@@ -155,9 +166,11 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-023 | P1 | Release | API+Mobile | No in-app account deletion (App Store guideline 5.1.1(v)) | M |
 | MB-024 | P1 | Release | Mobile | AdMob: no UMP/GDPR consent; verify Android app ID; permission prompts on launch | M |
 | MB-025 | P1 | Bug | Web | Access token never refreshed → logout every ~15 min; Google sign-in broken | M |
-| MB-026 | P1 | Security | API | No rate limiting; CORS `*`; unauthenticated socket rooms | M |
+| MB-026 ◐ | P1 | Security | API | No rate limiting; CORS `*`; unauthenticated socket rooms | M |
 | MB-027 | P1 | Security | All | Dependency advisories (critical in `next`, `next-auth`, API transitive) | M |
 | **MB-050** | **P2** | Feature | API+Mobile | **Server push notifications: no endpoint, table or sender exists** | M |
+| MB-051 | P2 | Security | API | No per-account lockout or captcha; rate limiting alone is not a brute-force defence | M |
+| **MB-052** | **P1** | Security | API | **A private league is fully readable by anyone, no login needed** | M |
 | MB-028 | P2 | Quality | API | Hard-coded "user 7" restrictions and personal names in prod code | S |
 | MB-029 | P2 | Infra | API | No schema/migrations in repo; add DB constraints | L |
 | MB-030 ◐ | P2 | Infra | All | No tests or CI; TypeScript and lint errors (CI + mobile green; **web lint and API tests left**) | L |
@@ -346,6 +359,10 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 - **Where:** `movie-boxing-api/src/index.ts:25-32, 41`.
 - **Problem:** There's no rate limiting on login, register, verify, check-username, contact or search. HTTP and socket CORS are `*`. Any client can `joinDraft` any league room, with no auth on the socket. A leftover `test_event` emit fires on every connection (line 39).
 - **Fix:** Add `express-rate-limit` (strict on auth). Restrict origins to `movieboxing.com` (native apps don't need CORS). Authenticate the socket handshake with the JWT and check league membership before `join`.
+- **Done on `develop` (2026-12-09):** rate limiting on all six named endpoint groups, a CORS allowlist shared by HTTP and sockets, the `test_event` emit removed, handshake JWT verification, and `joinDraft` validation + league-existence check + a per-socket room cap.
+- **Deliberately NOT done: the membership gate on `join`.** It is implemented and tested behind `SOCKET_REQUIRE_AUTH`, but left off. The room carries less than `GET /api/leagues?id=N` already hands any guest, so enforcing it would cost live updates for guests and for every shipped client in exchange for no privacy. See **MB-052** - fix the HTTP exposure, then turn this on.
+- **The `*` CORS was never the hole it looks like.** CORS stops a browser on another site reading responses with the user's cookies; it does not stop anyone calling the API directly, and the native apps are not subject to it. Worth fixing, but the JWT on each route is the actual gate.
+- **Deploy note:** no client-side breakage. Both clients now send a socket token, which the server does not yet require, so the API and the apps can ship in either order.
 
 ### MB-027 · P1 · Dependency vulnerabilities
 - **Where:** `npm audit --omit=dev` (see Appendix).
@@ -516,3 +533,16 @@ All ten P0s are fixed and **live in production** as of 2026-12-09, and so are th
 Reproduce: run `npx tsc --noEmit`, `npm run lint` and `npm audit --omit=dev` inside each package directory.
 
 Items marked *needs verification* depend on runtime state or the live DB schema, which isn't in the repo.
+
+### MB-051 · P2 · No per-account lockout or captcha
+- **Where:** `movie-boxing-api/src/controllers/authController.ts` (`login`), `src/middleware/rateLimit.ts`.
+- **Problem:** MB-026 added per-IP rate limiting on failed auth attempts, which stops a naive script and nothing more. It is not a brute-force or credential-stuffing defence: an attacker rotates IPs to get a fresh budget each time, and conversely a shared office or campus NAT puts many innocent users in one bucket. There is no per-account failure counter, no temporary lockout, no captcha, and no notification to the account owner after a run of failures.
+- **Fix:** Count failures per account as well as per IP, with a short lockout that grows on repetition, and a captcha after a threshold. Email the owner when their account is locked. Keep the per-IP limiter as the cheap first line.
+- **Note:** `src/middleware/rateLimit.ts` says in its own comments that it is not this, so nobody reads those numbers as more protection than they are.
+
+### MB-052 · P1 · A private league is fully readable with no login
+- **Where:** `movie-boxing-api/src/routes/leagueRoutes.ts`; `getLeague`, `getLeagueInfo`, `getLeaderboard`, `getLeagueReleaseOrder`.
+- **Problem:** The join password gates *joining* a league, not *reading* it. `GET /api/leagues?id=N` uses `authenticateToken` without `requireAuth`, so a guest is served the whole league; `/leaderboard` and `/release-order` have no auth middleware at all. **Confirmed live (2026-12-09)** against a private, drafted league: an anonymous request returned `isPrivate: true` together with all three teams, their owners' display names, and every pick title, plus the leaderboard with owner names. Nothing identifies the caller, so there is no audit trail either.
+- **Why it matters beyond the data:** it is why MB-026's socket membership gate is switched off. A room that carries `{lastPick, nextPick, isFinished}` cannot sensibly be protected while the full roster is a public GET away.
+- **Fix:** Decide the intended rule first, because this is a product question as much as a security one - most plausibly: anyone may see that a private league exists and its name, members and admin, but rosters, picks and the leaderboard need membership. Then enforce it in all four endpoints and add `requireAuth` where guests have no business at all. Once settled, turn on `SOCKET_REQUIRE_AUTH` so the socket matches.
+- **Watch out:** the mobile league screen and the web pages fetch these endpoints for public leagues too; tightening them without checking the guest paths will break browsing. The search and "my leagues" endpoints already scope correctly and are not affected.
