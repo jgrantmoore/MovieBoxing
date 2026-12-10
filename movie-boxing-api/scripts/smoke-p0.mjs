@@ -612,6 +612,27 @@ const main = async () => {
         && Number(boardAfter.json[0]?.TotalRevenue) === 300,
         `${boardAfter.json[0]?.OwnerUserId} / ${boardAfter.json[0]?.TotalRevenue}`);
 
+
+    // MB-019. The client now logs the user out ONLY when refresh comes back
+    // 401 or 403, and keeps the session on anything else, so that a 5xx or an
+    // outage no longer signs everybody out and discards their refresh token.
+    // That rests on the API using those codes for a genuinely dead token, and
+    // nothing else — which these pin down.
+    console.log('\n--- MB-019 refresh says "dead" with 401/403 and nothing else ---');
+    r = await req('/auth/refresh', { method: 'POST', body: { refreshToken: 'not-a-real-token' } });
+    check('a garbage refresh token is refused with 403', r.status === 403, `${r.status} ${r.text.slice(0, 60)}`);
+    check('...and not a 5xx, which would now be treated as "keep the session"',
+        r.status < 500, `${r.status}`);
+
+    r = await req('/auth/refresh', { method: 'POST', body: {} });
+    check('a missing refresh token is refused with 401', r.status === 401, `${r.status} ${r.text.slice(0, 60)}`);
+
+    const revoked = await login('bench');
+    r = await req('/auth/logout', { method: 'POST', body: { refreshToken: revoked.refreshToken } });
+    check('logout accepts the refresh token', r.status === 200 || r.status === 204, `${r.status}`);
+    r = await req('/auth/refresh', { method: 'POST', body: { refreshToken: revoked.refreshToken } });
+    check('a logged-out refresh token is refused with 403', r.status === 403, `${r.status}`);
+
     console.log(`\n${pass} passed, ${fail} failed\n`);
     process.exit(fail ? 1 : 0);
 };

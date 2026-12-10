@@ -38,12 +38,17 @@ export default function Register() {
     // Without it this screen's verify step was reachable only in the moments
     // straight after registering, so anyone who closed the app before
     // entering the code could never get in — registering again returns 409.
-    const { verifyUserId } = useLocalSearchParams<{ verifyUserId?: string }>();
+    // googleUsername=1 arrives from the login screen when Google sign-in just
+    // created the account there (MB-018); `suggested` carries the placeholder
+    // username the API generated, so the field starts from something free.
+    const { verifyUserId, googleUsername, suggested } =
+        useLocalSearchParams<{ verifyUserId?: string; googleUsername?: string; suggested?: string }>();
     const arrivedToVerify = typeof verifyUserId === 'string' && /^\d+$/.test(verifyUserId);
+    const arrivedToName = googleUsername === '1';
 
     // UI View States
     const [needsVerification, setNeedsVerification] = useState(arrivedToVerify);
-    const [needsGoogleUsername, setNeedsGoogleUsername] = useState(false);
+    const [needsGoogleUsername, setNeedsGoogleUsername] = useState(arrivedToName);
     
     // Data States
     const [verificationCode, setVerificationCode] = useState('');
@@ -54,7 +59,9 @@ export default function Register() {
 
     const [formData, setFormData] = useState({
         name: '',
-        username: '',
+        // Arriving to pick a username after Google sign-in: start from the
+        // placeholder the API generated, which is already known to be free.
+        username: arrivedToName && typeof suggested === 'string' ? suggested : '',
         email: '',
         password: '',
         confirmPassword: ''
@@ -214,14 +221,24 @@ export default function Register() {
         setIsGoogleSubmitting(true);
         setError(null);
         try {
-            const result = await loginWithGoogle() as any;
-            
-            // Assuming your auth context returns the user or a flag indicating a new account
-            if (result && (result.isNewUser || !result.username)) {
+            // MB-018. loginWithGoogle used to return void, so isNewUser was
+            // always undefined and this prompt never appeared: a new Google
+            // user was left with the placeholder username derived from their
+            // email address, with no way to be asked for a real one.
+            const result = await loginWithGoogle();
+
+            if (result.cancelled) return;
+
+            if (result.isNewUser) {
+                // Pre-fill with the placeholder the API generated, so the
+                // field is not empty and the suggestion is already free.
+                if (result.username) {
+                    setFormData(prev => ({ ...prev, username: result.username as string }));
+                }
                 setNeedsGoogleUsername(true);
-            } else {
-                // Normal login handling (redirect handled by context)
             }
+            // An existing user is simply signed in; the context's session
+            // change drives the redirect.
         } catch (err) {
             Alert.alert("Google Registration Failed", "Could not connect to Google services.");
         } finally {
@@ -504,7 +521,7 @@ export default function Register() {
                     onPress={() => {
                         // Arrived from login to verify: there is no half-filled
                         // register form behind this, so go back to login.
-                        if (arrivedToVerify) router.replace('/login');
+                        if (arrivedToVerify || arrivedToName) router.replace('/login');
                         else if (needsVerification) setNeedsVerification(false);
                         else if (needsGoogleUsername) setNeedsGoogleUsername(false);
                         else router.replace('/login');
@@ -512,10 +529,10 @@ export default function Register() {
                     className="mt-8 items-center"
                 >
                     <Text className="text-neutral-500 font-bold text-xs uppercase tracking-widest">
-                        {arrivedToVerify ? "BACK TO " :
+                        {(arrivedToVerify || arrivedToName) ? "BACK TO " :
                          (needsVerification || needsGoogleUsername) ? "BACK TO REGISTER" : "ALREADY REGISTERED? "}
                         <Text className="text-red-600 font-black italic underline">
-                            {arrivedToVerify ? "LOGIN" :
+                            {(arrivedToVerify || arrivedToName) ? "LOGIN" :
                              (needsVerification || needsGoogleUsername) ? "CANCEL" : "LOGIN HERE"}
                         </Text>
                     </Text>

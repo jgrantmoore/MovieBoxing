@@ -108,7 +108,17 @@ export default function Login() {
     const handleGoogleLogin = async () => {
         setIsGoogleSubmitting(true);
         try {
-            await loginWithGoogle();
+            const result = await loginWithGoogle();
+
+            // MB-018. Signing in with Google creates the account if it is new,
+            // and that can happen from this screen just as easily as from
+            // register. Send a new user to pick a real username instead of
+            // keeping the placeholder built from their email prefix.
+            if (result.isNewUser) {
+                router.push(`/register?googleUsername=1${
+                    result.username ? `&suggested=${encodeURIComponent(result.username)}` : ''
+                }`);
+            }
         } catch (err) {
             // Error is already logged in the provider, but we alert the user
             Alert.alert("Google Login Failed", "Could not connect to Google services.");

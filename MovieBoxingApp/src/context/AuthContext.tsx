@@ -1,7 +1,8 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { storage } from '../utils/storage';
 import { GoogleSignin, statusCodes } from '../utils/googleAuth';
 import { API_BASE } from '../config';
+import { onSessionExpired } from '../utils/authEvents';
 
 interface User {
     userId: string;
@@ -10,11 +11,23 @@ interface User {
     email: string;
 }
 
+/**
+ * What Google sign-in tells the caller. MB-018: loginWithGoogle returned
+ * void, so register.tsx's `result.isNewUser` was always undefined and the
+ * username prompt for a brand-new Google account never appeared — people were
+ * left with the placeholder derived from their email address.
+ */
+export interface GoogleLoginResult {
+    isNewUser: boolean;
+    username: string | null;
+    cancelled: boolean;
+}
+
 interface AuthContextType {
     session: { accessToken: string; user: User } | null;
     loading: boolean;
     login: (accessToken: string, refreshToken: string, user: User) => Promise<void>;
-    loginWithGoogle: () => Promise<void>; // Added this
+    loginWithGoogle: () => Promise<GoogleLoginResult>;
     logout: () => Promise<void>;
 }
 
@@ -23,6 +36,8 @@ const AuthContext = createContext<AuthContextType | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
     const [session, setSession] = useState<{ accessToken: string; user: User } | null>(null);
     const [loading, setLoading] = useState(true);
+    // Guards against two concurrent logouts (say, an event and a button).
+    const loggingOut = useRef(false);
 
     useEffect(() => {
         GoogleSignin.configure({
@@ -56,8 +71,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                         const data = await response.json();
                         await storage.setItemAsync('accessToken', data.accessToken);
                         setSession({ accessToken: data.accessToken, user: parsedUser });
-                    } else {
+                    } else if (response.status === 401 || response.status === 403) {
+                        // The server rejected the refresh token itself. Done.
                         await logout();
+                    } else {
+                        // MB-019. Any non-OK response used to log the user out,
+                        // so a 500 or a bad gateway during an outage signed
+                        // everyone out and discarded their refresh token. A
+                        // server-side failure is not a sign-out: keep what we
+                        // have and let the next request refresh.
+                        console.warn(`Startup refresh failed with ${response.status}; keeping the stored session.`);
+                        if (accessToken) {
+                            setSession({ accessToken, user: parsedUser });
+                        }
                     }
                 } catch (refreshErr) {
                     console.error("Silent refresh failed network call:", refreshErr);
@@ -90,7 +116,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
      * Handles the Google Sign-In flow and exchanges the Google ID Token
      * for a MovieBoxing session.
      */
-    const loginWithGoogle = async () => {
+    const loginWithGoogle = async (): Promise<GoogleLoginResult> => {
         try {
             await GoogleSignin.hasPlayServices();
             
@@ -132,20 +158,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 userPayload
             );
 
+            // MB-018. The API has always said whether it just created this
+            // account; this function used to throw the answer away. The
+            // register screen needs it to offer a real username instead of the
+            // placeholder built from the email prefix.
+            return {
+                isNewUser: responseData.isNewUser === true,
+                username: responseData.username ?? null,
+                cancelled: false,
+            };
+
         } catch (error: any) {
             if (error.code === statusCodes.SIGN_IN_CANCELLED) {
                 console.log("User cancelled Google Sign-in");
-            } else if (error.code === statusCodes.IN_PROGRESS) {
-                console.log("Sign in already in progress");
-            } else {
-                console.error("Google Auth Error:", error);
-                // Re-throw so the Login screen's catch block can catch it and show an Alert
-                throw error; 
+                return { isNewUser: false, username: null, cancelled: true };
             }
+            if (error.code === statusCodes.IN_PROGRESS) {
+                console.log("Sign in already in progress");
+                return { isNewUser: false, username: null, cancelled: true };
+            }
+            console.error("Google Auth Error:", error);
+            // Re-throw so the calling screen can catch it and show an Alert
+            throw error;
         }
     };
 
-    const logout = async () => {
+    const logout = useCallback(async () => {
+        if (loggingOut.current) return;
+        loggingOut.current = true;
         try {
             const refreshToken = await storage.getItemAsync('refreshToken');
 
@@ -169,8 +209,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             await storage.deleteItemAsync('refreshToken');
             await storage.deleteItemAsync('userData');
             setSession(null);
+            loggingOut.current = false;
         }
-    };
+    }, []);
+
+    // MB-019. The API client signals here instead of wiping storage behind our
+    // back, so the stored tokens and this React state can never disagree —
+    // which is what used to leave the UI logged in while every request went
+    // out unauthenticated. Declared after logout so it can depend on it.
+    useEffect(() => {
+        return onSessionExpired((reason) => {
+            console.log(`Session ended: ${reason}`);
+            void logout();
+        });
+    }, [logout]);
 
     return (
         <AuthContext.Provider value={{ session, login, loginWithGoogle, logout, loading }}>
