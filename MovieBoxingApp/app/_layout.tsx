@@ -2,10 +2,9 @@ import { Stack, useRouter, useSegments } from 'expo-router';
 import { AuthProvider, useAuth } from '../src/context/AuthContext';
 import { storage } from '../src/utils/storage';
 import { useEffect, useState } from 'react';
-import { ensureNotificationPermissionAsync } from '../src/utils/notifications';
 import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
 import { useColorScheme, Platform } from 'react-native';
-import mobileAds from 'react-native-google-mobile-ads';
+import mobileAds, { AdsConsent } from 'react-native-google-mobile-ads';
 import {
   getTrackingPermissionsAsync,
   requestTrackingPermissionsAsync,
@@ -32,22 +31,48 @@ function RootLayoutNav() {
     return () => { tutorialScrollBridge.setPreventOutside = null; };
   }, []);
 
-  useEffect(() => {
-    // MB-015. This used to POST the Expo push token to
-    // /user/save-push-token, which does not exist — no endpoint, no table,
-    // nothing that sends a push — so the call 404'd silently at every
-    // launch. It is gone until there is a server to receive it (MB-050).
-    //
-    // The permission request stays: the release reminders in
-    // teamNotificationScheduler.ts are local notifications and this is the
-    // only place that asks. (Asking at launch, with no context, is MB-024.)
-    ensureNotificationPermissionAsync();
-  }, []);
+  // MB-024. The notification permission request used to live here, firing at
+  // the very first launch before the user had an account, a league or any
+  // reason to want a reminder. It now runs when someone joins or creates a
+  // league — see JoinLeagueModal and leagues/create — which is the moment a
+  // release reminder starts making sense, and the moment they are most likely
+  // to say yes. iOS only ever shows that prompt once, so asking at the wrong
+  // time spends the single chance.
+  //
+  // (MB-015 removed the push-token POST that used to sit here; MB-050 covers
+  // bringing it back when there is a server to receive it.)
 
-  // Initialize App Tracking Transparency & AdMob
+  // Consent, tracking permission and the ads SDK — MB-024.
+  //
+  // Three things were wrong with doing this at launch. There was no UMP
+  // consent flow at all, which is required to serve ads to users in the EEA
+  // and the UK. The ATT prompt fired on a cold first launch, before login,
+  // with nothing on screen to explain it. And the order matters: Google's own
+  // guidance is consent first, then ATT, then initialize.
+  //
+  // It now waits for a session, so the prompts arrive after someone has signed
+  // in and seen the app rather than ahead of it. Ads only render inside the
+  // logged-in tabs (InlineAd), so nothing is delayed that was being shown.
+  const [adsReady, setAdsReady] = useState(false);
   useEffect(() => {
-    const initTrackingAndAds = async () => {
+    if (!session || adsReady) return;
+
+    const initConsentAndAds = async () => {
       try {
+        // 1. UMP. gatherConsent requests a fresh info update and shows the
+        //    form only where one is required, so it is a no-op outside the
+        //    regions that need it.
+        try {
+          const consentInfo = await AdsConsent.gatherConsent();
+          console.log('[UMP] consent status:', consentInfo.status,
+            '| can request ads:', consentInfo.canRequestAds);
+        } catch (consentErr) {
+          // Do NOT give up on the SDK here. A consent failure must not take
+          // the whole app's ads down; the SDK falls back to non-personalized.
+          console.warn('[UMP] consent gathering failed; continuing non-personalized.', consentErr);
+        }
+
+        // 2. ATT, after consent and only on iOS.
         if (Platform.OS === 'ios') {
           const { status } = await getTrackingPermissionsAsync();
           if (status === PermissionStatus.UNDETERMINED) {
@@ -58,7 +83,7 @@ function RootLayoutNav() {
           }
         }
 
-        // Configure test devices before initializing SDK
+        // 3. Configure test devices before initializing the SDK.
         await mobileAds().setRequestConfiguration({
           // 'EMULATOR' ensures simulators always get test ads
           // You can also add physical test device IDs to this array
@@ -69,11 +94,15 @@ function RootLayoutNav() {
         console.log('[AdMob] SDK initialized successfully:', adapterStatuses);
       } catch (err) {
         console.error('[AdMob / ATT] Initialization error:', err);
+      } finally {
+        // Once per session either way: a failed init should not retry on
+        // every render.
+        setAdsReady(true);
       }
     };
 
-    initTrackingAndAds();
-  }, []);
+    initConsentAndAds();
+  }, [session, adsReady]);
 
   //Route to register if first launch, otherwise route based on auth status
   useEffect(() => {

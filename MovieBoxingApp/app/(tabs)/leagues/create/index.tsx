@@ -6,6 +6,7 @@ import {
 import { useRouter, Stack } from 'expo-router';
 import { Calendar, ShieldCheck, ChevronLeft, ArrowRight, ChevronDown, ChevronUp } from 'lucide-react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
+import { ensureNotificationPermissionAsync } from '@/src/utils/notifications';
 import { apiRequest } from '../../../../src/api/client';
 import { RefreshContext } from '@/src/context/RefreshContext';
 
@@ -151,6 +152,10 @@ export default function CreateLeague() {
 
             triggerRefresh();
             Alert.alert("Success", "Arena Created!");
+            // MB-024: same reasoning as joining - the user now has a league to
+            // be reminded about. Asking at first launch spent iOS's one prompt
+            // before there was anything to notify them of.
+            void ensureNotificationPermissionAsync();
             router.replace('/');
         } catch (err: any) {
             Alert.alert("Error", err.message || "Failed to create league");
