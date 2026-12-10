@@ -49,6 +49,13 @@ differently.
   starting a draft and making picks.
 - **"Summer Season"** — 3 teams, fully drafted, started 30 days ago so free agency is
   open. Use it to test trades, slot swaps and free-agent pickups.
+- **"Crossover A"** and **"Crossover B"** — 3 teams each, fully drafted, and holding
+  the *same* 12 movies as each other and as "Summer Season". `UQ_TeamMovies_League_Movie`
+  is per-league, so a movie can sit on a roster in several leagues at once. These two
+  exist to prove that accepting a trade in one league leaves pending trades for the
+  same movie in another league alone (MB-009). Nothing else in the smoke suite touches
+  them, so their rosters stay predictable: team A belongs to `admin` and team B to
+  `rival`.
 
-Both leagues use 3 starting slots and 1 bench slot, and every seeded movie releases
-inside both league windows, so any of them can be drafted.
+Every league uses 3 starting slots and 1 bench slot, and every seeded movie releases
+inside every league window, so any of them can be drafted.

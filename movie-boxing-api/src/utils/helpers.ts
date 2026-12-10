@@ -337,3 +337,47 @@ export async function findIdentityConflict(opts: {
 
     return email ? 'email' : 'username';
 }
+
+/* ------------------------------------------------------------------------- *
+ * Trade invalidation (MB-009)
+ * ------------------------------------------------------------------------- */
+
+/**
+ * Decline every pending trade in ONE league that involves any of these movies.
+ *
+ * Call this whenever a movie leaves a roster — accepted trade, free-agent
+ * replacement, a slot cleared by the admin — because a pending proposal for a
+ * movie its team no longer owns can never be honoured.
+ *
+ * `TradeProposals` has no "LeagueId" column, so the league is reached through
+ * the proposing team. Scoping to it matters: the original query matched
+ * "MovieId" alone and declined unrelated trades in other leagues.
+ *
+ * Takes a client rather than the pool so it joins the caller's transaction.
+ */
+export async function declinePendingTradesForMovies(
+    client: { query: (q: string, v?: any[]) => Promise<any> },
+    leagueId: number,
+    movieIds: number[],
+    exceptTradeId?: number
+): Promise<number> {
+    const ids = movieIds.filter(id => Number.isInteger(id));
+    if (ids.length === 0) return 0;
+
+    const result = await client.query(
+        `
+        UPDATE "TradeProposals" tp
+        SET "Status" = 'Declined', "ProcessedAt" = NOW()
+        WHERE tp."Status" = 'Pending'
+          AND ($3::int IS NULL OR tp."TradeId" <> $3)
+          AND (tp."OfferedMovieId" = ANY($2::int[]) OR tp."RequestedMovieId" = ANY($2::int[]))
+          AND EXISTS (
+              SELECT 1 FROM "Teams" t
+              WHERE t."TeamId" = tp."ProposingTeamId" AND t."LeagueId" = $1
+          )
+        `,
+        [leagueId, ids, exceptTradeId ?? null]
+    );
+
+    return result.rowCount ?? 0;
+}

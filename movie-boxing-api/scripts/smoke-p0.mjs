@@ -286,6 +286,166 @@ const main = async () => {
     r = await req('/auth/login', { method: 'POST', body: { username: 'bench', password: 'wrong-password' } });
     check('the wrong password is refused', r.status === 401, `${r.status}`);
 
+
+    console.log('\n--- MB-012 updateLeague no longer leaks the join-password hash ---');
+    r = await req('/leagues/update?id=2', {
+        method: 'PUT', token: admin.accessToken,
+        body: { LeagueName: 'Summer Season (mid-season)' },
+    });
+    check('the league admin can update the league', r.status === 200, `${r.status} ${r.text.slice(0, 80)}`);
+    check('the response does NOT carry JoinPasswordHash',
+        r.json != null && !('JoinPasswordHash' in r.json),
+        'JoinPasswordHash' in (r.json || {}) ? 'LEAKED' : 'absent');
+    check('the response reports isPrivate instead',
+        r.json != null && 'isPrivate' in r.json, `isPrivate=${r.json?.isPrivate}`);
+    check('no key of the response looks like a hash',
+        !Object.values(r.json || {}).some(v => typeof v === 'string' && v.startsWith('$2')),
+        'bcrypt-looking value present?');
+
+    console.log('\n--- MB-013 free-agent slot bounds ---');
+    const midNow = await req('/leagues?id=2', { token: admin.accessToken });
+    const adminTeamNow = midNow.json.Teams.find(t => String(t.OwnerUserId) === String(admin.userId));
+    const rivalTeamNow = midNow.json.Teams.find(t => String(t.OwnerUserId) === String(rival.userId));
+    const rosterSize = midNow.json.Rules.Starting + midNow.json.Rules.Bench;
+    const someTmdbId = adminTeamNow.Picks[0].TMDBId;
+
+    r = await req('/teams/replace', {
+        method: 'POST', token: admin.accessToken,
+        body: { TeamId: adminTeamNow.TeamId, TMDBId: someTmdbId, Slot: 99 },
+    });
+    check(`a slot past the roster size (${rosterSize}) is rejected`,
+        r.status === 400 && /between 1 and/.test(r.text), `${r.status} ${r.text.slice(0, 80)}`);
+
+    r = await req('/teams/replace', {
+        method: 'POST', token: admin.accessToken,
+        body: { TeamId: adminTeamNow.TeamId, TMDBId: someTmdbId, Slot: -1 },
+    });
+    check('a negative slot is rejected', r.status === 400, `${r.status} ${r.text.slice(0, 80)}`);
+
+    r = await req('/teams/replace', {
+        method: 'POST', token: admin.accessToken,
+        body: { TeamId: adminTeamNow.TeamId, TMDBId: someTmdbId, Slot: 'abc' },
+    });
+    check('a non-numeric slot is rejected', r.status === 400, `${r.status} ${r.text.slice(0, 80)}`);
+
+    // Auth is checked before the movie is resolved now, so a request for
+    // someone else's team cannot make the API fetch and insert a TMDB record.
+    r = await req('/teams/replace', {
+        method: 'POST', token: rival.accessToken,
+        body: { TeamId: adminTeamNow.TeamId, TMDBId: someTmdbId, Slot: 1 },
+    });
+    check("replace on another user's team is rejected", r.status === 403, `${r.status} ${r.text.slice(0, 80)}`);
+
+    // MB-009. A pending proposal for a movie that has left its roster can
+    // never be honoured. Clearing the slot declines it, in this league only,
+    // and accepting it afterwards does not move anything.
+    console.log('\n--- MB-009 trade integrity when a movie leaves a roster ---');
+    const offered = rivalTeamNow.Picks[0];
+    const requested = adminTeamNow.Picks[0];
+
+    r = await req('/trades/create', {
+        method: 'POST', token: rival.accessToken,
+        body: {
+            ProposingTeamId: rivalTeamNow.TeamId, TargetTeamId: adminTeamNow.TeamId,
+            OfferedMovieId: offered.MovieId, RequestedMovieId: requested.MovieId,
+        },
+    });
+    const staleTradeId = r.json?.TradeId;
+    check('rival proposes a trade offering one of its own movies', r.status === 201, `${r.status} ${r.text.slice(0, 80)}`);
+
+    r = await req('/teams/clear-slot', {
+        method: 'DELETE', token: admin.accessToken,
+        body: { TeamId: rivalTeamNow.TeamId, OrderDrafted: offered.OrderDrafted, LeagueId: 2 },
+    });
+    check('the league admin clears the slot holding the offered movie', r.status === 200, `${r.status} ${r.text.slice(0, 80)}`);
+    check('clearing the slot declined the pending trade', Number(r.json?.declinedTrades) >= 1,
+        `declinedTrades=${r.json?.declinedTrades}`);
+
+    r = await req('/trades/accept', { method: 'POST', token: admin.accessToken, body: { TradeId: staleTradeId } });
+    check('the stale proposal can no longer be accepted', r.status === 404 || r.status === 409,
+        `${r.status} ${r.text.slice(0, 80)}`);
+
+    const afterStale = await req('/leagues?id=2', { token: admin.accessToken });
+    const adminPicksAfter = afterStale.json.Teams.find(t => t.TeamId === adminTeamNow.TeamId).Picks.map(p => p.MovieId);
+    check('the requested movie never left the target roster', adminPicksAfter.includes(requested.MovieId),
+        `admin still holds ${requested.MovieId}: ${adminPicksAfter.includes(requested.MovieId)}`);
+    check('the cleared movie is on nobody in the league',
+        !afterStale.json.Teams.some(t => t.Picks.some(p => p.MovieId === offered.MovieId)),
+        `movie ${offered.MovieId} still on a roster?`);
+
+
+    // MB-009, the other half: the auto-decline must not reach out of its own
+    // league. The original query matched "OfferedMovieId"/"RequestedMovieId"
+    // alone, so accepting a trade here declined every pending proposal for
+    // those movies in EVERY other league. The two Crossover leagues hold the
+    // same movies as each other, which is what makes this provable.
+    console.log('\n--- MB-009 the auto-decline stays inside its own league ---');
+    const allLeagues = await req('/leagues/search?q=Crossover', { token: admin.accessToken });
+    const crossA = allLeagues.json?.find(l => l.LeagueName === 'Crossover A (mid-season)');
+    const crossB = allLeagues.json?.find(l => l.LeagueName === 'Crossover B (mid-season)');
+    check('both Crossover leagues are seeded', !!crossA && !!crossB,
+        `A=${crossA?.LeagueId} B=${crossB?.LeagueId}`);
+
+    const loadTeams = async (leagueId) => {
+        const l = await req(`/leagues?id=${leagueId}`, { token: admin.accessToken });
+        return {
+            adminTeam: l.json.Teams.find(t => String(t.OwnerUserId) === String(admin.userId)),
+            rivalTeam: l.json.Teams.find(t => String(t.OwnerUserId) === String(rival.userId)),
+        };
+    };
+
+    const lgA = await loadTeams(crossA.LeagueId);
+    const lgB = await loadTeams(crossB.LeagueId);
+
+    // The same two movies are on the same owners in both leagues.
+    const xMovie = lgA.rivalTeam.Picks[0].MovieId;   // rival offers this
+    const yMovie = lgA.adminTeam.Picks[0].MovieId;   // and wants this
+    check('the two leagues really do share these movies',
+        lgB.rivalTeam.Picks.some(p => p.MovieId === xMovie) && lgB.adminTeam.Picks.some(p => p.MovieId === yMovie),
+        `x=${xMovie} y=${yMovie} present in B`);
+
+    // The proposal that must SURVIVE, in league B.
+    r = await req('/trades/create', {
+        method: 'POST', token: rival.accessToken,
+        body: {
+            ProposingTeamId: lgB.rivalTeam.TeamId, TargetTeamId: lgB.adminTeam.TeamId,
+            OfferedMovieId: xMovie, RequestedMovieId: yMovie,
+        },
+    });
+    const bystanderTradeId = r.json?.TradeId;
+    check('a pending trade exists in the other league', r.status === 201, `${r.status} ${r.text.slice(0, 80)}`);
+
+    // The same trade in league A, which we then accept.
+    r = await req('/trades/create', {
+        method: 'POST', token: rival.accessToken,
+        body: {
+            ProposingTeamId: lgA.rivalTeam.TeamId, TargetTeamId: lgA.adminTeam.TeamId,
+            OfferedMovieId: xMovie, RequestedMovieId: yMovie,
+        },
+    });
+    const acceptedTradeId = r.json?.TradeId;
+    check('the same trade is proposed in this league', r.status === 201, `${r.status} ${r.text.slice(0, 80)}`);
+
+    r = await req('/trades/accept', { method: 'POST', token: admin.accessToken, body: { TradeId: acceptedTradeId } });
+    check('accepting it in this league succeeds', r.status === 200, `${r.status} ${r.text.slice(0, 80)}`);
+
+    const pendingAfter = await req('/trades/pending', { token: rival.accessToken });
+    const bystander = (pendingAfter.json || []).find(t => t.TradeId === bystanderTradeId);
+    check("the other league's trade is STILL pending", !!bystander,
+        bystander ? `TradeId ${bystanderTradeId} survived` : `TradeId ${bystanderTradeId} was wrongly declined`);
+
+    // And the accept still did its own job.
+    const lgAAfter = await loadTeams(crossA.LeagueId);
+    check('the accepted trade moved the movies in its own league',
+        lgAAfter.adminTeam.Picks.some(p => p.MovieId === xMovie) && lgAAfter.rivalTeam.Picks.some(p => p.MovieId === yMovie),
+        `admin has ${xMovie}, rival has ${yMovie}`);
+
+    // The bystander league's rosters must be untouched.
+    const lgBAfter = await loadTeams(crossB.LeagueId);
+    check("the other league's rosters are untouched",
+        lgBAfter.rivalTeam.Picks.some(p => p.MovieId === xMovie) && lgBAfter.adminTeam.Picks.some(p => p.MovieId === yMovie),
+        `rival still has ${xMovie}, admin still has ${yMovie}`);
+
     console.log(`\n${pass} passed, ${fail} failed\n`);
     process.exit(fail ? 1 : 0);
 };

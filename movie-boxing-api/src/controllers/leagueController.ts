@@ -655,11 +655,20 @@ export const updateLeague = async (req: Request, res: Response) => {
         values.push(parseInt(leagueId as string));
         values.push(userId);
 
+        // MB-012. This used to be `RETURNING *`, which handed
+        // "JoinPasswordHash" to the client and let the league's join password
+        // be cracked offline. Name the columns, and report only WHETHER a
+        // password is set, the way getLeagueInfo and searchLeagues already do.
         const query = `
             UPDATE "Leagues"
             SET ${setParts.join(', ')}
             WHERE "LeagueId" = $${leagueIdParam} AND "AdminUserId" = $${userIdParam}
-            RETURNING *;
+            RETURNING
+                "LeagueId", "LeagueName", "AdminUserId", "StartDate", "EndDate",
+                "StartingNumber", "BenchNumber", "PreferredReleaseDate",
+                "FreeAgentsAllowed", "HasDrafted", "IsDrafting", "LeagueWinnerId",
+                "DraftUsersTurn",
+                ("JoinPasswordHash" IS NOT NULL) AS "isPrivate";
         `;
 
         const { rows } = await pool.query(query, values);

@@ -275,6 +275,28 @@ async function main() {
         movieIds: movieIds,
     });
 
+    // Two more drafted leagues, deliberately holding the SAME movies as each
+    // other and as "Summer Season". UQ_TeamMovies_League_Movie is per-league,
+    // so one movie may sit on a roster in several leagues at once — which is
+    // exactly the shape needed to prove that accepting a trade in one league
+    // does not decline pending trades for the same movie in another (MB-009).
+    // Nothing else in the smoke suite touches these two, so their rosters stay
+    // predictable: with members in this order, team A is admin's and team B is
+    // rival's, holding movieIds[0..3] and [4..7] respectively.
+    const crossoverMovies = movieIds.slice(0, (STARTING_SLOTS + BENCH_SLOTS) * 3);
+
+    for (const name of ['Crossover A (mid-season)', 'Crossover B (mid-season)']) {
+        await seedLeague({
+            name,
+            adminUserId: adminId,
+            memberIds: [adminId, rivalId, benchId],
+            startDate: asDate(firstRelease < monthAgo ? firstRelease : monthAgo),
+            endDate: asDate(lastRelease),
+            drafted: true,
+            movieIds: crossoverMovies,
+        });
+    }
+
     log('done. Credentials are in seed/README.md');
     await pool.end();
 }

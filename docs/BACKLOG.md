@@ -48,6 +48,14 @@
 - **Verified:** the smoke suite grew from 32 to **50 assertions**, all passing against the new code run locally against the development database (`SMOKE_BASE=http://localhost:7071/api npm run smoke:p0`). 18 of those are new, covering the username rules, the current-password requirement, refresh-token revocation, the 409, and login resolution by email and by username. The same suite was not run against the deployed development API, which still has the old code; the squatting probe described under MB-048 was, and it succeeded there.
 - **Left to do:** deploy to the development environment and re-run the suite against it, then production. The mobile change needs an app build before password changes work from the current store build — see the warning in MB-014.
 
+**MB-009, MB-012 and MB-013 fixed (2026-12-09), on `develop` only - not deployed.**
+- **MB-009:** `acceptTrade` now re-verifies, at accept time and under `FOR UPDATE` on both `TeamMovies` rows, that each team still holds its side of the trade; asserts `rowCount === 1` on both halves of the swap and rolls back otherwise; checks the two teams are still in the same league; and declines a stale proposal instead of leaving it pending. The auto-decline is scoped to the league through the proposing team (`declinePendingTradesForMovies` in `utils/helpers.ts`), where it previously matched `MovieId` alone and declined unrelated trades in every other league. The same helper now runs when a movie leaves a roster any other way - `replaceMovie` and `clearRosterSlot`, which is also wrapped in a transaction now.
+- **MB-013:** `replaceMovie` validates that `Slot` is a whole number and within `StartingNumber + BenchNumber`. It does not require the slot to be occupied: that would block refilling a slot the admin had cleared, so the bug (an out-of-range slot *adding* a movie) is fixed without changing the product rule. Auth and the slot check also moved ahead of the TMDB lookup, because `getMovieData` inserts the movie row as a side effect, so the old order let a caller who owned nothing write rows into `"Movies"`.
+- **MB-012:** `updateLeague` names its returned columns and reports `isPrivate` instead of `RETURNING *`. The other read paths (`getLeague`, `getLeagueInfo`, `searchLeagues`) were checked and already mapped the hash to `isPrivate` without returning it, so this was the only leak, exactly as the item described.
+- **Verified:** 72 assertions pass (up from 50), run against this code locally against the development database. **The pre-fix failure was reproduced first**, by stashing the fix: rival proposed movie 8 for admin's movie 14, the admin cleared the slot holding movie 8, and accepting the now-stale proposal returned **200 "Trade successful"** - admin's movie 14 disappeared from the league entirely and admin received movie 8, which was on no roster. With the fix, clearing the slot declines the proposal (`declinedTrades: 1`) and accepting it returns 404.
+- The 409 backstop inside `acceptTrade` is no longer reachable over HTTP, since both roster-departure paths decline the proposal first. It was verified directly by forcing a declined proposal back to `Pending` in the database: accept returned **409**, the rosters were unchanged, and the proposal was declined again.
+- **The cross-league scoping is covered too.** The seed gained two drafted leagues, "Crossover A" and "Crossover B", which deliberately hold the same movies as each other (`UQ_TeamMovies_League_Movie` is per-league, so one movie may sit on rosters in several leagues). The suite proposes the same trade in both, accepts it in A, and asserts B's proposal is still pending and B's rosters are untouched. Stashing the fix turns exactly that one assertion red — "TradeId 3 was wrongly declined" — so the test discriminates.
+
 **Migrations 001 and 002 applied to production (2026-12-09).** All six checks returned zero rows immediately before applying, in the same psql session. The database now has `UQ_TeamMovies_League_Movie` and `UQ_TeamMovies_Team_Slot` (both `DEFERRABLE INITIALLY DEFERRED`) and `UQ_Users_Email` / `UQ_Users_Username` (immediate).
 
 The deferred pair was then exercised on staging, which carries the identical constraints: a trade is proposed and accepted end to end. `acceptTrade` swaps the two movies with two separate UPDATEs, so between them the requested movie sits on **both** teams in the same league — a transient violation of `UQ_TeamMovies_League_Movie` that only survives because the constraint is deferred. The smoke suite now covers this (32 assertions), so making either constraint immediate would fail loudly rather than breaking trades in production. `assignMovie` and `replaceMovie` delete the slot before inserting inside a transaction, so neither constraint affects them.
@@ -65,7 +73,16 @@ ALTER TABLE "Users" DROP CONSTRAINT "UQ_Users_Username";
 
 Priorities: **P0** security, data integrity or core-flow breakage · **P1** functional bugs and release blockers · **P2** maintainability and hardening · **P3** cleanup and polish. Effort: S ≤ ½ day, M ≈ 1–2 days, L ≥ 3 days.
 
-Status markers: **✅** fixed and live in production · **◐** partly done, see the item for what is left · no marker: not started.
+Status markers:
+
+| Marker | Meaning |
+|---|---|
+| **✅** | fixed and live in **production** |
+| **🟡** | fixed on **`develop`**, not in production yet — the code is written and verified, but no user is running it |
+| **◐** | partly done, see the item for what is left |
+| *(none)* | not started |
+
+A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and some carry a deploy-order constraint (MB-014 in particular) — read the item before shipping it.
 
 | ID | Pri | Area | Package | Title | Effort |
 |---|---|---|---|---|---|
@@ -78,14 +95,14 @@ Status markers: **✅** fixed and live in production · **◐** partly done, see
 | MB-007 ✅ | P0 | Security | Web | TMDB bearer token hard-coded in client pages (rotate) | S |
 | MB-008 ✅ | P0 | Security | API | Public ops/test endpoints (box-office sync, snapshot, profanity) | S |
 | MB-047 ✅ | P0 | Security | API | Google ID tokens accepted from any OAuth client (account takeover) | S |
-| MB-048 ◐ | P1 | Data integrity | API | No unique constraint on `Users.Email` / `Users.Username` (both halves done, awaiting deploy) | M |
-| MB-049 ◐ | ~~P2~~ **P0** | Security | API | `login` resolved email OR username and trusted `rows[0]` (was still exploitable) | S |
-| MB-009 | P1 | Data integrity | API | Trade accept doesn't re-verify ownership; auto-decline crosses leagues | M |
+| MB-048 🟡 | P1 | Data integrity | API | No unique constraint on `Users.Email` / `Users.Username` | M |
+| MB-049 🟡 | ~~P2~~ **P0** | Security | API | `login` resolved email OR username and trusted `rows[0]` (was still exploitable) | S |
+| MB-009 🟡 | P1 | Data integrity | API | Trade accept didn't re-verify ownership; auto-decline crossed leagues | M |
 | MB-010 | P1 | Data integrity | API | Teams can join or leave mid-draft/season; roster settings editable after draft | M |
 | MB-011 | P1 | Bug | API | League winner calculation disagrees with leaderboard; missed cron = league never ends | M |
-| MB-012 | P1 | Security | API | `updateLeague` returns the join-password hash | S |
-| MB-013 | P1 | Bug | API | Free-agent `Slot` is unbounded (roster can exceed its size) | S |
-| MB-014 ◐ | P1 | Security | API+Mobile | Profile update: no current password, no username validation, no session revocation | M |
+| MB-012 🟡 | P1 | Security | API | `updateLeague` returned the join-password hash | S |
+| MB-013 🟡 | P1 | Bug | API | Free-agent `Slot` was unbounded (roster could exceed its size) | S |
+| MB-014 🟡 | P1 | Security | API+Mobile | Profile update: no current password, no username validation, no session revocation | M |
 | MB-015 | P1 | Bug | API+Mobile | Mobile calls nonexistent endpoints (`/auth/resend-code`, `/user/save-push-token`) | M |
 | MB-016 | P1 | Bug | Mobile | Unverified users are stuck with no path to verify or resend | S |
 | MB-017 | P1 | Bug | Mobile | Register screen shows "arena is unreachable" for every validation error | S |
@@ -169,6 +186,8 @@ Status markers: **✅** fixed and live in production · **◐** partly done, see
 - **Where:** `movie-boxing-api/src/controllers/tradeController.ts:104-122`.
 - **Problem:** At accept time, nothing re-verifies that each team still owns its movie, and the `UPDATE` row counts aren't checked. If the proposer dropped the offered movie (free agency or a cleared slot), the swap is one-sided, and a movie can end up on two teams. The "auto-decline conflicting trades" query matches `MovieId` **across all leagues**, so it declines unrelated trades elsewhere.
 - **Fix:** Lock both `TeamMovies` rows `FOR UPDATE`, assert `rowCount === 1` for each update, and roll back otherwise. Scope the auto-decline to the same league. Also decline pending trades when a movie leaves a roster (`replaceMovie`, `clearRosterSlot`).
+- **Done on `develop` (2026-12-09).** All of the above. A stale proposal is declined rather than left pending, and the two teams are re-checked for being in the same league. The league-scoped decline lives in `declinePendingTradesForMovies` and is shared by `acceptTrade`, `replaceMovie` and `clearRosterSlot`; the last of those now runs in a transaction and reports `declinedTrades` in its response.
+- **The damage was worse than this item estimated.** Reproduced on the development API before the fix: the one-sided swap did not merely leave a movie on two teams - the target's requested movie was **destroyed**. Accepting a stale proposal returned 200, the target's movie 14 left the league entirely, and the target received movie 8, which had just been cleared off every roster. One movie vanished and one came back from nowhere.
 
 ### MB-010 · P1 · League lifecycle guards
 - **Where:** `teamControllers.ts:96` (`createTeam`), `:167` (`deleteTeam`); `leagueController.ts:522` (`updateLeague`); mobile "leave league" at `MovieBoxingApp/src/components/FrontOfficeModal.tsx:236`.
@@ -184,11 +203,14 @@ Status markers: **✅** fixed and live in production · **◐** partly done, see
 - **Where:** `movie-boxing-api/src/controllers/leagueController.ts:662-668`.
 - **Problem:** `RETURNING *` sends `JoinPasswordHash` to the client, which allows offline cracking of the league password.
 - **Fix:** Return an explicit column list (or the `getLeagueInfo` shape).
+- **Done on `develop` (2026-12-09).** `updateLeague` names its columns and returns `("JoinPasswordHash" IS NOT NULL) AS "isPrivate"`. `getLeague`, `getLeagueInfo` and `searchLeagues` select the hash but were already mapping it to `isPrivate` without returning it, and no client reads `JoinPasswordHash` at all, so `updateLeague` was the only leak and nothing client-side had to change.
 
 ### MB-013 · P1 · Free-agent slot unbounded
 - **Where:** `movie-boxing-api/src/controllers/teamControllers.ts:326-440`.
 - **Problem:** `Slot` isn't checked against `StartingNumber + BenchNumber`. Posting `Slot: 99` adds an extra movie instead of replacing one.
 - **Fix:** Validate `1 ≤ Slot ≤ roster size`. Require the slot to be occupied, if replacement is the intended rule.
+- **Done on `develop` (2026-12-09),** except the occupancy rule. `Slot` must be a whole number within `StartingNumber + BenchNumber`, which is what stops an out-of-range slot adding an extra movie. Occupancy is deliberately **not** required: `clearRosterSlot` lets an admin empty a slot, and requiring an occupant would leave no way to refill it. If replacement really is the intended rule, that is a product decision and wants the clear-slot flow rethought with it.
+- Also reordered while here: the ownership check now runs before `getMovieData`, which inserts the TMDB record as a side effect. Previously a caller could make the API fetch and store arbitrary TMDB rows against a team they did not own.
 
 ### MB-014 · P1 · Profile update weaknesses
 - **Where:** `movie-boxing-api/src/controllers/userController.ts:205`.
@@ -394,7 +416,7 @@ Status markers: **✅** fixed and live in production · **◐** partly done, see
 All ten P0s are fixed and **live in production** as of 2026-12-09, and so are the database constraints that back them. One P0-grade hole was found afterwards, while finishing MB-048: the single-column uniqueness constraints never closed the username-squats-an-email attack, and it was still live on 2026-12-09. It is fixed on `develop` (MB-014 + MB-049) and **not yet deployed**.
 
 1. **The P0 round is closed.** All ten items are fixed and live in production, and the database constraints that back MB-004 and MB-048 are applied there.
-2. **MB-014, MB-049 and the rest of MB-048 are done on `develop`** (2026-12-09) and waiting on a deploy. Read the deploy-order warning in MB-014 first: the API change needs an app build to go with it, or password changes break for people on the current store build. Then MB-009, MB-012, MB-010, MB-011. MB-015/MB-016/MB-017 close the registration and verification flow on the client side, which pairs with the server work already done.
+2. **MB-014, MB-049 and the rest of MB-048 are done on `develop`** (2026-12-09) and waiting on a deploy. Read the deploy-order warning in MB-014 first: the API change needs an app build to go with it, or password changes break for people on the current store build. **MB-009, MB-012 and MB-013 are also done on `develop`** (2026-12-09), waiting on the same deploy. Next are **MB-010** and **MB-011**, the two league-lifecycle items. MB-015/MB-016/MB-017 close the registration and verification flow on the client side, which pairs with the server work already done.
 3. **Before the next store submission:** MB-023, MB-024, MB-018, MB-019, MB-020, MB-021, MB-030 (at least a green tsc/lint CI).
 4. **Then:** MB-022, MB-025/MB-042 (decide on web first), MB-026, MB-027, the remaining P2 items, then P3.
 
