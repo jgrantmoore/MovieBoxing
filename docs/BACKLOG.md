@@ -79,6 +79,15 @@
 - **MB-018:** `loginWithGoogle` returned `void`, so `result.isNewUser` was always `undefined` and the prompt never appeared - a new Google user was stuck with the placeholder username built from their email prefix. It returns `{ isNewUser, username, cancelled }` now (the API has always sent `isNewUser`; the client threw it away). The prompt also works from the **login** screen, which creates accounts just as readily as register did and had no prompt at all, and it pre-fills the API's placeholder so the suggestion is already known to be free.
 - **Verified, with an honest limit.** 110 assertions pass (up from 105), but all of them are server-side: four new ones pin the contract MB-019 now rests on - a garbage refresh token gives 403, a missing one 401, a logged-out one 403, and none of them 5xx. **The client behaviour itself is reviewed, not exercised.** The mobile package has no test runner at all (no jest, no test script, no tests), so there is nowhere to assert that a 500 keeps the session or that four concurrent 401s produce one refresh. That is MB-030, and these two items are a good argument for it.
 
+**MB-023 fixed (2026-12-09), on `develop` only - not deployed. Anonymize, as decided.**
+- **`DELETE /api/user`**, acting only on the authenticated caller - no id parameter, so there is no way to aim it at anyone else. Requires `confirm: "DELETE"` typed exactly, plus the current password when the account has one. A Google-only account has no password to check, so the access token is the only proof available; requiring one would lock those users out of closing their own account, which is the opposite of what the guideline asks.
+- **What goes:** email, username and display name, replaced with unguessable placeholders (`deleted_<id>_<random>` and `deleted-<id>-<random>@deleted.invalid`); the password hash; every refresh token, so all devices sign out at once; pending verification codes and saved draft plans. Contact requests keep their text with the link to the person removed.
+- **What stays, deliberately:** teams, picks and league memberships, now owned by a row called "Former Player". A hard delete would rewrite the standings and take films off the board for people who did not leave. **Verified**: closing an account that held five teams across five leagues left all five intact with their picks, and league 2 still loads with three teams and the right totals.
+- **The privacy pages said more than the product did.** The web one promised deletion "on request" when there was no way to do it. Both now describe what actually happens, including the part people would otherwise be surprised by - that the teams stay, and why.
+- **A side effect worth knowing about:** closing an account used to make the development database permanently un-seedable. The seed refuses to run if it finds a user outside `@seed.test`, and an anonymized account is `@deleted.invalid`, so it read our own tombstone as real data. `.invalid` is reserved by RFC 2606 and only our anonymizer writes one, so the guard now allows it. Hit this for real on 2026-12-09, testing the endpoint.
+- **Verified:** 140 smoke assertions, up from 124. The new 16 cover every refusal path (unauthenticated, no confirmation, wrong-case confirmation, missing password, wrong password), that a refused deletion changes nothing, that the closed account cannot log in and its refresh tokens are dead, and that the league it played in survives with the departed owner shown as a former player.
+- **Not handled, and filed as MB-055:** a league whose admin leaves still points at the tombstone, so nobody can administer it; the departing team's films stay on a dead roster instead of returning to the pool; and a deletion during a live draft goes through and leaves a seat nobody can use.
+
 **MB-027 partly done (2026-12-09), on `develop` only - not deployed. The API is clean; the rest cannot be fixed by upgrading.**
 - **API: 7 production advisories to 0**, including the critical `proxy-addr` - which matters more than usual this week, since MB-026's `trust proxy` setting runs through it. All seven were transitive with real fixes available, so `npm audit fix` resolved them with **no change to any direct dependency**: the lockfile moved, `package.json` did not. Verified after: build, 124 smoke assertions, 11 socket assertions, all green.
 - **Web: 13 to 6**, criticals 3 to 2. The useful part was `next` 16.1.6 to **16.5.1**, which npm reports as `isSemVerMajor: false` - a minor upgrade that clears one critical and two highs (`postcss`, `sharp`). It typechecks and `next build` succeeds on it.
@@ -180,7 +189,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-020 🟡 | P1 | Bug | Mobile | Release reminders are cancelled for every team except the last one viewed | S |
 | MB-021 🟡 | P1 | Bug | Mobile | League screen spins forever if any one of 4 requests fails | S |
 | MB-022 🟡 | P1 | Bug | API+clients | Movie search ignores league release-date preference | M |
-| MB-023 | P1 | Release | API+Mobile | No in-app account deletion (App Store guideline 5.1.1(v)) | M |
+| MB-023 🟡 | P1 | Release | API+Mobile | No in-app account deletion (App Store guideline 5.1.1(v)) | M |
 | MB-024 | P1 | Release | Mobile | AdMob: no UMP/GDPR consent; permission prompts on launch (Android app ID parked) | M |
 | MB-025 | P1 | Bug | Web | Access token never refreshed → logout every ~15 min; Google sign-in broken | M |
 | MB-026 ◐ | P1 | Security | API | No rate limiting; CORS `*`; unauthenticated socket rooms | M |
@@ -367,6 +376,10 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 - **Where:** No endpoint in the API and no UI in mobile or web.
 - **Problem:** App Store guideline 5.1.1(v) requires in-app account deletion for apps that support account creation. This is also a privacy and GDPR expectation.
 - **Fix:** Add `DELETE /api/user` (re-auth, cascade or anonymize teams and picks, revoke tokens) and a Settings entry. Update the privacy page.
+- **Fixed on `develop` (2026-12-09), anonymizing** - Grant's call: *"Anonymize for now."* `DELETE /api/user` acts only on the caller, needs `confirm: "DELETE"` and the current password where one exists, strips every piece of personal data, revokes all refresh tokens, and leaves teams and picks owned by a "Former Player" row so other players keep their season.
+- **Client:** a dedicated *Close Account* screen under Settings in its own "Danger Zone" section, deliberately apart from Log Out so the two cannot be misread for each other. A whole screen rather than an alert, because the action cannot be undone and the typed confirmation needs a text field that `Alert` only offers on iOS.
+- **Both privacy policies updated.** The web page had been promising deletion on request with no way to do it.
+- **The league-shaped consequences are MB-055**, not done here: admin handover, films back to the pool, and deletion during a live draft.
 
 ### MB-024 · P1 · Ads, consent and permissions
 - **Where:** `MovieBoxingApp/app/_layout.tsx:36-85`; `app.json` (`react-native-google-mobile-ads` plugin); `src/components/InlineAd.tsx`; `src/utils/notifications.ts:20`.

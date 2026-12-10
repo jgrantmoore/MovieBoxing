@@ -13,6 +13,10 @@
  * The MB-014 section changes bench's password and puts it back, so that section
  * is re-runnable on its own; everything above it is not.
  *
+ * The MB-023 section at the very end CLOSES the `bench` account. Nothing may be
+ * added after it that needs bench, and the seed must be re-run before the next
+ * pass - which is true of this suite regardless.
+ *
  * RUN THE API WITH A RAISED AUTH LIMIT (MB-026):
  *
  *   PORT=7071 ENABLE_CRON=false RATE_LIMIT_AUTH_MAX=200 npm run dev
@@ -744,6 +748,64 @@ const main = async () => {
     r = await req('/movies/search', { method: 'POST', body: { LeagueId: 2 } });
     check('a missing query is refused as JSON', r.status === 400 && typeof r.json?.message === 'string',
         `${r.status} ${r.text.slice(0, 50)}`);
+
+    // ---------------------------------------------------------------
+    // MB-023. Closing an account. THIS SECTION MUST STAY LAST: it
+    // consumes the `bench` account, so nothing after it can log in as
+    // bench. Re-seed before the next run, which this suite needs anyway.
+    // ---------------------------------------------------------------
+    console.log('\n--- MB-023 account deletion (anonymize) ---');
+
+    r = await req('/user', { method: 'DELETE', body: { confirm: 'DELETE', currentPassword: PW } });
+    check('deleting an account requires authentication', r.status === 401, `${r.status}`);
+
+    const doomed = await login('bench');
+    const doomedTeams = await req('/teams/my-teams', { token: doomed.accessToken });
+    const teamCountBefore = Array.isArray(doomedTeams.json) ? doomedTeams.json.length : 0;
+
+    const del = (body) => req('/user', { method: 'DELETE', token: doomed.accessToken, body });
+
+    r = await del({});
+    check('deletion without a typed confirmation is refused', r.status === 400, `${r.status}`);
+    check('...naming the field that is missing', r.json?.field === 'confirm', `field=${r.json?.field}`);
+
+    r = await del({ confirm: 'delete' });
+    check('the confirmation is case-sensitive', r.status === 400, `${r.status}`);
+
+    r = await del({ confirm: 'DELETE' });
+    check('an account with a password cannot be closed without it', r.status === 400,
+        `${r.status} field=${r.json?.field}`);
+
+    r = await del({ confirm: 'DELETE', currentPassword: 'not-the-password' });
+    check('a wrong password is refused with 403', r.status === 403, `${r.status}`);
+
+    // Everything above must have changed nothing.
+    r = await req('/auth/login', { method: 'POST', body: { username: 'bench', password: PW } });
+    check('a refused deletion leaves the account working', r.status === 200, `${r.status}`);
+
+    r = await del({ confirm: 'DELETE', currentPassword: PW });
+    check('a confirmed deletion succeeds', r.status === 200, `${r.status}`);
+    check('...and says what happened, in JSON', typeof r.json?.message === 'string',
+        `${r.text.slice(0, 70)}`);
+
+    r = await req('/auth/login', { method: 'POST', body: { username: 'bench', password: PW } });
+    check('the closed account can no longer log in', r.status === 401, `${r.status}`);
+
+    r = await req('/auth/refresh', { method: 'POST', body: { refreshToken: doomed.refreshToken } });
+    check('its refresh tokens are revoked, so other devices are out', r.status === 403, `${r.status}`);
+
+    // The whole point of anonymizing: the other players keep their season.
+    r = await req(`/leagues?id=2`);
+    check('a league the closed account played in still loads', r.status === 200, `${r.status}`);
+    const survivors = r.json?.Teams || [];
+    check('...with every team still present', survivors.length === 3, `${survivors.length} teams`);
+    check('...the departed owner shown as a former player',
+        survivors.some(t => t.Owner === 'Former Player'),
+        survivors.map(t => t.Owner).join(', '));
+    check('...and that team keeping its picks',
+        (survivors.find(t => t.Owner === 'Former Player')?.Picks || []).length > 0,
+        `${(survivors.find(t => t.Owner === 'Former Player')?.Picks || []).length} picks`);
+    check('the teams themselves were not deleted', teamCountBefore > 0, `had ${teamCountBefore} before`);
 
     console.log(`\n${pass} passed, ${fail} failed\n`);
     process.exit(fail ? 1 : 0);

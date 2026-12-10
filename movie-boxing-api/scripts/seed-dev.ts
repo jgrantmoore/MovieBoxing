@@ -47,8 +47,18 @@ async function assertDevelopmentTarget() {
     }
 
     // The backstop: refuse if this database holds anyone who is not a seed user.
+    //
+    // MB-023 exception: a closed account is rewritten to
+    // deleted-<id>-<rand>@deleted.invalid. `.invalid` is reserved by RFC 2606,
+    // so nobody can own an address there and only our own anonymizer writes
+    // one - it is a seed user that has been through account deletion, not real
+    // data. Without this, testing deletion once makes the development database
+    // permanently un-seedable, which is exactly what happened on 2026-12-09.
     const { rows } = await pool.query(
-        `SELECT COUNT(*)::int AS n FROM "Users" WHERE "Email" NOT LIKE $1`,
+        `SELECT COUNT(*)::int AS n
+           FROM "Users"
+          WHERE "Email" NOT LIKE $1
+            AND "Email" NOT LIKE '%@deleted.invalid'`,
         [`%@${SEED_EMAIL_DOMAIN}`]
     );
     if (rows[0].n > 0) {

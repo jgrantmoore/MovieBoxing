@@ -80,7 +80,28 @@ export default function PrivacyPolicy() {
                             5. Your Rights & Cookies
                         </h2>
                         <p className="text-neutral-300 leading-relaxed">
-                            You may request to view, edit, or delete your account data at any time. By using MovieBoxing, you consent to our use of cookies for authentication and essential site functions. You can manage cookie preferences through your browser settings.
+                            You may view and edit your account data at any time. By using MovieBoxing, you consent to our use of cookies for authentication and essential site functions. You can manage cookie preferences through your browser settings.
+                        </p>
+                    </section>
+
+                    {/* MB-023. The line above used to promise deletion on
+                        request when there was no way to do it; this says what
+                        the mobile app now actually does. */}
+                    <section>
+                        <h2 className="text-2xl font-black uppercase italic text-red-600 mb-4 tracking-tight">
+                            6. Closing Your Account
+                        </h2>
+                        <p className="text-neutral-300 leading-relaxed mb-4">
+                            You can close your account yourself in the MovieBoxing mobile app, under
+                            <span className="text-white font-bold"> Settings → Close Account</span>. We remove your
+                            email address, username, display name and password, you are signed out on every device,
+                            and you cannot sign in again.
+                        </p>
+                        <p className="text-neutral-400 text-sm leading-relaxed">
+                            The teams and movie picks you made stay in their leagues under a former-player name.
+                            That is deliberate: removing them would rewrite the standings and take movies off the
+                            board for the other players in those leagues, who have not left. Support messages you
+                            sent us are kept with the link to your account removed.
                         </p>
                     </section>
 

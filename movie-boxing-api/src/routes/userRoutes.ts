@@ -3,7 +3,8 @@ import {
     getTopPerformingMovies,
     getUser,
     getUserStats,
-    updateUser
+    updateUser,
+    deleteUser
 } from '../controllers/userController.js';
 import { authenticateToken, requireAuth } from '../middleware/auth.js';
 
@@ -17,5 +18,8 @@ router.get('/', authenticateToken, getUser);
 router.get('/stats', authenticateToken, getUserStats);
 // PUT /api/user/update
 router.put('/update', authenticateToken, requireAuth, updateUser);
+// DELETE /api/user — close the caller's own account (MB-023). No id parameter
+// on purpose: this only ever acts on the authenticated user.
+router.delete('/', authenticateToken, requireAuth, deleteUser);
 
 export default router;

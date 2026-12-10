@@ -363,3 +363,136 @@ export const updateUser = async (req: Request, res: Response) => {
         client.release();
     }
 };
+
+/**
+ * DELETE /api/user — close the caller's account (MB-023).
+ *
+ * App Store guideline 5.1.1(v) requires an app that creates accounts to let
+ * people delete them in-app, and GDPR expects it independently.
+ *
+ * ANONYMIZE, NOT ERASE — decided by Grant on 2026-12-09. Everything personal
+ * goes; everything the user's leaguemates depend on stays. A hard delete would
+ * take the user's teams and picks with it, which breaks a live league for the
+ * people who did not leave: standings would change retroactively, films would
+ * vanish from the board mid-season, and a snake draft would lose a seat.
+ *
+ * What goes:
+ *   - email, username and display name, replaced with unguessable placeholders
+ *   - the password hash
+ *   - every refresh token, so all devices are signed out at once
+ *   - pending verification codes and saved draft plans, which are personal
+ *   - the link from any contact request to the person who sent it
+ *
+ * What stays, deliberately:
+ *   - their teams, their picks and their league memberships, now owned by an
+ *     anonymous row, so other players' leagues keep working
+ *
+ * WHAT THIS DOES NOT HANDLE, and is MB-055: a league whose admin leaves keeps
+ * pointing at the anonymized row, so nobody can administer it; the departing
+ * team's films stay on its roster instead of returning to the pool; and a
+ * deletion during a live draft goes through and leaves a seat nobody can use.
+ * Those are fairness problems for the other players rather than privacy ones,
+ * which is why the privacy half ships first.
+ */
+export const deleteUser = async (req: Request, res: Response) => {
+    const userId = req.user!.userId;
+    const { currentPassword, confirm } = req.body ?? {};
+
+    // Deliberate, typed confirmation. The JWT alone proves who is asking, not
+    // that they meant to do something irreversible.
+    if (confirm !== 'DELETE') {
+        return res.status(400).json({
+            message: 'Send confirm: "DELETE" to close the account.',
+            field: 'confirm',
+        });
+    }
+
+    const client = await pool.connect();
+    let inTransaction = false;
+
+    try {
+        const { rows } = await client.query(
+            'SELECT "PasswordHash" FROM "Users" WHERE "UserId" = $1',
+            [userId]
+        );
+        if (rows.length === 0) {
+            return res.status(404).json({ message: 'Account not found.' });
+        }
+
+        const passwordHash = rows[0].PasswordHash ?? rows[0].passwordhash;
+
+        // Re-authenticate, exactly as the profile update does (MB-014). An
+        // account that only ever signed in with Google has no password to
+        // check; the access token is the only proof available there, and it is
+        // short-lived, so requiring one would lock those users out of deleting
+        // their own account.
+        if (passwordHash) {
+            if (!currentPassword || typeof currentPassword !== 'string') {
+                return res.status(400).json({
+                    message: 'Enter your current password to close your account.',
+                    field: 'currentPassword',
+                });
+            }
+            const ok = await bcrypt.compare(currentPassword, passwordHash);
+            if (!ok) {
+                return res.status(403).json({
+                    message: 'That password is not correct.',
+                    field: 'currentPassword',
+                });
+            }
+        }
+
+        // Unguessable, so nobody can register the placeholder ahead of time to
+        // collide with it or to impersonate a closed account. Email and
+        // username are both NOT NULL and uniquely constrained, so they have to
+        // be replaced rather than cleared.
+        const suffix = crypto.randomBytes(5).toString('hex');
+        const placeholderUsername = `deleted_${userId}_${suffix}`;
+        // .invalid is reserved by RFC 2606 and can never be a real address.
+        const placeholderEmail = `deleted-${userId}-${suffix}@deleted.invalid`;
+
+        await client.query('BEGIN');
+        inTransaction = true;
+
+        await client.query(
+            `UPDATE "Users"
+                SET "Email" = $2,
+                    "Username" = $3,
+                    "DisplayName" = 'Former Player',
+                    "PasswordHash" = NULL,
+                    "IsVerified" = false
+              WHERE "UserId" = $1`,
+            [userId, placeholderEmail, placeholderUsername]
+        );
+
+        // Signs out every device, including this one.
+        await client.query('DELETE FROM "RefreshTokens" WHERE "UserId" = $1', [userId]);
+        await client.query('DELETE FROM "VerificationCodes" WHERE "UserId" = $1', [userId]);
+        await client.query('DELETE FROM "DraftPlans" WHERE "UserId" = $1', [userId]);
+        // Keep the support thread, drop the person it points at.
+        await client.query('UPDATE "ContactRequests" SET "UserId" = NULL WHERE "UserId" = $1', [userId]);
+
+        await client.query('COMMIT');
+        inTransaction = false;
+
+        console.log(`Account closed: UserId ${userId} anonymized as ${placeholderUsername}`);
+
+        return res.status(200).json({
+            message: 'Your account is closed. Your teams stay in their leagues under a former-player name so the other players keep their season.',
+        });
+    } catch (error: any) {
+        if (inTransaction) {
+            try { await client.query('ROLLBACK'); } catch { /* already gone */ }
+        }
+        // A placeholder collision is essentially impossible, but say something
+        // useful rather than a bare 500 if one ever happens.
+        if (error.code === '23505') {
+            console.error(`Account close conflict for UserId ${userId}: ${error.detail}`);
+            return res.status(409).json({ message: 'Could not close the account just now. Please try again.' });
+        }
+        console.error(`Account close failed for UserId ${userId}: ${error.message}`);
+        return res.status(500).json({ message: 'Could not close the account.' });
+    } finally {
+        client.release();
+    }
+};
