@@ -1,0 +1,157 @@
+# MB-027. Dependency updates, one ecosystem per package.
+#
+# The three packages are deliberately NOT treated alike, because what is safe
+# to bump differs sharply between them. Blanket weekly PRs across three
+# lockfiles is how a bot gets muted.
+#
+#   movie-boxing-api   full version updates. It is the server, it is the thing
+#                      with real exposure, and its dependency tree is small and
+#                      boring enough that upgrades are usually safe.
+#
+#   MovieBoxingApp     SECURITY UPDATES ONLY. Almost everything here is pinned by the Expo SDK -
+#                      expo, expo-router, react-native, react, jest-expo, even
+#                      typescript and eslint-config-expo. Bumping one of those
+#                      on its own breaks the SDK's internal agreement. The real
+#                      mechanism is a deliberate SDK upgrade with
+#                      `expo install --fix`, not a per-package PR.
+#
+#                      This is not theoretical: on 2026-12-09 `npm audit`
+#                      proposed "fixes" for this package that were DOWNGRADES -
+#                      expo 54.0.38 to 52.0.49, socket.io-client 4.8.4 to
+#                      4.2.0, expo-router to a mis-tagged 58.0.35. A bot acting
+#                      on that advice unchallenged would take the app two SDK
+#                      majors backwards.
+#
+#   movie-boxing       SECURITY UPDATES ONLY. MB-042 settled that web keeps
+#                      parity eventually but gets only functional and
+#                      major-bug work for now, so routine version churn here
+#                      is noise. Its outstanding next-auth / @auth/core majors
+#                      are owned by MB-054 and want doing by hand alongside
+#                      MB-025's code, not as a drive-by bump.
+#
+# "Security updates only" via `open-pull-requests-limit: 0` is GitHub's own
+# documented way to do this, not a trick: "If you only require security updates
+# and want to exclude version updates, you can set open-pull-requests-limit to
+# 0 in order to prevent version updates for a given package-ecosystem."
+# Security pull requests have their own fixed limit of 10, which that option
+# cannot change.
+#
+# IMPORTANT, and this file does nothing about it: "Dependabot security updates"
+# must be switched on in the repository's Settings > Security and quality >
+# Advanced Security. Grouped security updates additionally need "Dependabot
+# alerts" and the dependency graph. Dependabot alerts were OFF when this file
+# was added, checked via the API - so until someone enables those toggles, the
+# only thing this file actually runs is the API's weekly version updates.
+#
+# Every PR this opens is checked by .github/workflows/ci.yml - typecheck, lint
+# and tests per package - which is what makes them triageable rather than a
+# guess. The smoke suite still does not run in CI (see MB-030), so an API
+# dependency PR going green is not proof the API behaves; run
+# `npm run smoke:p0` before merging anything that touches express, pg,
+# socket.io or jsonwebtoken.
+
+version: 2
+updates:
+  # --- API: the server. Keep it current. ---
+  - package-ecosystem: npm
+    directory: /movie-boxing-api
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+      - api
+    commit-message:
+      prefix: "deps(api)"
+    groups:
+      # One PR for the safe stuff, so the inbox is not full of patch bumps.
+      # Inside `groups`, update-types takes the BARE form - minor/patch/major -
+      # not the version-update:semver-* form that `ignore` uses further down.
+      # Mixing those up matches nothing, silently.
+      api-minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+    # Majors are deliberately left ungrouped, so each arrives on its own and
+    # gets read. express 5 to 6, or a pg major, is not a drive-by merge.
+
+  # --- Mobile: security updates only. See the note above. ---
+  - package-ecosystem: npm
+    directory: /MovieBoxingApp
+    schedule:
+      interval: weekly
+      day: monday
+    # 0 = no version-update PRs. Security PRs still arrive, under their own
+    # separate fixed limit of 10.
+    open-pull-requests-limit: 0
+    labels:
+      - dependencies
+      - mobile
+    commit-message:
+      prefix: "deps(mobile)"
+    ignore:
+      # Belt and braces: if someone raises the limit above, these must still
+      # never be bumped independently of an Expo SDK upgrade.
+      - dependency-name: expo
+        update-types: [version-update:semver-major]
+      - dependency-name: expo-*
+        update-types: [version-update:semver-major]
+      - dependency-name: react-native
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: react
+        update-types: [version-update:semver-major]
+      - dependency-name: react-dom
+        update-types: [version-update:semver-major]
+      - dependency-name: jest-expo
+        update-types: [version-update:semver-major]
+      - dependency-name: "@expo/*"
+        update-types: [version-update:semver-major]
+      # The packages Expo pins with a ~ range in package.json, which is its
+      # signal that the SDK chose the version. `expo install --fix` is what
+      # moves these; a lone PR against one of them is how a working app stops
+      # building. (@react-native/* is NOT listed: nothing here depends on it
+      # directly, and a rule that matches nothing is just noise.)
+      - dependency-name: react-native-reanimated
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: react-native-screens
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: react-native-gesture-handler
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: react-native-safe-area-context
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: react-native-worklets
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: react-native-web
+        update-types: [version-update:semver-major, version-update:semver-minor]
+
+  # --- Web: security updates only. MB-042 / MB-054. ---
+  - package-ecosystem: npm
+    directory: /movie-boxing
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 0
+    labels:
+      - dependencies
+      - web
+    commit-message:
+      prefix: "deps(web)"
+
+  # --- The CI workflow's own actions. This is how they get security fixes. ---
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 3
+    labels:
+      - dependencies
+      - ci
+    commit-message:
+      prefix: "deps(ci)"
+    groups:
+      actions:
+        patterns:
+          - "*"
