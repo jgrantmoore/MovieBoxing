@@ -1,6 +1,15 @@
 import { type Request, type Response } from 'express';
 import { pool } from '../config/db.js';
-import { getMovieData, isProfane, declinePendingTradesForMovies } from '../utils/helpers.js';
+import {
+    getMovieData,
+    isProfane,
+    declinePendingTradesForMovies,
+    leaguePhase,
+    phaseRefusal,
+    MAX_TEAMS_PER_LEAGUE,
+    TEAM_NAME_MIN_LENGTH,
+    TEAM_NAME_MAX_LENGTH,
+} from '../utils/helpers.js';
 import * as bcrypt from 'bcrypt';
 
 /**
@@ -119,11 +128,20 @@ export const createTeam = async (req: Request, res: Response) => {
         return res.status(400).send("Team name contains inappropriate language.");
     }
 
+    // MB-010. Team names had no length rules at all.
+    const trimmedName = String(TeamName).trim();
+    if (trimmedName.length < TEAM_NAME_MIN_LENGTH || trimmedName.length > TEAM_NAME_MAX_LENGTH) {
+        return res.status(400).send(
+            `Team name must be between ${TEAM_NAME_MIN_LENGTH} and ${TEAM_NAME_MAX_LENGTH} characters.`
+        );
+    }
+
     try {
-        // 3. Fetch league password hash to verify access
+        // 3. Fetch the league, its phase and its size
         const leagueQuery = `
-            SELECT "JoinPasswordHash" 
-            FROM "Leagues" 
+            SELECT "JoinPasswordHash", "IsDrafting", "HasDrafted", "LeagueWinnerId", "EndDate",
+                   (SELECT COUNT(1) FROM "Teams" WHERE "LeagueId" = $1) AS "TeamCount"
+            FROM "Leagues"
             WHERE "LeagueId" = $1
         `;
         const leagueResult = await pool.query(leagueQuery, [LeagueId]);
@@ -132,7 +150,23 @@ export const createTeam = async (req: Request, res: Response) => {
             return res.status(404).send("League not found.");
         }
 
-        const dbHash = leagueResult.rows[0].JoinPasswordHash;
+        const league = leagueResult.rows[0];
+
+        // MB-010. Joining was possible at ANY point. Joining while IsDrafting
+        // changes TotalTeams underneath pickMovie and breaks its snake-order
+        // maths; joining afterwards leaves a team with an empty roster that
+        // can never be filled.
+        const phase = leaguePhase(league);
+        if (phase !== 'open') {
+            return res.status(409).send(phaseRefusal(phase, 'join this league'));
+        }
+
+        const teamCount = Number(league.TeamCount ?? league.teamcount ?? 0);
+        if (teamCount >= MAX_TEAMS_PER_LEAGUE) {
+            return res.status(409).send(`This league is full (${MAX_TEAMS_PER_LEAGUE} teams).`);
+        }
+
+        const dbHash = league.JoinPasswordHash ?? league.joinpasswordhash ?? null;
 
         // 4. Verification Logic
         // If the league has a password (private), verify it
@@ -158,7 +192,7 @@ export const createTeam = async (req: Request, res: Response) => {
             RETURNING *;
         `;
 
-        const { rows } = await pool.query(insertQuery, [LeagueId, ownerUserId, TeamName]);
+        const { rows } = await pool.query(insertQuery, [LeagueId, ownerUserId, trimmedName]);
 
         if (rows.length > 0) {
             return res.status(201).json(rows[0]);
@@ -185,26 +219,75 @@ export const deleteTeam = async (req: Request, res: Response) => {
 
     // 2. Identify the user from our middleware
     const userId = req.user!.userId;
+    const numericTeamId = parseInt(teamId as string);
+
+    if (!Number.isInteger(numericTeamId)) {
+        return res.status(400).send("Team ID must be a number");
+    }
+
+    const client = await pool.connect();
 
     try {
-        // 3. Postgres Delete
-        // Note: rowCount is the Postgres equivalent of rowsAffected[0]
-        const query = `
-            DELETE FROM "Teams"
-            WHERE "TeamId" = $1 AND "OwnerUserId" = $2
-        `;
+        // 3. MB-010. Ownership AND phase. Leaving mid-draft changes TotalTeams
+        //    under pickMovie's snake-order maths; leaving mid-season removes a
+        //    rival from everyone else's standings, and takes that team's movies
+        //    out of the league for good.
+        const teamRes = await client.query(
+            `SELECT t."OwnerUserId", t."LeagueId",
+                    l."IsDrafting", l."HasDrafted", l."LeagueWinnerId", l."EndDate"
+             FROM "Teams" t
+             JOIN "Leagues" l ON t."LeagueId" = l."LeagueId"
+             WHERE t."TeamId" = $1`,
+            [numericTeamId]
+        );
 
-        const result = await pool.query(query, [parseInt(teamId as string), userId]);
+        if (teamRes.rows.length === 0) {
+            return res.status(404).send("Team not found");
+        }
 
-        if (result.rowCount && result.rowCount > 0) {
-            return res.status(200).send("Team deleted successfully");
-        } else {
-            // Either the team doesn't exist or the user doesn't own it
+        const team = teamRes.rows[0];
+
+        if (Number(team.OwnerUserId ?? team.owneruserid) !== userId) {
+            return res.status(403).send("Forbidden: You are not the owner of this team");
+        }
+
+        const phase = leaguePhase(team);
+        if (phase !== 'open') {
+            return res.status(409).send(phaseRefusal(phase, 'leave this league'));
+        }
+
+        // 4. "Teams" has no foreign keys pointing at it (confirmed against the
+        //    baseline schema), so nothing cascades and nothing errors — a plain
+        //    DELETE would silently orphan "TeamMovies" and "TradeProposals"
+        //    rows. In the open phase there should be neither, but clear them in
+        //    the same transaction rather than trusting that.
+        await client.query('BEGIN');
+
+        await client.query(
+            `UPDATE "TradeProposals" SET "Status" = 'Declined', "ProcessedAt" = NOW()
+             WHERE "Status" = 'Pending' AND ("ProposingTeamId" = $1 OR "TargetTeamId" = $1)`,
+            [numericTeamId]
+        );
+        await client.query('DELETE FROM "TeamMovies" WHERE "TeamId" = $1', [numericTeamId]);
+
+        const result = await client.query(
+            `DELETE FROM "Teams" WHERE "TeamId" = $1 AND "OwnerUserId" = $2`,
+            [numericTeamId, userId]
+        );
+
+        if (!result.rowCount) {
+            await client.query('ROLLBACK');
             return res.status(403).send("Forbidden: You are not the owner of this team or team not found");
         }
+
+        await client.query('COMMIT');
+        return res.status(200).send("Team deleted successfully");
     } catch (error) {
+        await client.query('ROLLBACK');
         console.error(`Error deleting team: ${error}`);
         return res.status(500).send("Internal server error");
+    } finally {
+        client.release();
     }
 };
 

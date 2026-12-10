@@ -1,8 +1,8 @@
 import { type Request, type Response } from 'express';
 import { pool } from '../config/db.js';
 import * as bcrypt from 'bcrypt';
-import { snapshotEndingLeagues } from '../services/leagueService.js';
-import { isProfane } from '../utils/helpers.js';
+import { snapshotEndingLeagues, LEAGUE_STANDINGS_SQL } from '../services/leagueService.js';
+import { isProfane, leaguePhase, phaseRefusal } from '../utils/helpers.js';
 
 /**
  * Create a new league and automatically assign the creator a team.
@@ -272,39 +272,29 @@ export const getLeaderboard = async (req: Request, res: Response) => {
     if (!leagueId) return res.status(400).send("League ID is required");
 
     try {
+        // MB-011. TeamTotals is LEAGUE_STANDINGS_SQL verbatim — the same
+        // scoring the winner is crowned on, so the leader shown here and the
+        // eventual winner cannot disagree. Do not inline a variant of it.
         const query = `
             WITH TeamTotals AS (
-                SELECT 
-                    t."TeamId",
-                    t."TeamName",
-                    t."OwnerUserId",
-                    u."DisplayName" as "OwnerName",
-                    SUM(COALESCE(m."BoxOffice", 0)) as "TotalRevenue",
-                    -- Fix: Changed tm."IsStarting" = 1 to tm."IsStarting" = true
-                    COUNT(CASE WHEN m."InternationalReleaseDate" <= NOW() AND tm."IsStarting" = true THEN 1 END) as "ReleasedCount"
-                FROM "Teams" t
-                JOIN "Users" u ON t."OwnerUserId" = u."UserId"
-                LEFT JOIN "TeamMovies" tm ON t."TeamId" = tm."TeamId" AND tm."IsStarting" = true
-                LEFT JOIN "Movies" m ON tm."MovieId" = m."MovieId"
-                WHERE t."LeagueId" = $1
-                GROUP BY t."TeamId", t."TeamName", u."DisplayName"
+                ${LEAGUE_STANDINGS_SQL}
             ),
             MVPPicks AS (
-                SELECT 
+                SELECT
                     tm."TeamId",
                     m."Title" as "TopMovie",
                     ROW_NUMBER() OVER (PARTITION BY tm."TeamId" ORDER BY m."BoxOffice" DESC) as "Rank"
                 FROM "TeamMovies" tm
                 JOIN "Movies" m ON tm."MovieId" = m."MovieId"
                 -- Fix: Changed tm."IsStarting" = 1 to tm."IsStarting" = true
-                WHERE tm."IsStarting" = true 
+                WHERE tm."IsStarting" = true
             )
-            SELECT 
+            SELECT
                 tt.*,
                 COALESCE(mp."TopMovie", 'None') as "TopMovie"
             FROM TeamTotals tt
             LEFT JOIN MVPPicks mp ON tt."TeamId" = mp."TeamId" AND mp."Rank" = 1
-            ORDER BY tt."TotalRevenue" DESC, tt."ReleasedCount" DESC;
+            ORDER BY tt."TotalRevenue" DESC, tt."ReleasedCount" DESC, tt."TeamId" ASC;
         `;
 
         const { rows } = await pool.query(query, [parseInt(leagueId as string)]);
@@ -535,6 +525,45 @@ export const updateLeague = async (req: Request, res: Response) => {
     }
 
     try {
+        // MB-010. Which settings may still be changed depends on the phase.
+        // All of them used to be editable forever: changing StartingNumber or
+        // BenchNumber after the draft silently reinterprets which existing
+        // picks count as starters, and moving StartDate re-opens or closes
+        // free agency on rosters that were built under the old dates.
+        const phaseRes = await pool.query(
+            `SELECT "IsDrafting", "HasDrafted", "LeagueWinnerId", "EndDate"
+             FROM "Leagues" WHERE "LeagueId" = $1 AND "AdminUserId" = $2`,
+            [parseInt(leagueId as string), userId]
+        );
+
+        if (phaseRes.rows.length === 0) {
+            return res.status(403).send("Forbidden: You are not the admin or league not found");
+        }
+
+        const phase = leaguePhase(phaseRes.rows[0]);
+
+        if (phase === 'finished') {
+            // Settling a league writes LeagueWinnerId off its EndDate, so
+            // letting the dates or rosters move afterwards would rewrite
+            // history. Renaming it is harmless.
+            const locked = ['StartDate', 'EndDate', 'StartingNumber', 'BenchNumber', 'PreferredReleaseDate']
+                .filter(f => body[f] !== undefined);
+            if (locked.length > 0) {
+                return res.status(409).send(
+                    `This league is over; ${locked.join(', ')} can no longer be changed.`
+                );
+            }
+        } else if (phase !== 'open') {
+            const locked = ['StartingNumber', 'BenchNumber', 'StartDate', 'PreferredReleaseDate']
+                .filter(f => body[f] !== undefined);
+            if (locked.length > 0) {
+                return res.status(409).send(
+                    `${phaseRefusal(phase, 'change ' + locked.join(', '))} ` +
+                    `Rosters have already been built around these settings.`
+                );
+            }
+        }
+
         // Date validation
         const now = new Date();
         now.setHours(0, 0, 0, 0); // Normalize to start of today

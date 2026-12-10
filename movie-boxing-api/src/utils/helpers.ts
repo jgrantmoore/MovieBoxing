@@ -381,3 +381,64 @@ export async function declinePendingTradesForMovies(
 
     return result.rowCount ?? 0;
 }
+
+/* ------------------------------------------------------------------------- *
+ * League lifecycle (MB-010)
+ *
+ * open → drafting → active → finished, and nothing goes backwards. Every
+ * endpoint that changes who is in a league, or the shape of its rosters,
+ * asks this which phase it is in rather than reading the three booleans
+ * itself and reaching its own conclusion.
+ * ------------------------------------------------------------------------- */
+
+export type LeaguePhase = 'open' | 'drafting' | 'active' | 'finished';
+
+export const MAX_TEAMS_PER_LEAGUE = 20;
+export const TEAM_NAME_MAX_LENGTH = 100;  // "Teams"."TeamName" is varchar(100)
+export const TEAM_NAME_MIN_LENGTH = 2;
+
+export interface LeaguePhaseRow {
+    IsDrafting?: boolean | null;
+    isdrafting?: boolean | null;
+    HasDrafted?: boolean | null;
+    hasdrafted?: boolean | null;
+    LeagueWinnerId?: number | null;
+    leaguewinnerid?: number | null;
+    EndDate?: string | Date | null;
+    enddate?: string | Date | null;
+}
+
+export function leaguePhase(row: LeaguePhaseRow): LeaguePhase {
+    const isDrafting = row.IsDrafting ?? row.isdrafting ?? false;
+    const hasDrafted = row.HasDrafted ?? row.hasdrafted ?? false;
+    const winnerId = row.LeagueWinnerId ?? row.leaguewinnerid ?? null;
+    const endDate = row.EndDate ?? row.enddate ?? null;
+
+    // A crowned winner settles it. So does the end date passing, even if the
+    // snapshot job has not caught up yet (see snapshotEndingLeagues).
+    if (winnerId !== null) return 'finished';
+    if (endDate !== null) {
+        const end = new Date(endDate as any);
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+        if (!Number.isNaN(end.getTime()) && end < today) return 'finished';
+    }
+
+    if (isDrafting) return 'drafting';
+    if (hasDrafted) return 'active';
+    return 'open';
+}
+
+/** Plain-language reason a phase refuses a change, for the client. */
+export function phaseRefusal(phase: LeaguePhase, action: string): string {
+    switch (phase) {
+        case 'drafting':
+            return `Cannot ${action} while the draft is in progress.`;
+        case 'active':
+            return `Cannot ${action} after the draft has finished.`;
+        case 'finished':
+            return `Cannot ${action}: this league is over.`;
+        default:
+            return `Cannot ${action} right now.`;
+    }
+}

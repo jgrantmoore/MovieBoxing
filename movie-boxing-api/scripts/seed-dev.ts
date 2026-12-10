@@ -78,6 +78,9 @@ async function seedUsers() {
         { username: 'admin', name: 'Dev Admin' },
         { username: 'rival', name: 'Rival Rita' },
         { username: 'bench', name: 'Benchwarmer Bob' },
+        // Belongs to no league on purpose: the only way to test whether a
+        // NEWCOMER can join a league that has already drafted (MB-010).
+        { username: 'drifter', name: 'Free Agent Fred' },
     ];
 
     const ids: number[] = [];
@@ -240,7 +243,7 @@ async function main() {
     await assertDevelopmentTarget();
     await wipe();
 
-    const [adminId, rivalId, benchId] = await seedUsers();
+    const [adminId, rivalId, benchId] = await seedUsers();  // 'drifter' joins nothing
     const movies = await seedMovies();
     const movieIds = movies.map((m: any) => m.MovieId);
 
@@ -296,6 +299,75 @@ async function main() {
             movieIds: crossoverMovies,
         });
     }
+
+    // An OPEN league nobody has drafted, so the happy paths of joining and
+    // leaving stay testable: the smoke suite starts "Draft Night"'s draft,
+    // which moves that league out of the open phase (MB-010).
+    await seedLeague({
+        name: 'Spare Lobby (open)',
+        adminUserId: adminId,
+        memberIds: [adminId, rivalId, benchId],
+        startDate: asDate(firstRelease),
+        endDate: asDate(lastRelease),
+        drafted: false,
+        movieIds: [],
+    });
+
+    // A league that ENDED three days ago and was never settled, for MB-011.
+    // Two things need it: the catch-up (the old job only looked for leagues
+    // that ended exactly "yesterday", so this one would never get a winner),
+    // and the agreement between the leaderboard and the crowned winner.
+    //
+    // Its box office is rigged so the two old, disagreeing definitions of
+    // "best team" pick DIFFERENT winners:
+    //   admin's team  starters 100+100+100 = 300, bench   0  -> all movies 300
+    //   rival's team  starters  90+ 90+ 90 = 270, bench 500  -> all movies 770
+    // Starters only (what the leaderboard shows, and now the only rule) makes
+    // admin the winner. Summing every roster row, bench included, as the old
+    // winner query did, makes it rival. So "leaderboard leader == winner"
+    // fails on the old code and passes on the new.
+    const endedMovies = movieIds.slice(12, 20);
+    if (endedMovies.length < 8) fail('need at least 20 movies to seed the finished league');
+
+    // TWO of them, so each half of MB-011 fails on the old code for its own
+    // reason rather than both failing because nothing was settled:
+    //   "ended yesterday"   - the old job DOES settle this one, and crowns the
+    //                         wrong team, so it isolates the scoring disagreement
+    //   "ended three days ago" - the old job never looks at it, so it isolates
+    //                         the missing catch-up
+    // They share the same 8 movies; uniqueness is per-league.
+    const endedStart = new Date(Date.now() - 120 * 86400_000);
+
+    const ended = await seedLeague({
+        name: 'Finished Season (ended yesterday)',
+        adminUserId: adminId,
+        memberIds: [adminId, rivalId],
+        startDate: asDate(endedStart),
+        endDate: asDate(new Date(Date.now() - 1 * 86400_000)),
+        drafted: true,
+        movieIds: endedMovies,
+    });
+
+    await seedLeague({
+        name: 'Stale Season (ended three days ago)',
+        adminUserId: adminId,
+        memberIds: [adminId, rivalId],
+        startDate: asDate(endedStart),
+        endDate: asDate(new Date(Date.now() - 3 * 86400_000)),
+        drafted: true,
+        movieIds: endedMovies,
+    });
+
+    // seedLeague fills slots in order, so team 1 (admin) took endedMovies[0..3]
+    // and team 2 (rival) took [4..7], with slots 1..3 starting and 4 on the bench.
+    const boxOffice: [number, number][] = [
+        [endedMovies[0], 100], [endedMovies[1], 100], [endedMovies[2], 100], [endedMovies[3], 0],
+        [endedMovies[4], 90],  [endedMovies[5], 90],  [endedMovies[6], 90],  [endedMovies[7], 500],
+    ];
+    for (const [movieId, amount] of boxOffice) {
+        await pool.query('UPDATE "Movies" SET "BoxOffice" = $2 WHERE "MovieId" = $1', [movieId, amount]);
+    }
+    log(`league ${ended.leagueId} rigged: admin 300 on starters, rival 270 on starters / 770 with bench`);
 
     log('done. Credentials are in seed/README.md');
     await pool.end();

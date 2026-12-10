@@ -446,6 +446,131 @@ const main = async () => {
         lgBAfter.rivalTeam.Picks.some(p => p.MovieId === xMovie) && lgBAfter.adminTeam.Picks.some(p => p.MovieId === yMovie),
         `rival still has ${xMovie}, admin still has ${yMovie}`);
 
+
+    console.log('\n--- MB-010 league lifecycle guards ---');
+    const lobby = (await req('/leagues/search?q=Spare Lobby', { token: admin.accessToken }))
+        .json?.find(l => l.LeagueName === 'Spare Lobby (open)');
+    check('the open league is seeded', !!lobby, `LeagueId ${lobby?.LeagueId}`);
+
+    // 'drifter' is in no league, so these test the phase rule itself rather
+    // than tripping over "you already have a team here". League 2 has drafted;
+    // league 1's draft was started earlier in this run.
+    const drifter = await login('drifter');
+
+    r = await req('/teams/create', {
+        method: 'POST', token: drifter.accessToken,
+        body: { TeamName: 'Late Arrival', LeagueId: 2 },
+    });
+    check('a newcomer cannot join a league that has drafted', r.status === 409, `${r.status} ${r.text.slice(0, 80)}`);
+
+    r = await req('/teams/create', {
+        method: 'POST', token: drifter.accessToken,
+        body: { TeamName: 'Late Arrival', LeagueId: 1 },
+    });
+    check('a newcomer cannot join a league mid-draft', r.status === 409, `${r.status} ${r.text.slice(0, 80)}`);
+
+    r = await req('/teams/create', {
+        method: 'POST', token: drifter.accessToken,
+        body: { TeamName: 'x', LeagueId: lobby.LeagueId },
+    });
+    check('a one-character team name is refused', r.status === 400, `${r.status} ${r.text.slice(0, 80)}`);
+
+    r = await req('/teams/create', {
+        method: 'POST', token: drifter.accessToken,
+        body: { TeamName: 'Fred United', LeagueId: lobby.LeagueId },
+    });
+    check('joining an OPEN league still works', r.status === 201, `${r.status} ${r.text.slice(0, 80)}`);
+
+    // Leaving: refused once the draft has started, allowed while open.
+    // Find bench's team by its OWNER, not by elimination - other users may
+    // have teams in this league by now.
+    const bench2 = await login('bench');
+    const midTeams = await req('/leagues?id=2', { token: admin.accessToken });
+    const benchTeamMid = midTeams.json.Teams.find(t => String(t.OwnerUserId) === String(bench2.userId));
+    check("bench's team in the drafted league is found", !!benchTeamMid, `TeamId ${benchTeamMid?.TeamId}`);
+    r = await req(`/teams/delete?id=${benchTeamMid.TeamId}`, { method: 'DELETE', token: bench2.accessToken });
+    check('leaving a league that has drafted is refused', r.status === 409, `${r.status} ${r.text.slice(0, 80)}`);
+
+    const lobbyTeams = await req(`/leagues?id=${lobby.LeagueId}`, { token: admin.accessToken });
+    const benchLobbyTeam = lobbyTeams.json.Teams.find(t => String(t.OwnerUserId) === String(bench2.userId));
+    r = await req(`/teams/delete?id=${benchLobbyTeam.TeamId}`, { method: 'DELETE', token: bench2.accessToken });
+    check('leaving an open league still works', r.status === 200, `${r.status} ${r.text.slice(0, 80)}`);
+
+    r = await req(`/teams/delete?id=${benchLobbyTeam.TeamId}`, { method: 'DELETE', token: rival.accessToken });
+    check('deleting a team you do not own is refused', r.status === 403 || r.status === 404, `${r.status}`);
+
+    // Roster shape is frozen once rosters exist around it.
+    r = await req('/leagues/update?id=2', {
+        method: 'PUT', token: admin.accessToken, body: { StartingNumber: 5 },
+    });
+    check('changing StartingNumber after the draft is refused', r.status === 409, `${r.status} ${r.text.slice(0, 90)}`);
+
+    r = await req('/leagues/update?id=2', {
+        method: 'PUT', token: admin.accessToken, body: { BenchNumber: 4 },
+    });
+    check('changing BenchNumber after the draft is refused', r.status === 409, `${r.status} ${r.text.slice(0, 90)}`);
+
+    r = await req(`/leagues/update?id=${lobby.LeagueId}`, {
+        method: 'PUT', token: admin.accessToken, body: { StartingNumber: 3 },
+    });
+    check('changing StartingNumber in an open league still works', r.status === 200, `${r.status} ${r.text.slice(0, 80)}`);
+
+    // MB-011. The leaderboard and the crowned winner must be the same team.
+    // The finished league is rigged so starters-only and bench-included
+    // disagree: admin wins on starters, rival wins if the bench counts.
+    console.log('\n--- MB-011 the winner is the team the leaderboard shows ---');
+    const finished = (await req('/leagues/search?q=Finished Season', { token: admin.accessToken }))
+        .json?.find(l => l.LeagueName === 'Finished Season (ended yesterday)');
+    check('the league that ended yesterday is seeded', !!finished, `LeagueId ${finished?.LeagueId}`);
+
+    // The second one ended three days ago, which the old job never looked at.
+    const stale = (await req('/leagues/search?q=Stale Season', { token: admin.accessToken }))
+        .json?.find(l => l.LeagueName === 'Stale Season (ended three days ago)');
+    check('the league that ended three days ago is seeded', !!stale, `LeagueId ${stale?.LeagueId}`);
+
+    const board = await req(`/leagues/leaderboard?id=${finished.LeagueId}`);
+    check('its leaderboard loads', board.status === 200 && Array.isArray(board.json), `${board.status}`);
+    const leader = board.json[0];
+    check('the leaderboard ranks on STARTERS only (admin 300, not rival 770)',
+        Number(leader.TotalRevenue) === 300 && String(leader.OwnerUserId) === String(admin.userId),
+        `leader=${leader.OwnerName} total=${leader.TotalRevenue} owner=${leader.OwnerUserId}`);
+
+    const beforeSettle = await req(`/leagues?id=${finished.LeagueId}`, { token: admin.accessToken });
+    check('it has no winner yet', beforeSettle.json?.WinnerId == null, `WinnerId=${beforeSettle.json?.WinnerId}`);
+
+    r = await req('/leagues/snapshot', { token: admin.accessToken });
+    check('the settle job runs', r.status === 200, `${r.status} ${r.text.slice(0, 60)}`);
+
+    // This league ended yesterday, so even the old job settled it - but it
+    // crowned the team that wins once the BENCH is counted. This assertion is
+    // the whole point of MB-011: one definition of "best", not two.
+    const afterSettle = await req(`/leagues?id=${finished.LeagueId}`, { token: admin.accessToken });
+    check('it now has a winner', afterSettle.json?.WinnerId != null, `WinnerId=${afterSettle.json?.WinnerId}`);
+    check('the crowned winner IS the leaderboard leader (starters, not bench)',
+        String(afterSettle.json?.WinnerId) === String(leader.OwnerUserId),
+        `winner=${afterSettle.json?.WinnerId} leader=${leader.OwnerUserId} (rival would be ${rival.userId})`);
+
+    // This one ended three days ago: the old job only ever looked for leagues
+    // that ended EXACTLY yesterday, so a single missed run stranded it forever.
+    const afterStaleSettle = await req(`/leagues?id=${stale.LeagueId}`, { token: admin.accessToken });
+    check('a league whose settle day was missed is caught up',
+        afterStaleSettle.json?.WinnerId != null, `WinnerId=${afterStaleSettle.json?.WinnerId}`);
+    check('the caught-up league crowns the same leader',
+        String(afterStaleSettle.json?.WinnerId) === String(admin.userId),
+        `winner=${afterStaleSettle.json?.WinnerId} expected ${admin.userId}`);
+
+    // Settling must not disturb the leagues that are still running.
+    const stillRunning = await req('/leagues?id=2', { token: admin.accessToken });
+    check('an in-progress league is left unsettled', stillRunning.json?.WinnerId == null,
+        `league 2 WinnerId=${stillRunning.json?.WinnerId}`);
+
+    // And the frozen figures keep the same leaderboard after settling.
+    const boardAfter = await req(`/leagues/leaderboard?id=${finished.LeagueId}`);
+    check('the leaderboard is unchanged by freezing',
+        String(boardAfter.json[0]?.OwnerUserId) === String(leader.OwnerUserId)
+        && Number(boardAfter.json[0]?.TotalRevenue) === 300,
+        `${boardAfter.json[0]?.OwnerUserId} / ${boardAfter.json[0]?.TotalRevenue}`);
+
     console.log(`\n${pass} passed, ${fail} failed\n`);
     process.exit(fail ? 1 : 0);
 };

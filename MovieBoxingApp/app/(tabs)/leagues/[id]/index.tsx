@@ -707,6 +707,9 @@ export default function LeagueDetails() {
           totalSlots={TOTAL_SLOTS}
           onSwap={handleSwapAction}
           searchMovies={handleSearchMovies}
+          // MB-010: the API only allows leaving before the draft starts. A
+          // finished league has HasDrafted set, so these two flags cover it.
+          canLeaveLeague={!leagueInfo.HasDrafted && !leagueInfo.IsDrafting}
         />
       )}
 

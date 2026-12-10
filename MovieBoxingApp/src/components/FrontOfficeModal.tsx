@@ -27,6 +27,13 @@ interface FrontOfficeProps {
   totalSlots: number;
   onSwap: (slot1: number, slot2: number) => Promise<void>;
   searchMovies: (query: string) => Promise<any[]>;
+  /**
+   * MB-010. False once the draft has started: the API refuses to delete a
+   * team outside the open phase, because leaving mid-draft breaks the snake
+   * order and leaving mid-season removes a rival from everyone's standings.
+   * Defaults to true so the button behaves as before where it is not passed.
+   */
+  canLeaveLeague?: boolean;
 }
 
 export const FrontOfficeModal = ({
@@ -38,6 +45,7 @@ export const FrontOfficeModal = ({
   totalSlots,
   onSwap,
   searchMovies,
+  canLeaveLeague = true,
 }: FrontOfficeProps) => {
   const [swapSelection, setSwapSelection] = useState<number | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
@@ -428,8 +436,10 @@ export const FrontOfficeModal = ({
                 </Text>
                 <TouchableOpacity
                   onPress={() => confirmLeaveLeague(team.TeamId)}
-                  disabled={isProcessing}
-                  className="bg-transparent border-2 border-red-900/30 py-4 rounded-2xl items-center justify-center">
+                  disabled={isProcessing || !canLeaveLeague}
+                  className={`bg-transparent border-2 border-red-900/30 py-4 rounded-2xl items-center justify-center ${
+                    !canLeaveLeague ? "opacity-40" : ""
+                  }`}>
                   {isProcessing ? (
                     <ActivityIndicator color="#7f1d1d" />
                   ) : (
@@ -439,6 +449,11 @@ export const FrontOfficeModal = ({
                     </View>
                   )}
                 </TouchableOpacity>
+                {!canLeaveLeague && (
+                  <Text className="text-neutral-500 text-[10px] italic mt-3 text-center">
+                    Once the draft has started you are in for the season.
+                  </Text>
+                )}
               </View>
             </View>
           )}

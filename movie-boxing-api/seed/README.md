@@ -31,6 +31,7 @@ All three use the password **`DevPassword123!`**.
 | `admin` | `admin@seed.test` | UserId 1 — league commissioner, and the only id in `ADMIN_USER_IDS` |
 | `rival` | `rival@seed.test` | ordinary member, use for permission tests |
 | `bench` | `bench@seed.test` | ordinary member |
+| `drifter` | `drifter@seed.test` | belongs to **no league**, on purpose — the only way to test whether a newcomer can join one that has already drafted (MB-010) |
 
 These credentials are public, in a public repository, on purpose. They are only ever
 valid against a disposable development database. Never reuse them anywhere real.
@@ -57,5 +58,28 @@ differently.
   them, so their rosters stay predictable: team A belongs to `admin` and team B to
   `rival`.
 
+- **"Spare Lobby"** — 3 teams, not yet drafted, and nothing else in the smoke suite
+  touches it. The suite starts "Draft Night"'s draft, which moves that league out of
+  the open phase, so this is where the *happy* paths of joining and leaving a league
+  stay testable (MB-010).
+- **"Finished Season"** (ended yesterday) and **"Stale Season"** (ended three days
+  ago) — 2 teams each, drafted, sharing the same 8 movies, both unsettled. These exist
+  for MB-011, and their box office is rigged so the two old, disagreeing definitions
+  of "best team" pick different winners:
+
+  | Team | Starters | Bench | Starters only | Every roster row |
+  |---|---|---|---|---|
+  | `admin` | 100 + 100 + 100 | 0 | **300** | 300 |
+  | `rival` | 90 + 90 + 90 | 500 | 270 | **770** |
+
+  Starters only — what the leaderboard shows, and now the only rule — makes `admin`
+  the winner. Summing every roster row, bench included, as the old winner query did,
+  makes it `rival`. The two end dates split the two failures: the old job settled a
+  league that ended *yesterday* (so "Finished Season" isolates the scoring
+  disagreement) and never looked at one that ended earlier (so "Stale Season"
+  isolates the missing catch-up).
+
 Every league uses 3 starting slots and 1 bench slot, and every seeded movie releases
-inside every league window, so any of them can be drafted.
+inside every unfinished league's window, so any of them can be drafted. Note that the
+rigged box office above overwrites `"Movies"."BoxOffice"` for 8 of the 20 movies, which
+is global — the other leagues see those figures too.
