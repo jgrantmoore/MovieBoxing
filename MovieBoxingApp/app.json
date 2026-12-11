@@ -20,7 +20,8 @@
       "jsEngine": "hermes",
       "bundleIdentifier": "com.grantmoore.movieboxing",
       "associatedDomains": [
-        "applinks:movieboxing.com"
+        "applinks:movieboxing.com",
+        "applinks:www.movieboxing.com"
       ],
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false

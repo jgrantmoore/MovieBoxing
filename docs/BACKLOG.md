@@ -221,6 +221,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-055 | P3 | Feature | API | Account deletion: admin handover, movies back to the pool, deletion during a draft | M |
 | MB-056 | P2 | Release | Mobile+API | No minimum-version gate: old builds cannot be told to update, and cannot be reached at all | M |
 | MB-057 | P3 | Chore | API | Push follow-ups: no receipts job, `NotificationLog` unbounded, no per-recipient throttle | S |
+| MB-058 | P4 | Infra | All | `www.movieboxing.com` has no DNS record, but three configs assume it exists | S |
 | MB-028 | P2 | Quality | API | Hard-coded "user 7" restrictions and personal names in prod code | S |
 | MB-029 | P2 | Infra | API | No schema/migrations in repo; add DB constraints | L |
 | MB-030 ◐ | P2 | Infra | All | No tests or CI; TypeScript and lint errors (CI + mobile green; **web lint and API tests left**) | L |
@@ -465,6 +466,16 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 - **Practical consequence worth acting on:** until `develop` is merged, Dependabot will raise security PRs against `main` for things already fixed here - `proxy-addr`, `next`, `body-parser`, `engine.io`. Merging first avoids reviewing the same upgrades twice.
 - **What makes these PRs triageable** rather than guesswork is that CI (MB-030) now runs typecheck, lint and tests on each one. But the smoke suite is still not in CI, so a green API dependency PR is not proof the API behaves: run `npm run smoke:p0` by hand before merging anything touching `express`, `pg`, `socket.io` or `jsonwebtoken`.
 - **Not counted as outstanding:** mobile's remaining advisories. There is no upgrade that fixes them, so leaving them is the only available action, not a deferred one. They clear when Expo ships updated transitives. Re-check after each SDK bump.
+
+### MB-058 · P4 · `www.movieboxing.com` does not exist
+
+- Found on 2026-12-11 while adding `applinks:www.movieboxing.com` to the app's associated domains, as Grant asked. `dig www.movieboxing.com` returns **no record**; `curl` says "Could not resolve host". The apex is fine - `movieboxing.com` resolves to Cloudflare and serves a valid `apple-app-site-association` with appID `Z69ML3B3XS.com.grantmoore.movieboxing`.
+- **Three separate places already assume `www` works**, which is why this is worth a line rather than a shrug:
+  1. `MovieBoxingApp/app.json` - `applinks:www.movieboxing.com`, added on request and **inert until DNS exists**: Apple cannot fetch an AASA from a host that does not resolve, so universal links from `www` URLs will simply open Safari. Harmless, just dead.
+  2. `movie-boxing-api/src/middleware/corsOptions.ts` - the MB-026 allowlist includes `https://www.movieboxing.com`. Equally dead: no browser can ever send that Origin, because the host does not exist.
+  3. Anything linking users to a `www` URL would fail outright, which is the only genuinely user-visible case.
+- **The fix is one DNS record**, not a code change: a CNAME from `www` to the apex at Cloudflare. Everything above then starts working on its own, and the two config entries become correct rather than aspirational.
+- **Or decide `www` is not wanted** and delete both config entries instead. Either is fine; what is not fine is leaving config that claims a host that is not there.
 
 ### MB-057 · P3 · Push notification follow-ups
 
