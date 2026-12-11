@@ -24,7 +24,7 @@ import {
     reminderContent,
     type ReleaseReminderRow,
 } from '../services/notificationService.js';
-import { sendExpoPushes, type PushMessage } from '../services/pushService.js';
+import { sendExpoPushes, checkExpoReceipts, type PushMessage } from '../services/pushService.js';
 import { draftOrderForPickPosition } from '../utils/helpers.js';
 
 // ---------------------------------------------------------------------------
@@ -256,7 +256,7 @@ test('a thrown transport error never escapes', async () => {
     assert.equal(out.sent, 0);
 });
 
-test('messages are chunked at 100 per request', async () => {
+test('messages are chunked at 100 per request (Expo\'s documented send cap)', async () => {
     const batchSizes: number[] = [];
     const tokens = Array.from({ length: 250 }, (_, i) => `ExponentPushToken[${i}]`);
     const out = await sendExpoPushes(msgs(...tokens), {
@@ -372,4 +372,18 @@ test('league order in the text is stable regardless of row order', () => {
     ])[0]).body;
     assert.equal(a, b);
     assert.match(a, /Alpha and Beta/);
+});
+
+test('receipts are chunked at 1000, not at the send limit of 100', async () => {
+    // Sends and receipts have different documented caps - 100 and 1000. Using
+    // the send cap for both was valid but made ten times the requests needed.
+    const batchSizes: number[] = [];
+    const ids = Array.from({ length: 2500 }, (_, i) => `ticket-${i}`);
+    await checkExpoReceipts(ids, {
+        fetchImpl: async (_url, init: any) => {
+            batchSizes.push(JSON.parse(init.body as string).ids.length);
+            return { ok: true, status: 200, json: async () => ({ data: {} }), text: async () => '' } as any;
+        },
+    });
+    assert.deepEqual(batchSizes, [1000, 1000, 500]);
 });

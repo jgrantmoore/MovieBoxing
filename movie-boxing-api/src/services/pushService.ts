@@ -19,8 +19,30 @@ import { pool } from '../config/db.js';
 const EXPO_SEND_URL = 'https://exp.host/--/api/v2/push/send';
 const EXPO_RECEIPTS_URL = 'https://exp.host/--/api/v2/push/getReceipts';
 
-/** Expo's documented maximum messages per request. */
-const CHUNK_SIZE = 100;
+/**
+ * Expo's documented limits, checked against the push docs on 2026-12-11 rather
+ * than set from memory:
+ *
+ *   - "You are trying to send more than 100 push notifications in one request."
+ *   - "You are trying to get more than 1000 push receipts in one request."
+ *   - "You are exceeding the request limit of 600 notifications per second per
+ *     project."
+ *
+ * Sends and receipts have DIFFERENT caps, so they get different constants. The
+ * first version chunked receipts at 100 too, which was valid but made ten times
+ * the requests needed.
+ *
+ * The 600/second limit is not defended against here, deliberately. Sends go out
+ * one group at a time, each awaiting its own round trip, so real throughput is
+ * bounded by latency at well under a hundred a second - and a release morning
+ * sends one notification per user per film, not per team, since they are
+ * grouped. If this ever approaches 600/s the fix is a token-bucket in
+ * sendExpoPushes, and MessageRateExceeded is already handled correctly in the
+ * meantime: it is not DeviceNotRegistered, so no token is pruned, and
+ * notifyUser releases the dedupe claim so the next tick retries.
+ */
+const SEND_CHUNK_SIZE = 100;
+const RECEIPT_CHUNK_SIZE = 1000;
 
 export type NotificationKind = 'release' | 'trade_offer' | 'draft_turn';
 
@@ -120,7 +142,7 @@ export const sendExpoPushes = async (
         headers.Authorization = `Bearer ${process.env.EXPO_ACCESS_TOKEN}`;
     }
 
-    for (const batch of chunk(messages, CHUNK_SIZE)) {
+    for (const batch of chunk(messages, SEND_CHUNK_SIZE)) {
         try {
             const res = await fetchImpl(EXPO_SEND_URL, {
                 method: 'POST',
@@ -204,7 +226,7 @@ export const checkExpoReceipts = async (
         headers.Authorization = `Bearer ${process.env.EXPO_ACCESS_TOKEN}`;
     }
 
-    for (const batch of chunk(ticketIds, CHUNK_SIZE)) {
+    for (const batch of chunk(ticketIds, RECEIPT_CHUNK_SIZE)) {
         try {
             const res = await fetchImpl(EXPO_RECEIPTS_URL, {
                 method: 'POST',
