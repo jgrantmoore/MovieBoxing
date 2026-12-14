@@ -692,7 +692,10 @@ Apple Team is `Z69ML3B3XS` (MovieBoxing LLC) throughout, which matches the `appI
 
 ### MB-045 · P3 · Documentation
 - Both READMEs are untouched templates. Document the architecture, env vars (`JWT_SECRET`, `DB_*`, `TMDB_API_KEY`, `RESEND_API_KEY`, `GOOGLE_WEB_CLIENT_ID`, `NEXT_PUBLIC_*`), local setup, and deploy.
-- `AGENTS.md` (untracked) describes a Movie Detail feature, `opencode.json`, and OpenWork tools that don't exist in this repo. Rewrite it to match the project, or delete it.
+- ~~`AGENTS.md` (untracked) describes a Movie Detail feature, `opencode.json`, and OpenWork tools that don't exist in this repo.~~ - **REWRITTEN 2026-12-13.** It is also **tracked**, not untracked; that part of this note was wrong.
+  - **It was worse than stale, because a harness injects it as instructions that override default behaviour.** Verified before replacing: `MovieDetailView.tsx`, `opencode.json` and `openwork.json` do not exist, the route `app/(tabs)/movie/[id]/page.tsx` does not exist (it is a Next.js shape, not expo-router), and `openwork_docs_search` / `browser_observe` / `browser_act` are not tools in this project. Every agent that read it was being pointed at a feature nobody built.
+  - Replaced with orientation that is checked rather than asserted: the three packages and their stacks, where the real documentation is, local commands **verified to exist in `package.json`**, and the traps that have actually cost time here (the `npm audit fix` nesting, `expo run:ios` silently targeting production, the four seed users, MixedCase columns, `.env.example` disabling push).
+- **`docs/RELEASE.md` added 2026-12-13** - building the iOS app and shipping to TestFlight, with six failure modes recorded because none is guessable from its error text. The READMEs are still untouched templates.
 
 ### MB-046 · P3 · Column-casing fallbacks
 - Patterns like `row.LeagueId || row.leagueid` appear throughout the API. Quoted identifiers always return the declared casing, so the fallbacks are noise and can mask real bugs (`0`/`false` fall through to `undefined`, e.g. `HasDrafted: false || undefined`).

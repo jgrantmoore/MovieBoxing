@@ -1,39 +1,68 @@
-## Movie Detail Page Feature
+# MovieBoxing — orientation for agents
 
-**Goal:** Implement a dedicated, tabbed, full-page view for displaying comprehensive movie details when a movie is selected.
+**This file replaced one that was fiction.** The previous version described a "Movie
+Detail Page Feature" with `MovieDetailView.tsx`, a route at
+`app/(tabs)/movie/[id]/page.tsx`, and an "OpenWork Setup" needing `openwork.json` and
+`opencode.json`. **None of those files or routes exist**, and the tools it told agents to
+use (`openwork_docs_search`, `browser_observe`, `browser_act`) are not in this project.
+Because a harness injects this file as instructions that override default behaviour, that
+content actively misdirected every agent that read it. MB-045 had it flagged as stale; it
+was worse than stale. Checked and replaced 2026-12-13.
 
-**Architecture & Implementation Plan:**
+## What this repository is
 
-1.  **Component Identification:** Identify the main component in `MovieBoxingApp`'s routing structure (likely under `app/(tabs)/`) that will serve as the wrapper for the new detail page.
-2.  **Routing Setup:** Create a new route (e.g., `app/(tabs)/movie/[id]/page.tsx`) to handle navigation to the detail view based on the movie ID.
-3.  **Detail View Implementation:** Create a new component, `MovieDetailView`, to implement the required "Dedicated Full Page View" layout.
-4.  **Data Organization:** Implement "Tabbed View" logic within `MovieDetailView` to organize all movie information (e.g., Overview, Cast, Reviews tabs).
-5.  **Data Service Update:** Modify `movieService.ts` to expose a function that retrieves all necessary, consolidated movie data for a given ID, merging local store data with external TMDB fetching if required.
-6.  **UI Integration:** Integrate the new view into the main application flow and ensure all existing local data fields (Title, BoxOffice, Dates, PosterUrl) are displayed correctly in the new view.
+Three packages, no monorepo tooling — each has its own `package.json` and lockfile:
 
-## OpenWork Setup
+| Path | What | Stack |
+|---|---|---|
+| `movie-boxing-api/` | The API. The real backend. | Express 5, Postgres, TypeScript ESM |
+| `MovieBoxingApp/` | The iOS app. The product. | Expo SDK 54, React Native 0.81, expo-router 6 |
+| `movie-boxing/` | Legacy web app. Functional/major-bug work only (MB-042). | Next.js 16 |
 
-- Ensure `openwork.json` includes plugin paths for local skills
-- Use `openwork_docs_search` for product questions before inspecting implementation code
-- Prefer organization apps and connections listed in `Settings > Library` over adding custom MCP servers
-- For website tools, use `browser_observe` first to discover available actions
+## Where the truth lives
 
-## Key Files
+- **`docs/BACKLOG.md`** is the single source of truth for what is broken, fixed, decided
+  or deliberately not being done. Items are `MB-0NN`. **Read the item before acting on a
+  one-line summary** — several entries exist to record that the original diagnosis was
+  wrong. Status markers: ✅ live in production, 🟡 fixed on `develop` only, ◐ partly done,
+  none = not started.
+- **`docs/RELEASE.md`** — building the iOS app and uploading to TestFlight, including six
+  failure modes that are not guessable from their error messages.
 
-- `app/(tabs)/movie/[id]/page.tsx`: New route for movie details
-- `MovieDetailView.tsx`: Tabbed layout component
-- `movieService.ts`: Data consolidation logic
-- `opencode.json`: Skill/plugin configuration
+## Local development
 
-## Workflows
+```bash
+# API, against the Railway DEVELOPMENT database
+cd movie-boxing-api
+SEED_TARGET=dev npm run seed:dev
+PORT=7071 ENABLE_CRON=false RATE_LIMIT_AUTH_MAX=200 PUSH_DRY_RUN=true npm run dev
+SMOKE_BASE=http://localhost:7071/api npm run smoke:p0   # 152 assertions
+npm test                                                 # 33 unit tests
 
-1. Implement routing with `app/(tabs)/movie/[id]/page.tsx`
-2. Create `MovieDetailView` with tabbed UI structure
-3. Update `movieService.ts` for data merging
-4. Verify UI integration with existing data fields
+# Mobile
+cd MovieBoxingApp
+npx tsc --noEmit && npx eslint . && npx jest              # 45 tests
+npx expo export --platform ios                            # bundles — the only check that runs codegen
+```
 
-## Tips
+Development-database rows are free to add and remove; re-seed afterwards. **Production
+never is.**
 
-- Use `glob` to find related files before editing
-- When modifying `movieService.ts`, ensure TMDB API credentials are securely managed
-- For complex UI interactions, use `browser_act` with proper observation IDs
+## Things that have caught people out
+
+- **`npm audit fix` on `MovieBoxingApp` broke the app** by nesting `react-native` 0.86.3
+  inside 0.81.5. Typecheck, lint, 45 tests and CI all passed on that tree, because only
+  bundling runs Metro's codegen. Dependabot is deliberately security-only for this package.
+  Run `expo export` before believing the mobile app builds.
+- **`expo run:ios` ignores `eas.json`.** Without `MovieBoxingApp/.env.local` setting
+  `EXPO_PUBLIC_API_URL`, `src/config.ts` falls back to **production**. A local build will
+  quietly talk to the live API.
+- **The development database holds only the four `@seed.test` users** (`admin`, `rival`,
+  `bench`, `drifter`, password `DevPassword123!`). Real accounts do not exist there.
+- **Postgres identifiers are quoted MixedCase**, and much of the code carries
+  `row.Foo || row.foo` fallbacks (MB-046). Write new queries against the real column names
+  — check `migrations/`, do not guess from a TypeScript interface.
+- **Nothing in the schema references `"Teams"` by foreign key** (MB-029). New tables get
+  proper foreign keys; migration `003` is the example.
+- **`.env.example` sets `PUSH_DRY_RUN=true`.** Copying it into a deployed environment
+  silently disables every push notification.
