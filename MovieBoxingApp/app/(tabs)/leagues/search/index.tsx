@@ -141,7 +141,7 @@ export default function LeagueSearch() {
                     ) : query.length > 2 && !loading ? (
                         <View className="py-20 items-center justify-center border-2 border-dashed border-neutral-900 rounded-[2rem]">
                             <Text className="text-neutral-500 font-bold uppercase italic tracking-widest text-center px-6">
-                                No arenas found matching "{query}"
+                                No arenas found matching &quot;{query}&quot;
                             </Text>
                         </View>
                     ) : (

@@ -1,6 +1,12 @@
 import { type Request, type Response } from 'express';
 import { pool } from '../config/db.js';
-import { getMovieData, isProfane } from '../utils/helpers.js';
+import {
+    getMovieData,
+    isProfane,
+    normalizeReleasePreference,
+    releaseDateFor,
+    selectReleaseDates,
+} from '../utils/helpers.js';
 import { syncMovieData, isMovieSyncRunning } from '../services/movieService.js';
 
 /**
@@ -83,11 +89,43 @@ export const localBoxOfficeUpdate = async (req: Request, res: Response) => {
  */
 export const searchMovies = async (req: Request, res: Response) => {
     const query = req.query.q as string;
-    // Added ReleasePreference to the body destructuring
-    const { StartDate, EndDate, LeagueId, ReleasePreference = 'in' } = req.body;
+    const { LeagueId } = req.body;
 
     if (!query) {
-        return res.status(400).send("Query parameter 'q' is required");
+        return res.status(400).json({ message: "Query parameter 'q' is required" });
+    }
+
+    // MB-022. The window and the release preference now come from the LEAGUE,
+    // not from the request body.
+    //
+    // No client ever sent ReleasePreference, so this defaulted to 'in' while
+    // the draft validated picks against the league's own PreferredReleaseDate.
+    // Every seeded league is 'us', so search filtered on international dates
+    // and the draft then refused films it had just offered - and hid films
+    // that were in fact draftable.
+    //
+    // Reading it from the league also means the client cannot widen its own
+    // search window, and cannot drift out of step with the draft rules.
+    let startDate = req.body.StartDate;
+    let endDate = req.body.EndDate;
+    let preference = normalizeReleasePreference(req.body.ReleasePreference);
+
+    if (LeagueId !== undefined && LeagueId !== null) {
+        const leagueId = Number(LeagueId);
+        if (!Number.isInteger(leagueId) || leagueId <= 0) {
+            return res.status(400).json({ message: "LeagueId must be a positive integer." });
+        }
+        const leagueRes = await pool.query(
+            'SELECT "StartDate", "EndDate", "PreferredReleaseDate" FROM "Leagues" WHERE "LeagueId" = $1',
+            [leagueId]
+        );
+        if (leagueRes.rows.length === 0) {
+            return res.status(404).json({ message: "League not found." });
+        }
+        const league = leagueRes.rows[0];
+        startDate = league.StartDate ?? league.startdate;
+        endDate = league.EndDate ?? league.enddate;
+        preference = normalizeReleasePreference(league.PreferredReleaseDate ?? league.preferredreleasedate);
     }
 
     const headers = {
@@ -108,40 +146,14 @@ export const searchMovies = async (req: Request, res: Response) => {
                 const releaseRes = await fetch(releaseUrl, { method: 'GET', headers });
                 const releaseData: any = await releaseRes.json();
 
-                const results = releaseData.results || [];
-                
-                // Helper to get all dates from specific types (2: Proportional, 3: Theatrical)
-                const getType2or3Dates = (entries: any[]) => entries.flatMap((entry: any) => 
-                    entry.release_dates.filter((rd: any) => rd.type === 2 || rd.type === 3).map((rd: any) => rd.release_date)
+                // MB-022: the same selector getMovieData and the nightly sync
+                // use. This was a third, subtly different copy - its fallbacks
+                // differed, so a film with sparse release data could be
+                // filtered on one date and validated against another.
+                const selectedDate = releaseDateFor(
+                    preference,
+                    selectReleaseDates(releaseData.results, movie.release_date)
                 );
-
-                let selectedDate: string;
-
-                if (ReleasePreference.toLowerCase() === 'us') {
-                    // --- US PREFERENCE LOGIC ---
-                    const usEntry = results.find((r: any) => r.iso_3166_1 === 'US');
-                    const allDates = results.flatMap((r: any) => r.release_dates.map((rd: any) => rd.release_date));
-                    const sortedAll = allDates.sort((a: string, b: string) => new Date(a).getTime() - new Date(b).getTime());
-
-                    selectedDate = usEntry?.release_dates.find((rd: any) => rd.type === 3)?.release_date 
-                                   || usEntry?.release_dates[0]?.release_date 
-                                   || sortedAll[0] 
-                                   || movie.release_date;
-                } else {
-                    // --- INTERNATIONAL PREFERENCE LOGIC (Default) ---
-                    const allType2or3Dates = getType2or3Dates(results);
-                    
-                    if (allType2or3Dates.length > 0) {
-                        selectedDate = allType2or3Dates.sort((a: string, b: string) => 
-                            new Date(a).getTime() - new Date(b).getTime()
-                        )[0];
-                    } else {
-                        const allDates = results.flatMap((r: any) => r.release_dates.map((rd: any) => rd.release_date));
-                        selectedDate = allDates.sort((a: string, b: string) => 
-                            new Date(a).getTime() - new Date(b).getTime()
-                        )[0] || movie.release_date;
-                    }
-                }
 
                 return { ...movie, calculated_release_date: selectedDate };
             })
@@ -151,8 +163,8 @@ export const searchMovies = async (req: Request, res: Response) => {
         const filteredList = detailedResults.filter((movie: any) => {
             if (!movie.calculated_release_date) return false;
             const releaseDate = new Date(movie.calculated_release_date);
-            const afterStart = StartDate ? releaseDate >= new Date(StartDate) : true;
-            const beforeEnd = EndDate ? releaseDate <= new Date(EndDate) : true;
+            const afterStart = startDate ? releaseDate >= new Date(startDate) : true;
+            const beforeEnd = endDate ? releaseDate <= new Date(endDate) : true;
             return afterStart && beforeEnd;
         });
 

@@ -4,7 +4,8 @@ import {
     ActivityIndicator, Image, Modal, Alert, FlatList, Dimensions
 } from 'react-native';
 import { io, Socket } from "socket.io-client";
-import { useLocalSearchParams, useRouter, Stack } from 'expo-router';
+import { useLocalSearchParams, useRouter, Stack, useFocusEffect } from 'expo-router';
+import { setOpenDraftLeague } from '@/src/utils/notifications';
 import {
     Search, CheckCircle2, ChevronRight,
     ArrowRight, Film, Loader2
@@ -26,6 +27,20 @@ function useDebounce(value: string, delay: number) {
 
 export default function DraftArena() {
     const { id } = useLocalSearchParams();
+
+    // MB-050. While this screen is open the board updates live over the socket,
+    // so a "you're on the clock" push would only cover what the user is already
+    // watching. Cleared on blur so navigating away restores the banner.
+    //
+    // This suppresses ONLY the foreground banner: the notification handler is
+    // not consulted when the app is backgrounded, so a turn that arrives while
+    // the user is elsewhere still reaches them.
+    useFocusEffect(
+        useCallback(() => {
+            setOpenDraftLeague(Number(id));
+            return () => setOpenDraftLeague(null);
+        }, [id])
+    );
     const router = useRouter();
     const socketRef = useRef<Socket | null>(null);
     const flatListRef = useRef<FlatList>(null);
@@ -153,7 +168,11 @@ export default function DraftArena() {
         const socketUrl = API_ORIGIN;
         socketRef.current = io(socketUrl, {
             transports: ["websocket"],
-            forceNew: true
+            forceNew: true,
+            // MB-026: identify the socket. The server allows anonymous sockets
+            // today, so this is not yet required - sending it now is what lets
+            // SOCKET_REQUIRE_AUTH be switched on without breaking this screen.
+            auth: { token: session?.accessToken }
         });
 
         socketRef.current.on("connect", () => {
@@ -162,17 +181,28 @@ export default function DraftArena() {
 
         socketRef.current.on("draftUpdate", fetchData);
 
+        // MB-026: the server refuses a bad or unauthorised join explicitly
+        // now, instead of silently joining a room that never gets traffic.
+        socketRef.current.on("joinDraftRefused", ({ reason }: { reason: string }) => {
+            console.warn(`Draft room refused for league ${id}: ${reason}`);
+        });
+
         return () => {
             socketRef.current?.disconnect();
         };
-    }, [id, fetchData]);
+    }, [id, fetchData, session?.accessToken]);
 
     useEffect(() => {
         if (!debouncedSearch || !leagueInfo) return setMovies([]);
         setIsSearching(true);
+        // MB-022: send LeagueId and let the API read the window and the
+        // release preference off the league. Without it, search filtered by
+        // the international date even in a US-preference league, so it offered
+        // films the draft would refuse and hid films that were draftable. It
+        // also means OwnedBy comes back populated, which needs LeagueId.
         apiRequest(`/movies/search?q=${encodeURIComponent(debouncedSearch)}`, {
             method: 'POST',
-            body: JSON.stringify({ StartDate: leagueInfo.StartDate, EndDate: leagueInfo.EndDate })
+            body: JSON.stringify({ LeagueId: id })
         }).then(setMovies);
         setIsSearching(false);
     }, [debouncedSearch, leagueInfo]);

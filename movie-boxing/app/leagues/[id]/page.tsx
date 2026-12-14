@@ -86,13 +86,12 @@ export default function LeagueDetails({ params }: { params: Promise<{ id: string
                 return;
             }
             try {
-                const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/movies/search?q=${debouncedSearch}`, {
+                // MB-022: encode the query, and send LeagueId so the API
+                // applies the league's own window and release preference.
+                const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/movies/search?q=${encodeURIComponent(debouncedSearch)}`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        StartDate: leagueInfo.StartDate,
-                        EndDate: leagueInfo.EndDate
-                    })
+                    body: JSON.stringify({ LeagueId: leagueInfo.LeagueId })
                 });
                 const data = await res.json();
                 setAdminSearchResults(data);
@@ -112,12 +111,14 @@ export default function LeagueDetails({ params }: { params: Promise<{ id: string
             }
             setIsSearchingAdmin(true);
             try {
-                const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/movies/search?q=${debouncedAdminSearch}`, {
+                // MB-022: this one also had NO Content-Type, so express.json()
+                // never parsed the body and the dates were silently discarded -
+                // the admin search was filtering by nothing at all and
+                // returning every match TMDB had.
+                const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/movies/search?q=${encodeURIComponent(debouncedAdminSearch)}`, {
                     method: 'POST',
-                    body: JSON.stringify({
-                        StartDate: leagueInfo.StartDate,
-                        EndDate: leagueInfo.EndDate
-                    })
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ LeagueId: leagueInfo.LeagueId })
                 });
                 const data = await res.json();
                 setAdminSearchResults(data);

@@ -3,7 +3,7 @@ import { View, Text, ScrollView, TouchableOpacity, Alert } from 'react-native';
 import { useRouter, Stack } from 'expo-router';
 import { useAuth } from '@/src/context/AuthContext';
 import { storage } from '@/src/utils/storage';
-import { LogOut, ChevronRight, Shield, User, Mail, HandHelping } from 'lucide-react-native';
+import { LogOut, ChevronRight, Shield, User, Mail, HandHelping, Trash2 } from 'lucide-react-native';
 
 const TUTORIAL_DISMISSED_KEY = 'movieboxing_tutorial_dismissed';
 
@@ -94,6 +94,20 @@ export default function AccountSettings() {
                         icon={<HandHelping size={18} color="#dc2626" />}
                         label="View Tutorial"
                         onPress={() => handleViewTutorial()}
+                    />
+                </View>
+
+                {/* MB-023: App Store guideline 5.1.1(v) wants this reachable
+                    in-app, not buried in a support email. Kept in its own
+                    section away from Log Out so the two are not misread for
+                    each other. */}
+                <Text className="text-[10px] font-black text-neutral-500 uppercase tracking-widest mb-4">Danger Zone</Text>
+                <View className="bg-neutral-900/30 border border-neutral-800 rounded-[2rem] px-6 mb-8">
+                    <SettingItem
+                        icon={<Trash2 size={18} color="#dc2626" />}
+                        label="Close Account"
+                        sublabel="Permanently remove your details"
+                        onPress={() => router.push('/profile/delete-account')}
                     />
                 </View>
 

@@ -7,6 +7,7 @@ import { X, Trophy, Armchair, ShieldCheck, Eye, EyeOff, Clapperboard } from 'luc
 import { LeagueData } from '../types/league';
 import { useAuth } from '../context/AuthContext';
 import '../../global.css';
+import { ensureNotificationPermissionAsync } from '@/src/utils/notifications';
 import { apiRequest } from '../api/client';
 
 interface JoinLeagueProps {
@@ -39,11 +40,13 @@ export const JoinLeagueModal = ({
 
         if (leagueInfo.HasDrafted) {
             Alert.alert("League Locked", "This league has already drafted. You cannot join at this time.");
+            setJoining(false); // was left true, leaving the button stuck
             return;
         }
 
         if (leagueInfo.isPrivate && password.trim() === '') {
             Alert.alert("Password Required", "This is a private league. Please enter the password to join.");
+            setJoining(false);
             return;
         }
 
@@ -57,12 +60,20 @@ export const JoinLeagueModal = ({
         }).then(() => {
             setJoining(false);
             Alert.alert("Success", "You have joined the league!");
+            // MB-024: ask about notifications HERE, not at first launch. The
+            // user now has a roster of films with release dates, so "remind me
+            // the day before" finally means something. iOS shows this prompt
+            // once ever, so the moment it is asked decides the answer.
+            void ensureNotificationPermissionAsync();
             reset();
             onUpdateSuccess();
         }).catch((err) => {
             setJoining(false);
             console.error(err);
-            Alert.alert("Error", "Could not join league. Please check your password and try again.");
+            // The API says what was wrong - a taken team name, a bad password,
+            // a league that filled up. Guessing "check your password" sent
+            // people to the one thing that often was not the problem (MB-017).
+            Alert.alert("Could Not Join", err?.message || "Please try again.");
         });
     };
 

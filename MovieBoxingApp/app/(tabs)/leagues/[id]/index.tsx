@@ -64,6 +64,8 @@ export default function LeagueDetails() {
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  // MB-021: why the league could not be loaded, shown with a retry.
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"teams" | "release" | "leaderboard" | "trades">("teams");
 
   const [otherTeam, setOtherTeam] = useState<LeagueTeam | null>(null);
@@ -122,21 +124,43 @@ export default function LeagueDetails() {
   const fetchLeagueData = async (showIndicator = true) => {
     if (showIndicator) setLoading(true);
     try {
-      // Promise.all ensures we fetch everything in parallel
-      const [info, schedule, rankings, trades] = await Promise.all([
+      // MB-021. This was Promise.all over four endpoints, so ONE of them
+      // failing - trade history, say - left leagueInfo null and the screen
+      // spinning for ever, with no retry. allSettled lets the league render
+      // from whatever arrived; only the league request itself is essential.
+      const [info, schedule, rankings, trades] = await Promise.allSettled([
         apiRequest<LeagueData>(`/leagues?id=${id}`),
         apiRequest<any[]>(`/leagues/release-order?id=${id}`),
         apiRequest<any[]>(`/leagues/leaderboard?id=${id}`),
         apiRequest<any[]>(`/trades/history?id=${id}`),
       ]);
-      setLeagueInfo(info);
-      setTeams(info.Teams || []);
-      setReleaseSchedule(schedule || []);
-      setLeaderboard(rankings || []);
-      setTradeHistory(trades || []);
-    } catch (err) {
-      console.error("Critical Data Fetch Error:", err);
-      Alert.alert("Technical Foul", "Could not load all league data.");
+
+      if (info.status === "fulfilled" && info.value) {
+        setLeagueInfo(info.value);
+        setTeams(info.value.Teams || []);
+        setLoadError(null);
+      } else {
+        const reason = info.status === "rejected" ? info.reason : null;
+        console.error("League fetch failed:", reason);
+        // Keep any data already on screen; only a first load with nothing to
+        // show falls through to the error state below.
+        setLoadError(reason?.message || "Could not load this league.");
+      }
+
+      // The rest are optional: an empty tab beats a dead screen.
+      setReleaseSchedule(schedule.status === "fulfilled" ? schedule.value || [] : []);
+      setLeaderboard(rankings.status === "fulfilled" ? rankings.value || [] : []);
+      setTradeHistory(trades.status === "fulfilled" ? trades.value || [] : []);
+
+      const missing = [
+        schedule.status === "rejected" && "release order",
+        rankings.status === "rejected" && "leaderboard",
+        trades.status === "rejected" && "trade history",
+      ].filter(Boolean);
+      if (missing.length > 0) {
+        // Deliberately not an Alert: pull-to-refresh would pop one every time.
+        console.warn(`League ${id} loaded without: ${missing.join(", ")}`);
+      }
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -146,7 +170,10 @@ export default function LeagueDetails() {
   const onRefresh = async () => {
     setRefreshing(true);
     fetchLeagueData(false);
-    await updateTeamPickNotifications(myTeam || ({} as LeagueTeam));
+    // MB-020: only reschedule when there IS a team here. This used to pass
+    // `{}`, which reached a blanket cancel and wiped every other league's
+    // reminders on a pull-to-refresh.
+    if (myTeam) await updateTeamPickNotifications(myTeam);
   };
 
   const handleBack = () => router.back();
@@ -219,12 +246,13 @@ export default function LeagueDetails() {
 
   const handleSearchMovies = async (query: string) => {
     try {
-      const results = await apiRequest<any[]>(`/movies/search?q=${query}`, {
+      // MB-022: encode the query - an unencoded "&" or "+" silently truncated
+      // or corrupted the search. The window and release preference come from
+      // the league server-side now, so they are no longer sent.
+      const results = await apiRequest<any[]>(`/movies/search?q=${encodeURIComponent(query)}`, {
         method: "POST",
         body: JSON.stringify({
-          StartDate: leagueInfo?.StartDate,
-          EndDate: leagueInfo?.EndDate,
-          LeagueId: id, // Pass LeagueId to check for existing owners
+          LeagueId: id, // also what populates OwnedBy
         }),
       });
       return results;
@@ -308,10 +336,34 @@ export default function LeagueDetails() {
     }, [sortedTeams, session?.user?.userId])
   );
 
-  if (loading || !leagueInfo) {
+  if (loading) {
     return (
       <View className="flex-1 bg-slate-950 items-center justify-center">
         <ActivityIndicator color="#dc2626" size="large" />
+      </View>
+    );
+  }
+
+  // MB-021. Nothing to show and the league request failed. This used to be the
+  // same branch as `loading`, so it span for ever instead of saying so.
+  if (!leagueInfo) {
+    return (
+      <View className="flex-1 bg-slate-950 items-center justify-center px-8">
+        <Text className="text-white font-black uppercase italic text-xl text-center">
+          Couldn&apos;t load this league
+        </Text>
+        <Text className="text-neutral-500 text-xs text-center mt-3 font-bold">
+          {loadError || "Something went wrong."}
+        </Text>
+        <TouchableOpacity
+          onPress={() => fetchLeagueData()}
+          className="bg-red-600 px-8 py-4 rounded-2xl mt-8"
+        >
+          <Text className="text-white font-black uppercase italic tracking-widest">Try Again</Text>
+        </TouchableOpacity>
+        <TouchableOpacity onPress={handleBack} className="mt-5">
+          <Text className="text-neutral-500 font-bold text-xs uppercase tracking-widest">Go Back</Text>
+        </TouchableOpacity>
       </View>
     );
   }
@@ -540,7 +592,7 @@ export default function LeagueDetails() {
             )}
           </View>
         }
-        renderItem={({ item: team, index, array }) => {
+        renderItem={({ item: team, index }) => {
           const isUser = team.OwnerUserId === Number(session?.user?.userId);
           const isBenchOpen = openBench.has(team.TeamId);
           const totalBoxOffice = (team.Picks || []).reduce(
@@ -550,7 +602,10 @@ export default function LeagueDetails() {
           const displaySlots = isBenchOpen ? TOTAL_SLOTS : STARTING_SLOTS;
 
           // Total items in list
-          const totalTeams = array ? array.length : teams.length;
+          // MB-030: this used to read `array` off the render info, which
+          // FlatList does not provide — it was always undefined, so this
+          // always was teams.length.
+          const totalTeams = teams.length;
 
           // Show ad after item 1 if single team, or after every 2nd team (index 1, 3, 5...)
           const shouldShowAd = totalTeams === 1 || (index + 1) % 2 === 0;
@@ -707,6 +762,9 @@ export default function LeagueDetails() {
           totalSlots={TOTAL_SLOTS}
           onSwap={handleSwapAction}
           searchMovies={handleSearchMovies}
+          // MB-010: the API only allows leaving before the draft starts. A
+          // finished league has HasDrafted set, so these two flags cover it.
+          canLeaveLeague={!leagueInfo.HasDrafted && !leagueInfo.IsDrafting}
         />
       )}
 
@@ -793,7 +851,7 @@ export default function LeagueDetails() {
               }}
               className="text-neutral-600 text-[10px] font-bold">
               <Text className="text-neutral-600 text-[10px] font-bold italic border-b border-neutral-600">
-                Visit {leagueInfo?.WinnerName}'s Profile
+                Visit {leagueInfo?.WinnerName}&apos;s Profile
               </Text>
             </TouchableOpacity>
           </View>

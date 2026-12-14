@@ -1,6 +1,15 @@
 import { type Request, type Response } from 'express';
 import { pool } from '../config/db.js';
-import { getMovieData, isProfane } from '../utils/helpers.js';
+import {
+    getMovieData,
+    isProfane,
+    declinePendingTradesForMovies,
+    leaguePhase,
+    phaseRefusal,
+    MAX_TEAMS_PER_LEAGUE,
+    TEAM_NAME_MIN_LENGTH,
+    TEAM_NAME_MAX_LENGTH,
+} from '../utils/helpers.js';
 import * as bcrypt from 'bcrypt';
 
 /**
@@ -119,11 +128,20 @@ export const createTeam = async (req: Request, res: Response) => {
         return res.status(400).send("Team name contains inappropriate language.");
     }
 
+    // MB-010. Team names had no length rules at all.
+    const trimmedName = String(TeamName).trim();
+    if (trimmedName.length < TEAM_NAME_MIN_LENGTH || trimmedName.length > TEAM_NAME_MAX_LENGTH) {
+        return res.status(400).send(
+            `Team name must be between ${TEAM_NAME_MIN_LENGTH} and ${TEAM_NAME_MAX_LENGTH} characters.`
+        );
+    }
+
     try {
-        // 3. Fetch league password hash to verify access
+        // 3. Fetch the league, its phase and its size
         const leagueQuery = `
-            SELECT "JoinPasswordHash" 
-            FROM "Leagues" 
+            SELECT "JoinPasswordHash", "IsDrafting", "HasDrafted", "LeagueWinnerId", "EndDate",
+                   (SELECT COUNT(1) FROM "Teams" WHERE "LeagueId" = $1) AS "TeamCount"
+            FROM "Leagues"
             WHERE "LeagueId" = $1
         `;
         const leagueResult = await pool.query(leagueQuery, [LeagueId]);
@@ -132,7 +150,23 @@ export const createTeam = async (req: Request, res: Response) => {
             return res.status(404).send("League not found.");
         }
 
-        const dbHash = leagueResult.rows[0].JoinPasswordHash;
+        const league = leagueResult.rows[0];
+
+        // MB-010. Joining was possible at ANY point. Joining while IsDrafting
+        // changes TotalTeams underneath pickMovie and breaks its snake-order
+        // maths; joining afterwards leaves a team with an empty roster that
+        // can never be filled.
+        const phase = leaguePhase(league);
+        if (phase !== 'open') {
+            return res.status(409).send(phaseRefusal(phase, 'join this league'));
+        }
+
+        const teamCount = Number(league.TeamCount ?? league.teamcount ?? 0);
+        if (teamCount >= MAX_TEAMS_PER_LEAGUE) {
+            return res.status(409).send(`This league is full (${MAX_TEAMS_PER_LEAGUE} teams).`);
+        }
+
+        const dbHash = league.JoinPasswordHash ?? league.joinpasswordhash ?? null;
 
         // 4. Verification Logic
         // If the league has a password (private), verify it
@@ -158,7 +192,7 @@ export const createTeam = async (req: Request, res: Response) => {
             RETURNING *;
         `;
 
-        const { rows } = await pool.query(insertQuery, [LeagueId, ownerUserId, TeamName]);
+        const { rows } = await pool.query(insertQuery, [LeagueId, ownerUserId, trimmedName]);
 
         if (rows.length > 0) {
             return res.status(201).json(rows[0]);
@@ -185,26 +219,75 @@ export const deleteTeam = async (req: Request, res: Response) => {
 
     // 2. Identify the user from our middleware
     const userId = req.user!.userId;
+    const numericTeamId = parseInt(teamId as string);
+
+    if (!Number.isInteger(numericTeamId)) {
+        return res.status(400).send("Team ID must be a number");
+    }
+
+    const client = await pool.connect();
 
     try {
-        // 3. Postgres Delete
-        // Note: rowCount is the Postgres equivalent of rowsAffected[0]
-        const query = `
-            DELETE FROM "Teams"
-            WHERE "TeamId" = $1 AND "OwnerUserId" = $2
-        `;
+        // 3. MB-010. Ownership AND phase. Leaving mid-draft changes TotalTeams
+        //    under pickMovie's snake-order maths; leaving mid-season removes a
+        //    rival from everyone else's standings, and takes that team's movies
+        //    out of the league for good.
+        const teamRes = await client.query(
+            `SELECT t."OwnerUserId", t."LeagueId",
+                    l."IsDrafting", l."HasDrafted", l."LeagueWinnerId", l."EndDate"
+             FROM "Teams" t
+             JOIN "Leagues" l ON t."LeagueId" = l."LeagueId"
+             WHERE t."TeamId" = $1`,
+            [numericTeamId]
+        );
 
-        const result = await pool.query(query, [parseInt(teamId as string), userId]);
+        if (teamRes.rows.length === 0) {
+            return res.status(404).send("Team not found");
+        }
 
-        if (result.rowCount && result.rowCount > 0) {
-            return res.status(200).send("Team deleted successfully");
-        } else {
-            // Either the team doesn't exist or the user doesn't own it
+        const team = teamRes.rows[0];
+
+        if (Number(team.OwnerUserId ?? team.owneruserid) !== userId) {
+            return res.status(403).send("Forbidden: You are not the owner of this team");
+        }
+
+        const phase = leaguePhase(team);
+        if (phase !== 'open') {
+            return res.status(409).send(phaseRefusal(phase, 'leave this league'));
+        }
+
+        // 4. "Teams" has no foreign keys pointing at it (confirmed against the
+        //    baseline schema), so nothing cascades and nothing errors — a plain
+        //    DELETE would silently orphan "TeamMovies" and "TradeProposals"
+        //    rows. In the open phase there should be neither, but clear them in
+        //    the same transaction rather than trusting that.
+        await client.query('BEGIN');
+
+        await client.query(
+            `UPDATE "TradeProposals" SET "Status" = 'Declined', "ProcessedAt" = NOW()
+             WHERE "Status" = 'Pending' AND ("ProposingTeamId" = $1 OR "TargetTeamId" = $1)`,
+            [numericTeamId]
+        );
+        await client.query('DELETE FROM "TeamMovies" WHERE "TeamId" = $1', [numericTeamId]);
+
+        const result = await client.query(
+            `DELETE FROM "Teams" WHERE "TeamId" = $1 AND "OwnerUserId" = $2`,
+            [numericTeamId, userId]
+        );
+
+        if (!result.rowCount) {
+            await client.query('ROLLBACK');
             return res.status(403).send("Forbidden: You are not the owner of this team or team not found");
         }
+
+        await client.query('COMMIT');
+        return res.status(200).send("Team deleted successfully");
     } catch (error) {
+        await client.query('ROLLBACK');
         console.error(`Error deleting team: ${error}`);
         return res.status(500).send("Internal server error");
+    } finally {
+        client.release();
     }
 };
 
@@ -343,34 +426,35 @@ export const replaceMovie = async (req: Request, res: Response) => {
         return res.status(400).send("Missing TeamId, TMDBId, or Slot.");
     }
 
+    // MB-013. Slot has to be a whole number before it is compared to the
+    // roster size below; "99" used to sail through and add an extra movie
+    // rather than replacing one.
+    const slotNumber = Number(Slot);
+    if (!Number.isInteger(slotNumber) || slotNumber < 1) {
+        return res.status(400).send("Slot must be a whole number of 1 or more.");
+    }
+
     const client = await pool.connect();
 
     try {
-        // 1. Resolve Incoming Movie
-        const movie = await getMovieData(TMDBId);
-        const internalMovieId = movie.MovieId || movie.movieid;
-
-        const today = new Date();
-        const incomingReleaseDate = new Date(movie.InternationalReleaseDate || movie.internationalreleasedate);
-
-        // Rule: Cannot sign a movie that has already released
-        if (incomingReleaseDate <= today) {
-            return res.status(400).send("Cannot sign a movie that has already premiered.");
-        }
-
-        // 2. Auth & League Context Check (Now fetching the occupant as well)
+        // 1. Auth & League Context Check (Now fetching the occupant as well).
+        //    This runs BEFORE the movie is resolved: getMovieData inserts the
+        //    TMDB record if it is new, so resolving first let anyone who could
+        //    reach the endpoint write rows into "Movies" for a team they do
+        //    not own. It also saves a TMDB call on a request that cannot win.
         const teamQuery = `
-            SELECT 
-                l."LeagueId", l."StartingNumber", l."StartDate", t."OwnerUserId",
-                m."Title" AS "OccupantTitle", 
+            SELECT
+                l."LeagueId", l."StartingNumber", l."BenchNumber", l."StartDate", t."OwnerUserId",
+                tm."MovieId" AS "OccupantMovieId",
+                m."Title" AS "OccupantTitle",
                 m."InternationalReleaseDate" AS "OccupantReleaseDate"
-            FROM "Teams" t 
-            JOIN "Leagues" l ON t."LeagueId" = l."LeagueId" 
+            FROM "Teams" t
+            JOIN "Leagues" l ON t."LeagueId" = l."LeagueId"
             LEFT JOIN "TeamMovies" tm ON t."TeamId" = tm."TeamId" AND tm."OrderDrafted" = $2
             LEFT JOIN "Movies" m ON tm."MovieId" = m."MovieId"
             WHERE t."TeamId" = $1
         `;
-        const teamRes = await client.query(teamQuery, [TeamId, Slot]);
+        const teamRes = await client.query(teamQuery, [TeamId, slotNumber]);
         const team = teamRes.rows[0];
 
         if (!team) return res.status(404).send("Team not found.");
@@ -381,7 +465,29 @@ export const replaceMovie = async (req: Request, res: Response) => {
 
         const leagueId = team.LeagueId || team.leagueid;
         const startingNumber = team.StartingNumber || team.startingnumber;
-        const IsStarting = Slot <= startingNumber;
+        const benchNumber = team.BenchNumber ?? team.benchnumber ?? 0;
+        const rosterSize = Number(startingNumber) + Number(benchNumber);
+
+        // MB-013. The upper bound, which the endpoint never had.
+        if (slotNumber > rosterSize) {
+            return res.status(400).send(
+                `Slot must be between 1 and ${rosterSize} for this league's roster.`
+            );
+        }
+
+        const IsStarting = slotNumber <= startingNumber;
+
+        // 2. Resolve Incoming Movie
+        const movie = await getMovieData(TMDBId);
+        const internalMovieId = movie.MovieId || movie.movieid;
+
+        const today = new Date();
+        const incomingReleaseDate = new Date(movie.InternationalReleaseDate || movie.internationalreleasedate);
+
+        // Rule: Cannot sign a movie that has already released
+        if (incomingReleaseDate <= today) {
+            return res.status(400).send("Cannot sign a movie that has already premiered.");
+        }
 
         // 3. Rule: Cannot replace a STARTING movie if it has already premiered
         if (IsStarting && team.OccupantReleaseDate) {
@@ -430,14 +536,22 @@ export const replaceMovie = async (req: Request, res: Response) => {
         // 6. Execute the Swap
         await client.query(
             'DELETE FROM "TeamMovies" WHERE "TeamId" = $1 AND "OrderDrafted" = $2',
-            [TeamId, Slot]
+            [TeamId, slotNumber]
         );
 
         const insertQuery = `
             INSERT INTO "TeamMovies" ("TeamId", "MovieId", "DateAdded", "IsStarting", "OrderDrafted", "LeagueId", "AcquisitionType")
             VALUES ($1, $2, NOW(), $3, $4, $5, $6)
         `;
-        await client.query(insertQuery, [TeamId, internalMovieId, IsStarting, Slot, leagueId, 'FREE_AGENT']);
+        await client.query(insertQuery, [TeamId, internalMovieId, IsStarting, slotNumber, leagueId, 'FREE_AGENT']);
+
+        // 7. MB-009. The outgoing movie just left this roster, so any pending
+        //    trade for it can never be honoured. Decline those now, in this
+        //    league only, rather than leaving them to fail at accept time.
+        const outgoingMovieId = Number(team.OccupantMovieId ?? team.occupantmovieid);
+        if (Number.isInteger(outgoingMovieId)) {
+            await declinePendingTradesForMovies(client, Number(leagueId), [outgoingMovieId]);
+        }
 
         await client.query('COMMIT');
         return res.status(200).send("Transaction Complete! Movie swapped.");
@@ -622,19 +736,36 @@ export const clearRosterSlot = async (req: Request, res: Response) => {
             return res.status(403).send("Only the league admin can clear slots.");
         }
 
-        // 2. Delete the record
+        await client.query('BEGIN');
+
+        // 2. Delete the record, keeping the movie that left the roster.
         const deleteResult = await client.query(
-            'DELETE FROM "TeamMovies" WHERE "TeamId" = $1 AND "OrderDrafted" = $2 AND "LeagueId" = $3',
+            `DELETE FROM "TeamMovies"
+             WHERE "TeamId" = $1 AND "OrderDrafted" = $2 AND "LeagueId" = $3
+             RETURNING "MovieId"`,
             [TeamId, OrderDrafted, LeagueId]
         );
 
         if (deleteResult.rowCount === 0) {
+            await client.query('ROLLBACK');
             return res.status(404).send("No movie found in that slot.");
         }
 
-        return res.status(200).json({ success: true, message: "Slot cleared successfully." });
+        // 3. MB-009. Pending trades for a movie that is no longer on a roster
+        //    can never be honoured, so decline them in the same transaction.
+        const removed = deleteResult.rows.map((r: any) => Number(r.MovieId ?? r.movieid));
+        const declined = await declinePendingTradesForMovies(client, Number(LeagueId), removed);
+
+        await client.query('COMMIT');
+
+        return res.status(200).json({
+            success: true,
+            message: "Slot cleared successfully.",
+            declinedTrades: declined,
+        });
 
     } catch (error: any) {
+        await client.query('ROLLBACK');
         console.error(`Clear Slot Error: ${error.message}`);
         return res.status(500).send("Internal server error.");
     } finally {

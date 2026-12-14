@@ -11,10 +11,10 @@ import {
     Image,
     Alert
 } from 'react-native';
-import { useRouter, Stack } from 'expo-router';
+import { useRouter, Stack, useLocalSearchParams } from 'expo-router';
 import { ChevronRight, AlertCircle, Check, Eye, EyeOff, User, Mail, Lock, ShieldCheck, RefreshCw } from 'lucide-react-native';
 import { useAuth } from '../../src/context/AuthContext';
-import { putRequest } from '../../src/api/client';
+import { putRequest, readBody } from '../../src/api/client';
 import { API_BASE } from '../../src/config';
 
 const BoxingGloveL = require('../../assets/images/boxingloveL.png');
@@ -34,18 +34,34 @@ export default function Register() {
     const router = useRouter();
     const { login, loginWithGoogle } = useAuth();
 
+    // MB-016. Login sends unverified accounts here with ?verifyUserId=<id>.
+    // Without it this screen's verify step was reachable only in the moments
+    // straight after registering, so anyone who closed the app before
+    // entering the code could never get in — registering again returns 409.
+    // googleUsername=1 arrives from the login screen when Google sign-in just
+    // created the account there (MB-018); `suggested` carries the placeholder
+    // username the API generated, so the field starts from something free.
+    const { verifyUserId, googleUsername, suggested } =
+        useLocalSearchParams<{ verifyUserId?: string; googleUsername?: string; suggested?: string }>();
+    const arrivedToVerify = typeof verifyUserId === 'string' && /^\d+$/.test(verifyUserId);
+    const arrivedToName = googleUsername === '1';
+
     // UI View States
-    const [needsVerification, setNeedsVerification] = useState(false);
-    const [needsGoogleUsername, setNeedsGoogleUsername] = useState(false);
+    const [needsVerification, setNeedsVerification] = useState(arrivedToVerify);
+    const [needsGoogleUsername, setNeedsGoogleUsername] = useState(arrivedToName);
     
     // Data States
     const [verificationCode, setVerificationCode] = useState('');
-    const [tempUserId, setTempUserId] = useState<number | null>(null);
+    const [tempUserId, setTempUserId] = useState<number | null>(
+        arrivedToVerify ? Number(verifyUserId) : null
+    );
     const [resendLoading, setResendLoading] = useState(false);
 
     const [formData, setFormData] = useState({
         name: '',
-        username: '',
+        // Arriving to pick a username after Google sign-in: start from the
+        // placeholder the API generated, which is already known to be free.
+        username: arrivedToName && typeof suggested === 'string' ? suggested : '',
         email: '',
         password: '',
         confirmPassword: ''
@@ -124,9 +140,13 @@ export default function Register() {
                     password: formData.password
                 })
             });
-            const data = await response.json();
+            // MB-017. This was response.json() on a body that was often plain
+            // text, so the parse threw and every validation error — taken
+            // username, profanity, bad format — surfaced as "The arena is
+            // unreachable." readBody copes with either shape.
+            const { data, message } = await readBody<any>(response);
             
-            if (response.ok) {
+            if (response.ok && data) {
                 if (data.requiresVerification) {
                     setTempUserId(data.userId);
                     setNeedsVerification(true);
@@ -134,7 +154,7 @@ export default function Register() {
                     await login(data.accessToken, data.refreshToken, data);
                 }
             } else {
-                setError(data.message || "Registration failed");
+                setError(message || "Registration failed");
             }
         } catch (err) {
             setError("The arena is unreachable.");
@@ -157,13 +177,13 @@ export default function Register() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ userId: tempUserId, code: verificationCode })
             });
-            const data = await response.json();
+            const { message } = await readBody<any>(response);
 
             if (response.ok) {
                 Alert.alert("Verified!", "Welcome to the MovieBoxing roster.");
                 router.replace('/login');
             } else {
-                setError(data.message || "Verification failed");
+                setError(message || "Verification failed");
             }
         } catch (err) {
             setError("Connection to referee lost.");
@@ -173,14 +193,23 @@ export default function Register() {
     };
 
     const handleResend = async () => {
+        // MB-015. This said "Sent!" whatever happened, because fetch does not
+        // throw on 404 and the route did not exist. It exists now, with a
+        // 60-second cooldown, so report what the server actually said.
         setResendLoading(true);
         try {
-            await fetch(`${API_BASE}/auth/resend-code`, {
+            const response = await fetch(`${API_BASE}/auth/resend-code`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ userId: tempUserId })
             });
-            Alert.alert("Sent!", "A new code is flying to your inbox.");
+            const { message } = await readBody<any>(response);
+
+            if (response.ok) {
+                Alert.alert("Sent!", message || "A new code is flying to your inbox.");
+            } else {
+                Alert.alert("Not Sent", message || "Could not resend code.");
+            }
         } catch (err) {
             Alert.alert("Error", "Could not resend code.");
         } finally {
@@ -192,14 +221,24 @@ export default function Register() {
         setIsGoogleSubmitting(true);
         setError(null);
         try {
-            const result = await loginWithGoogle() as any;
-            
-            // Assuming your auth context returns the user or a flag indicating a new account
-            if (result && (result.isNewUser || !result.username)) {
+            // MB-018. loginWithGoogle used to return void, so isNewUser was
+            // always undefined and this prompt never appeared: a new Google
+            // user was left with the placeholder username derived from their
+            // email address, with no way to be asked for a real one.
+            const result = await loginWithGoogle();
+
+            if (result.cancelled) return;
+
+            if (result.isNewUser) {
+                // Pre-fill with the placeholder the API generated, so the
+                // field is not empty and the suggestion is already free.
+                if (result.username) {
+                    setFormData(prev => ({ ...prev, username: result.username as string }));
+                }
                 setNeedsGoogleUsername(true);
-            } else {
-                // Normal login handling (redirect handled by context)
             }
+            // An existing user is simply signed in; the context's session
+            // change drives the redirect.
         } catch (err) {
             Alert.alert("Google Registration Failed", "Could not connect to Google services.");
         } finally {
@@ -360,7 +399,7 @@ export default function Register() {
                                 </View>
                                 <Text className="text-white font-black italic uppercase text-xl text-center">Pick Your Fighter Name</Text>
                                 <Text className="text-neutral-500 text-xs text-center mt-2 font-bold px-6">
-                                    You're almost in! Choose a unique username to represent you in the leagues.
+                                    You&apos;re almost in! Choose a unique username to represent you in the leagues.
                                 </Text>
                             </View>
 
@@ -480,16 +519,21 @@ export default function Register() {
 
                 <TouchableOpacity 
                     onPress={() => {
-                        if (needsVerification) setNeedsVerification(false);
+                        // Arrived from login to verify: there is no half-filled
+                        // register form behind this, so go back to login.
+                        if (arrivedToVerify || arrivedToName) router.replace('/login');
+                        else if (needsVerification) setNeedsVerification(false);
                         else if (needsGoogleUsername) setNeedsGoogleUsername(false);
                         else router.replace('/login');
                     }} 
                     className="mt-8 items-center"
                 >
                     <Text className="text-neutral-500 font-bold text-xs uppercase tracking-widest">
-                        {(needsVerification || needsGoogleUsername) ? "BACK TO REGISTER" : "ALREADY REGISTERED? "}
+                        {(arrivedToVerify || arrivedToName) ? "BACK TO " :
+                         (needsVerification || needsGoogleUsername) ? "BACK TO REGISTER" : "ALREADY REGISTERED? "}
                         <Text className="text-red-600 font-black italic underline">
-                            {(needsVerification || needsGoogleUsername) ? "CANCEL" : "LOGIN HERE"}
+                            {(arrivedToVerify || arrivedToName) ? "LOGIN" :
+                             (needsVerification || needsGoogleUsername) ? "CANCEL" : "LOGIN HERE"}
                         </Text>
                     </Text>
                 </TouchableOpacity>

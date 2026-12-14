@@ -1,4 +1,5 @@
 import { pool } from '../config/db.js';
+import { selectReleaseDates, toCalendarDateString } from '../utils/helpers.js';
 
 // Single-flight guard: the sync takes minutes, so never run two at once.
 let syncInProgress = false;
@@ -42,32 +43,27 @@ export async function syncMovieData() {
                     // TMDB nests the append_to_response inside the movie object
                     const releaseResults = movieData.release_dates?.results || [];
 
-                    // --- 1. INTERNATIONAL RELEASE CALCULATION ---
-                    // Filter for Premiere (2) or Theatrical (3) globally
-                    const internationalDates = releaseResults.flatMap((country: any) =>
-                        country.release_dates
-                            .filter((rd: any) => rd.type === 2 || rd.type === 3)
-                            .map((rd: any) => rd.release_date)
-                    );
-
-                    const internationalReleaseDateStr: string = internationalDates.length > 0
-                        ? internationalDates.sort((a: string, b: string) => new Date(a).getTime() - new Date(b).getTime())[0]
-                        : movieData.release_date || new Date().toISOString();
-
-                    // --- 2. US RELEASE CALCULATION ---
-                    const usEntry = releaseResults.find((r: any) => r.iso_3166_1 === 'US');
+                    // MB-022: one shared selector. This used to fall back
+                    // differently from getMovieData and from search, so the
+                    // nightly sync could quietly move a film's date onto a
+                    // different answer than the one it was drafted under.
+                    const picked = selectReleaseDates(releaseResults, movieData.release_date);
+                    const internationalReleaseDateStr: string =
+                        picked.internationalReleaseDate || new Date().toISOString();
                     const usReleaseDateStr: string =
-                        usEntry?.release_dates.find((rd: any) => rd.type === 3)?.release_date
-                        || usEntry?.release_dates[0]?.release_date
-                        || internationalReleaseDateStr;
+                        picked.usReleaseDate || internationalReleaseDateStr;
 
                     // --- 3. CHANGE DETECTION ---
                     const dbUSDateRaw = movie.USReleaseDate || new Date(0).toISOString();
                     const dbINTLDateRaw = movie.InternationalReleaseDate || new Date(0).toISOString();
-                    const dbUSDate = new Date(dbUSDateRaw).toISOString().split('T')[0];
-                    const dbINTLDate = new Date(dbINTLDateRaw).toISOString().split('T')[0];
-                    const tmdbUSDate = new Date(usReleaseDateStr).toISOString().split('T')[0];
-                    const tmdbINTLDate = new Date(internationalReleaseDateStr).toISOString().split('T')[0];
+                    // MB-022: compare calendar days through the same helper the
+                    // write uses, so "changed" cannot mean "the timezone moved
+                    // it". These four lines used to do their own conversion and
+                    // were a day out for any positive UTC offset.
+                    const dbUSDate = toCalendarDateString(dbUSDateRaw);
+                    const dbINTLDate = toCalendarDateString(dbINTLDateRaw);
+                    const tmdbUSDate = toCalendarDateString(usReleaseDateStr);
+                    const tmdbINTLDate = toCalendarDateString(internationalReleaseDateStr);
 
                     const hasBoxOfficeChanged = Number(movieData.revenue) !== Number(movie.BoxOffice || movie.boxoffice);
                     const hasUSReleaseDateChanged = tmdbUSDate !== dbUSDate;
@@ -95,8 +91,13 @@ export async function syncMovieData() {
 
                         await pool.query(query, [
                             newRevenue,
-                            new Date(usReleaseDateStr), // DB driver handles Date objects
-                            new Date(internationalReleaseDateStr),
+                            // MB-022: the old comment here claimed "DB driver
+                            // handles Date objects". It does, but for a `date`
+                            // column it takes the LOCAL calendar day, so this
+                            // wrote every date a day early whenever the process
+                            // clock was behind UTC.
+                            toCalendarDateString(usReleaseDateStr),
+                            toCalendarDateString(internationalReleaseDateStr),
                             newPosterUrl,
                             newTitle,
                             movie.TMDBId || movie.tmdbid

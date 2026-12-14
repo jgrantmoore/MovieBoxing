@@ -107,7 +107,32 @@ export default function Privacy() {
                             </View>
                         </View>
 
-                        {/* Section 5 */}
+                        {/* Section 5 — MB-023. Says what deletion actually
+                            does, including the part people would otherwise be
+                            surprised by: the teams stay. */}
+                        <View className="mb-10">
+                            <Text className="text-2xl font-black uppercase italic text-red-600 mb-3 tracking-tight">
+                                5. Closing Your Account
+                            </Text>
+                            <Text className="text-neutral-300 leading-6 mb-4">
+                                You can close your account yourself at any time, from{' '}
+                                <Text className="text-white font-bold">Settings → Close Account</Text>.
+                                No email to us is required.
+                            </Text>
+                            <View className="space-y-4 pl-2">
+                                <Text className="text-neutral-400 text-xs leading-5">
+                                    <Text className="text-white font-bold">• What we remove:</Text> your email address, your username, your display name and your password. You are signed out on every device and cannot sign in again.
+                                </Text>
+                                <Text className="text-neutral-400 text-xs leading-5">
+                                    <Text className="text-white font-bold">• What stays, and why:</Text> the teams and movie picks you made remain in their leagues under a former-player name. Removing them would change the standings and take movies off the board for the other players in those leagues, who have not left.
+                                </Text>
+                                <Text className="text-neutral-400 text-xs leading-5">
+                                    <Text className="text-white font-bold">• Support messages:</Text> any message you sent us is kept, with the link to your account removed.
+                                </Text>
+                            </View>
+                        </View>
+
+                        {/* Section 6 */}
                         <View className="pt-8 border-t border-neutral-800">
                             <Text className="text-xl font-bold text-white mb-2 italic uppercase">Questions?</Text>
                             <Text className="text-neutral-500 text-xs leading-5">

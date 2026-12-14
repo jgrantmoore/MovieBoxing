@@ -3,7 +3,7 @@ import { View, Text, TouchableOpacity } from 'react-native';
 import { TooltipProps } from 'rn-tourguide';
 import { tutorialScrollBridge } from '../utils/tutorialScrollBridge';
 
-export const TutorialTooltip = forwardRef<View, TooltipProps>((props, ref) => {
+export const TutorialTooltip = forwardRef<View, TooltipProps>(function TutorialTooltip(props, ref) {
     const {
         isFirstStep,
         isLastStep,

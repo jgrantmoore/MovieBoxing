@@ -1,5 +1,7 @@
 import { type Request, type Response } from 'express';
 import { pool } from '../config/db.js';
+import { notifyTradeOffered } from '../services/notificationService.js';
+import { declinePendingTradesForMovies } from '../utils/helpers.js';
 
 /**
  * Create Trade Proposal
@@ -74,6 +76,13 @@ export const createTrade = async (req: Request, res: Response) => {
 
         const { rows } = await pool.query(insertQuery, [ProposingTeamId, TargetTeamId, OfferedMovieId, RequestedMovieId, Incentive || null]);
 
+        // MB-050: tell the other side. Deliberately NOT awaited - the proposer
+        // is waiting on this response and should not also wait on a round trip
+        // to Expo. notifyTradeOffered swallows its own errors, so this cannot
+        // become an unhandled rejection, and a failed push must never turn a
+        // successfully recorded trade into an error.
+        void notifyTradeOffered(Number(rows[0].TradeId ?? rows[0].tradeid));
+
         return res.status(201).json(rows[0]);
     } catch (error) {
         console.error(`Error proposing trade: ${error}`);
@@ -96,9 +105,12 @@ export const acceptTrade = async (req: Request, res: Response) => {
         await client.query('BEGIN');
 
         const tradeQuery = `
-            SELECT t.*, l."StartDate", l."EndDate", team."OwnerUserId" as "TargetOwnerId"
+            SELECT t.*, l."StartDate", l."EndDate", l."LeagueId",
+                   team."OwnerUserId" as "TargetOwnerId",
+                   proposer."LeagueId" AS "ProposerLeagueId"
             FROM "TradeProposals" t
             JOIN "Teams" team ON t."TargetTeamId" = team."TeamId"
+            JOIN "Teams" proposer ON t."ProposingTeamId" = proposer."TeamId"
             JOIN "Leagues" l ON team."LeagueId" = l."LeagueId"
             WHERE t."TradeId" = $1 AND t."Status" = 'Pending';
         `;
@@ -122,9 +134,70 @@ export const acceptTrade = async (req: Request, res: Response) => {
             return res.status(403).send("Trades cannot be accepted outside of active league dates.");
         }
 
-        // ATOMIC SWAP
-        await client.query(`UPDATE "TeamMovies" SET "MovieId" = $1 WHERE "TeamId" = $2 AND "MovieId" = $3`, [trade.RequestedMovieId, trade.ProposingTeamId, trade.OfferedMovieId]);
-        await client.query(`UPDATE "TeamMovies" SET "MovieId" = $1 WHERE "TeamId" = $2 AND "MovieId" = $3`, [trade.OfferedMovieId, trade.TargetTeamId, trade.RequestedMovieId]);
+        const leagueId = Number(trade.LeagueId);
+
+        // The two teams must still be in the same league. createTrade checks
+        // this, but nothing stops the rosters changing in between.
+        if (Number(trade.ProposerLeagueId) !== leagueId) {
+            await client.query('ROLLBACK');
+            return res.status(409).send("The teams in this trade are no longer in the same league.");
+        }
+
+        // MB-009. Re-verify ownership AT ACCEPT TIME, under a row lock.
+        // Nothing did this before: if the proposer had since dropped the
+        // offered movie (free agency, or a slot the admin cleared), the first
+        // UPDATE matched no rows, the second still ran, and the movie ended up
+        // on both teams. Locking both rows also serialises two accepts racing.
+        const lockRes = await client.query(
+            `
+            SELECT "TeamId", "MovieId"
+            FROM "TeamMovies"
+            WHERE "LeagueId" = $5
+              AND (("TeamId" = $1 AND "MovieId" = $2) OR ("TeamId" = $3 AND "MovieId" = $4))
+            FOR UPDATE
+            `,
+            [trade.ProposingTeamId, trade.OfferedMovieId, trade.TargetTeamId, trade.RequestedMovieId, leagueId]
+        );
+
+        const holds = (teamId: number, movieId: number) =>
+            lockRes.rows.some(
+                (r: any) => Number(r.TeamId ?? r.teamid) === Number(teamId)
+                         && Number(r.MovieId ?? r.movieid) === Number(movieId)
+            );
+
+        if (!holds(trade.ProposingTeamId, trade.OfferedMovieId) ||
+            !holds(trade.TargetTeamId, trade.RequestedMovieId)) {
+            // Stale proposal: decline it rather than leave it pending forever.
+            await client.query(
+                `UPDATE "TradeProposals" SET "Status" = 'Declined', "ProcessedAt" = NOW() WHERE "TradeId" = $1`,
+                [TradeId]
+            );
+            await client.query('COMMIT');
+            return res.status(409).send("One of the teams no longer owns the movie in this trade. The proposal has been declined.");
+        }
+
+        // ATOMIC SWAP. Each UPDATE must touch exactly one row; anything else
+        // means the roster moved under us, so give up on the whole thing.
+        //
+        // Two UPDATEs, not delete-and-insert: between them the requested movie
+        // sits on both teams, which only survives because
+        // UQ_TeamMovies_League_Movie is DEFERRABLE INITIALLY DEFERRED.
+        const swapOne = await client.query(
+            `UPDATE "TeamMovies" SET "MovieId" = $1 WHERE "TeamId" = $2 AND "MovieId" = $3`,
+            [trade.RequestedMovieId, trade.ProposingTeamId, trade.OfferedMovieId]
+        );
+        const swapTwo = await client.query(
+            `UPDATE "TeamMovies" SET "MovieId" = $1 WHERE "TeamId" = $2 AND "MovieId" = $3`,
+            [trade.OfferedMovieId, trade.TargetTeamId, trade.RequestedMovieId]
+        );
+
+        if (swapOne.rowCount !== 1 || swapTwo.rowCount !== 1) {
+            await client.query('ROLLBACK');
+            console.error(
+                `Trade ${TradeId} swap touched ${swapOne.rowCount}/${swapTwo.rowCount} rows, expected 1/1`
+            );
+            return res.status(409).send("The rosters changed while this trade was being accepted. Nothing was moved.");
+        }
 
         // Updated UPDATE to 'Accepted'
         await client.query(
@@ -132,14 +205,14 @@ export const acceptTrade = async (req: Request, res: Response) => {
             [TradeId]
         );
 
-        // Auto-cancel conflicting trades as 'Declined'
-        await client.query(
-            `UPDATE "TradeProposals" 
-             SET "Status" = 'Declined', "ProcessedAt" = NOW()
-             WHERE "TradeId" != $1 
-             AND "Status" = 'Pending' 
-             AND ("OfferedMovieId" IN ($2, $3) OR "RequestedMovieId" IN ($2, $3))`,
-            [TradeId, trade.OfferedMovieId, trade.RequestedMovieId]
+        // Auto-decline the other pending trades for these two movies — in THIS
+        // league only. The old query matched "MovieId" alone, so accepting a
+        // trade here declined unrelated proposals in every other league.
+        await declinePendingTradesForMovies(
+            client,
+            leagueId,
+            [Number(trade.OfferedMovieId), Number(trade.RequestedMovieId)],
+            Number(TradeId)
         );
 
         await client.query('COMMIT');
