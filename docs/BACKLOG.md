@@ -184,6 +184,8 @@ Status markers:
 | **◐** | partly done, see the item for what is left |
 | *(none)* | not started |
 
+**Ordered by priority, highest first, then by ID.** Where a priority was re-rated the live value wins, so MB-049 (`~~P2~~ **P0**`) sorts as P0; a struck priority with no replacement is a closed item and keeps its original place.
+
 A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and some carry a deploy-order constraint (MB-014 in particular) — read the item before shipping it. As of 2026-12-09 the app is TestFlight-only, so MB-014's ordering constraint is informational rather than blocking; it becomes real at the first public release.
 
 | ID | Pri | Area | Package | Title | Effort |
@@ -197,7 +199,6 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-007 ✅ | P0 | Security | Web | TMDB bearer token hard-coded in client pages (rotate) | S |
 | MB-008 ✅ | P0 | Security | API | Public ops/test endpoints (box-office sync, snapshot, profanity) | S |
 | MB-047 ✅ | P0 | Security | API | Google ID tokens accepted from any OAuth client (account takeover) | S |
-| MB-048 🟡 | P1 | Data integrity | API | No unique constraint on `Users.Email` / `Users.Username` | M |
 | MB-049 🟡 | ~~P2~~ **P0** | Security | API | `login` resolved email OR username and trusted `rows[0]` (was still exploitable) | S |
 | MB-009 🟡 | P1 | Data integrity | API | Trade accept didn't re-verify ownership; auto-decline crossed leagues | M |
 | MB-010 🟡 | P1 | Data integrity | API+Mobile | Teams could join or leave mid-draft/season; roster settings editable after draft | M |
@@ -218,15 +219,8 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-025 🟡 | P1 | Bug | Web | Access token never refreshed → logout every ~15 min; Google sign-in broken | M |
 | MB-026 🟡 | P1 | Security | API | No rate limiting; CORS `*`; unauthenticated socket rooms | M |
 | MB-027 🟡 | P1 | Security | All | Dependency advisories (API at 0; mobile has no available fix, web majors in MB-054) | M |
-| MB-050 🟡 | P2 | Feature | API+Mobile | Server push notifications: release reminders, trade offers, draft turns | M |
-| MB-051 | P2 | Security | API | No per-account lockout or captcha; rate limiting alone is not a brute-force defence | M |
+| MB-048 🟡 | P1 | Data integrity | API | No unique constraint on `Users.Email` / `Users.Username` | M |
 | MB-052 ✅ | ~~P1~~ | Security | API | A private league is readable by anyone - **intended**, closed 2026-12-09 | - |
-| MB-053 | P3 | Bug | API | A film with no known release date is recorded as released today | S |
-| MB-054 | P4 | Chore | Web | Deferred web work: parity with mobile, verify flow, shared types, lint backlog | L |
-| MB-055 | P3 | Feature | API | Account deletion: admin handover, movies back to the pool, deletion during a draft | M |
-| MB-056 | P2 | Release | Mobile+API | No minimum-version gate: old builds cannot be told to update, and cannot be reached at all | M |
-| MB-057 | P3 | Chore | API | Push follow-ups: no receipts job, `NotificationLog` unbounded, no per-recipient throttle | S |
-| MB-058 ✅ | ~~P4~~ | Infra | All | `www.movieboxing.com` had no DNS record - fixed 2026-12-13, redirects to the apex | S |
 | MB-028 | P2 | Quality | API | Hard-coded "user 7" restrictions and personal names in prod code | S |
 | MB-029 | P2 | Infra | API | No schema/migrations in repo; add DB constraints | L |
 | MB-030 ◐ | P2 | Infra | All | No tests or CI; TypeScript and lint errors (CI + mobile green; **web lint and API tests left**) | L |
@@ -242,10 +236,18 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-040 | P2 | Bug | API | Inconsistent release date (US vs international) across endpoints | S |
 | MB-041 | P2 | Security | Web | Admin page gated client-side by a hard-coded email; refresh token sent to browser | S |
 | MB-042 | P2 | Product | Web | Decide the web app's future (maintain parity vs retire) | S |
+| MB-050 🟡 | P2 | Feature | API+Mobile | Server push notifications: release reminders, trade offers, draft turns | M |
+| MB-051 | P2 | Security | API | No per-account lockout or captcha; rate limiting alone is not a brute-force defence | M |
+| MB-056 | P2 | Release | Mobile+API | No minimum-version gate: old builds cannot be told to update, and cannot be reached at all | M |
 | MB-043 | P3 | Cleanup | All | Dead code and unused routes/helpers | S |
 | MB-044 | P3 | Cleanup | Mobile | Unused dependencies and `app.json` tidy-up | S |
 | MB-045 | P3 | Docs | Repo | Template READMEs; stale `AGENTS.md` | S |
-| MB-046 | P3 | Cleanup | API | Column-casing fallbacks (`row.Foo || row.foo`) everywhere | M |
+| MB-046 | P3 | Cleanup | API | Column-casing fallbacks (`row.Foo \|\| row.foo`) everywhere | M |
+| MB-053 | P3 | Bug | API | A film with no known release date is recorded as released today | S |
+| MB-055 | P3 | Feature | API | Account deletion: admin handover, movies back to the pool, deletion during a draft | M |
+| MB-057 | P3 | Chore | API | Push follow-ups: no receipts job, `NotificationLog` unbounded, no per-recipient throttle | S |
+| MB-054 | P4 | Chore | Web | Deferred web work: parity with mobile, verify flow, shared types, lint backlog | L |
+| MB-058 ✅ | ~~P4~~ | Infra | All | `www.movieboxing.com` had no DNS record - fixed 2026-12-13, redirects to the apex | S |
 
 ## 3. Item details
 
