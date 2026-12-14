@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.typecheck.json"
   },
   "dependencies": {
-    "@auth/core": "^0.34.3",
+    "@auth/core": "^0.41.3",
     "@hello-pangea/dnd": "^18.0.1",
     "@microsoft/signalr": "^10.0.0",
     "framer-motion": "^12.38.0",
