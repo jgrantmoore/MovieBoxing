@@ -24,7 +24,7 @@
     "dotenv": "^17.4.1",
     "express": "^5.2.1",
     "express-rate-limit": "^8.7.5",
-    "glin-profanity": "^3.3.0",
+    "glin-profanity": "^4.0.1",
     "google-auth-library": "^10.6.2",
     "jsonwebtoken": "^9.0.3",
     "node-cron": "^4.2.1",
