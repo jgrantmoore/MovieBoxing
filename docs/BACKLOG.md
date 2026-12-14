@@ -186,6 +186,8 @@ Status markers:
 
 **Ordered by priority, highest first, then by ID.** Where a priority was re-rated the live value wins, so MB-049 (`~~P2~~ **P0**`) sorts as P0; a struck priority with no replacement is a closed item and keeps its original place.
 
+**Everything that was 🟡 shipped to production on 2026-12-13.** `develop` merged to `main` as `afe4b46`, Railway deployed it, and the new routes answer (`POST /api/user/push-token` returns 401 rather than 404). Migration 003 had been applied beforehand. That cleared 21 markers at once, including MB-049, the P0 that had been written and waiting since 2026-12-09.
+
 A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and some carry a deploy-order constraint (MB-014 in particular) — read the item before shipping it. As of 2026-12-09 the app is TestFlight-only, so MB-014's ordering constraint is informational rather than blocking; it becomes real at the first public release.
 
 | ID | Pri | Area | Package | Title | Effort |
@@ -199,27 +201,27 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-007 ✅ | P0 | Security | Web | TMDB bearer token hard-coded in client pages (rotate) | S |
 | MB-008 ✅ | P0 | Security | API | Public ops/test endpoints (box-office sync, snapshot, profanity) | S |
 | MB-047 ✅ | P0 | Security | API | Google ID tokens accepted from any OAuth client (account takeover) | S |
-| MB-049 🟡 | ~~P2~~ **P0** | Security | API | `login` resolved email OR username and trusted `rows[0]` (was still exploitable) | S |
-| MB-009 🟡 | P1 | Data integrity | API | Trade accept didn't re-verify ownership; auto-decline crossed leagues | M |
-| MB-010 🟡 | P1 | Data integrity | API+Mobile | Teams could join or leave mid-draft/season; roster settings editable after draft | M |
-| MB-011 🟡 | P1 | Bug | API | League winner disagreed with the leaderboard; missed cron = league never ended | M |
-| MB-012 🟡 | P1 | Security | API | `updateLeague` returned the join-password hash | S |
-| MB-013 🟡 | P1 | Bug | API | Free-agent `Slot` was unbounded (roster could exceed its size) | S |
-| MB-014 🟡 | P1 | Security | API+Mobile | Profile update: no current password, no username validation, no session revocation | M |
-| MB-015 🟡 | P1 | Bug | API+Mobile | Mobile called nonexistent endpoints (`/auth/resend-code`, `/user/save-push-token`) | M |
-| MB-016 🟡 | P1 | Bug | Mobile | Unverified users were stuck with no path to verify or resend | S |
-| MB-017 🟡 | P1 | Bug | API+Mobile | Register screen showed "arena is unreachable" for every validation error | S |
-| MB-018 🟡 | P1 | Bug | Mobile | Google new-user username prompt never showed | S |
-| MB-019 🟡 | P1 | Bug | Mobile | Auth failure left app "logged in" without tokens; 5xx on refresh logged users out | S |
-| MB-020 🟡 | P1 | Bug | Mobile | Release reminders are cancelled for every team except the last one viewed | S |
-| MB-021 🟡 | P1 | Bug | Mobile | League screen spins forever if any one of 4 requests fails | S |
-| MB-022 🟡 | P1 | Bug | API+clients | Movie search ignores league release-date preference | M |
-| MB-023 🟡 | P1 | Release | API+Mobile | No in-app account deletion (App Store guideline 5.1.1(v)) | M |
+| MB-049 ✅ | ~~P2~~ **P0** | Security | API | `login` resolved email OR username and trusted `rows[0]` (was still exploitable) | S |
+| MB-009 ✅ | P1 | Data integrity | API | Trade accept didn't re-verify ownership; auto-decline crossed leagues | M |
+| MB-010 ✅ | P1 | Data integrity | API+Mobile | Teams could join or leave mid-draft/season; roster settings editable after draft | M |
+| MB-011 ✅ | P1 | Bug | API | League winner disagreed with the leaderboard; missed cron = league never ended | M |
+| MB-012 ✅ | P1 | Security | API | `updateLeague` returned the join-password hash | S |
+| MB-013 ✅ | P1 | Bug | API | Free-agent `Slot` was unbounded (roster could exceed its size) | S |
+| MB-014 ✅ | P1 | Security | API+Mobile | Profile update: no current password, no username validation, no session revocation | M |
+| MB-015 ✅ | P1 | Bug | API+Mobile | Mobile called nonexistent endpoints (`/auth/resend-code`, `/user/save-push-token`) | M |
+| MB-016 ✅ | P1 | Bug | Mobile | Unverified users were stuck with no path to verify or resend | S |
+| MB-017 ✅ | P1 | Bug | API+Mobile | Register screen showed "arena is unreachable" for every validation error | S |
+| MB-018 ✅ | P1 | Bug | Mobile | Google new-user username prompt never showed | S |
+| MB-019 ✅ | P1 | Bug | Mobile | Auth failure left app "logged in" without tokens; 5xx on refresh logged users out | S |
+| MB-020 ✅ | P1 | Bug | Mobile | Release reminders are cancelled for every team except the last one viewed | S |
+| MB-021 ✅ | P1 | Bug | Mobile | League screen spins forever if any one of 4 requests fails | S |
+| MB-022 ✅ | P1 | Bug | API+clients | Movie search ignores league release-date preference | M |
+| MB-023 ✅ | P1 | Release | API+Mobile | No in-app account deletion (App Store guideline 5.1.1(v)) | M |
 | MB-024 ◐ | P1 | Release | Mobile | AdMob: no UMP/GDPR consent; permission prompts on launch (Android app ID parked) | M |
-| MB-025 🟡 | P1 | Bug | Web | Access token never refreshed → logout every ~15 min; Google sign-in broken | M |
-| MB-026 🟡 | P1 | Security | API | No rate limiting; CORS `*`; unauthenticated socket rooms | M |
-| MB-027 🟡 | P1 | Security | All | Dependency advisories (API at 0; mobile has no available fix, web majors in MB-054) | M |
-| MB-048 🟡 | P1 | Data integrity | API | No unique constraint on `Users.Email` / `Users.Username` | M |
+| MB-025 ✅ | P1 | Bug | Web | Access token never refreshed → logout every ~15 min; Google sign-in broken | M |
+| MB-026 ✅ | P1 | Security | API | No rate limiting; CORS `*`; unauthenticated socket rooms | M |
+| MB-027 ✅ | P1 | Security | All | Dependency advisories (API at 0; mobile has no available fix, web majors in MB-054) | M |
+| MB-048 ✅ | P1 | Data integrity | API | No unique constraint on `Users.Email` / `Users.Username` | M |
 | MB-052 ✅ | ~~P1~~ | Security | API | A private league is readable by anyone - **intended**, closed 2026-12-09 | - |
 | MB-059 | P1 | Release | API+Mobile | No password reset: a forgotten password locks the account out permanently | M |
 | MB-028 | P2 | Quality | API | Hard-coded "user 7" restrictions and personal names in prod code | S |
@@ -237,7 +239,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-040 | P2 | Bug | API | Inconsistent release date (US vs international) across endpoints | S |
 | MB-041 | P2 | Security | Web | Admin page gated client-side by a hard-coded email; refresh token sent to browser | S |
 | MB-042 | P2 | Product | Web | Decide the web app's future (maintain parity vs retire) | S |
-| MB-050 🟡 | P2 | Feature | API+Mobile | Server push notifications: release reminders, trade offers, draft turns | M |
+| MB-050 ✅ | P2 | Feature | API+Mobile | Server push notifications: release reminders, trade offers, draft turns | M |
 | MB-051 | P2 | Security | API | No per-account lockout or captcha; rate limiting alone is not a brute-force defence | M |
 | MB-056 | P2 | Release | Mobile+API | No minimum-version gate: old builds cannot be told to update, and cannot be reached at all | M |
 | MB-043 | P3 | Cleanup | All | Dead code and unused routes/helpers | S |
