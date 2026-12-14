@@ -12,7 +12,6 @@
     "newArchEnabled": true,
     "jsEngine": "hermes",
     "ios": {
-      "buildNumber": "1.2.0",
       "config": {
         "usesNonExemptEncryption": false
       },

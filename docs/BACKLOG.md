@@ -186,6 +186,8 @@ Status markers:
 
 **Ordered by priority, highest first, then by ID.** Where a priority was re-rated the live value wins, so MB-049 (`~~P2~~ **P0**`) sorts as P0; a struck priority with no replacement is a closed item and keeps its original place.
 
+**Everything that was 🟡 shipped to production on 2026-12-13.** `develop` merged to `main` as `afe4b46`, Railway deployed it, and the new routes answer (`POST /api/user/push-token` returns 401 rather than 404). Migration 003 had been applied beforehand. That cleared 21 markers at once, including MB-049, the P0 that had been written and waiting since 2026-12-09.
+
 A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and some carry a deploy-order constraint (MB-014 in particular) — read the item before shipping it. As of 2026-12-09 the app is TestFlight-only, so MB-014's ordering constraint is informational rather than blocking; it becomes real at the first public release.
 
 | ID | Pri | Area | Package | Title | Effort |
@@ -199,27 +201,27 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-007 ✅ | P0 | Security | Web | TMDB bearer token hard-coded in client pages (rotate) | S |
 | MB-008 ✅ | P0 | Security | API | Public ops/test endpoints (box-office sync, snapshot, profanity) | S |
 | MB-047 ✅ | P0 | Security | API | Google ID tokens accepted from any OAuth client (account takeover) | S |
-| MB-049 🟡 | ~~P2~~ **P0** | Security | API | `login` resolved email OR username and trusted `rows[0]` (was still exploitable) | S |
-| MB-009 🟡 | P1 | Data integrity | API | Trade accept didn't re-verify ownership; auto-decline crossed leagues | M |
-| MB-010 🟡 | P1 | Data integrity | API+Mobile | Teams could join or leave mid-draft/season; roster settings editable after draft | M |
-| MB-011 🟡 | P1 | Bug | API | League winner disagreed with the leaderboard; missed cron = league never ended | M |
-| MB-012 🟡 | P1 | Security | API | `updateLeague` returned the join-password hash | S |
-| MB-013 🟡 | P1 | Bug | API | Free-agent `Slot` was unbounded (roster could exceed its size) | S |
-| MB-014 🟡 | P1 | Security | API+Mobile | Profile update: no current password, no username validation, no session revocation | M |
-| MB-015 🟡 | P1 | Bug | API+Mobile | Mobile called nonexistent endpoints (`/auth/resend-code`, `/user/save-push-token`) | M |
-| MB-016 🟡 | P1 | Bug | Mobile | Unverified users were stuck with no path to verify or resend | S |
-| MB-017 🟡 | P1 | Bug | API+Mobile | Register screen showed "arena is unreachable" for every validation error | S |
-| MB-018 🟡 | P1 | Bug | Mobile | Google new-user username prompt never showed | S |
-| MB-019 🟡 | P1 | Bug | Mobile | Auth failure left app "logged in" without tokens; 5xx on refresh logged users out | S |
-| MB-020 🟡 | P1 | Bug | Mobile | Release reminders are cancelled for every team except the last one viewed | S |
-| MB-021 🟡 | P1 | Bug | Mobile | League screen spins forever if any one of 4 requests fails | S |
-| MB-022 🟡 | P1 | Bug | API+clients | Movie search ignores league release-date preference | M |
-| MB-023 🟡 | P1 | Release | API+Mobile | No in-app account deletion (App Store guideline 5.1.1(v)) | M |
+| MB-049 ✅ | ~~P2~~ **P0** | Security | API | `login` resolved email OR username and trusted `rows[0]` (was still exploitable) | S |
+| MB-009 ✅ | P1 | Data integrity | API | Trade accept didn't re-verify ownership; auto-decline crossed leagues | M |
+| MB-010 ✅ | P1 | Data integrity | API+Mobile | Teams could join or leave mid-draft/season; roster settings editable after draft | M |
+| MB-011 ✅ | P1 | Bug | API | League winner disagreed with the leaderboard; missed cron = league never ended | M |
+| MB-012 ✅ | P1 | Security | API | `updateLeague` returned the join-password hash | S |
+| MB-013 ✅ | P1 | Bug | API | Free-agent `Slot` was unbounded (roster could exceed its size) | S |
+| MB-014 ✅ | P1 | Security | API+Mobile | Profile update: no current password, no username validation, no session revocation | M |
+| MB-015 ✅ | P1 | Bug | API+Mobile | Mobile called nonexistent endpoints (`/auth/resend-code`, `/user/save-push-token`) | M |
+| MB-016 ✅ | P1 | Bug | Mobile | Unverified users were stuck with no path to verify or resend | S |
+| MB-017 ✅ | P1 | Bug | API+Mobile | Register screen showed "arena is unreachable" for every validation error | S |
+| MB-018 ✅ | P1 | Bug | Mobile | Google new-user username prompt never showed | S |
+| MB-019 ✅ | P1 | Bug | Mobile | Auth failure left app "logged in" without tokens; 5xx on refresh logged users out | S |
+| MB-020 ✅ | P1 | Bug | Mobile | Release reminders are cancelled for every team except the last one viewed | S |
+| MB-021 ✅ | P1 | Bug | Mobile | League screen spins forever if any one of 4 requests fails | S |
+| MB-022 ✅ | P1 | Bug | API+clients | Movie search ignores league release-date preference | M |
+| MB-023 ✅ | P1 | Release | API+Mobile | No in-app account deletion (App Store guideline 5.1.1(v)) | M |
 | MB-024 ◐ | P1 | Release | Mobile | AdMob: no UMP/GDPR consent; permission prompts on launch (Android app ID parked) | M |
-| MB-025 🟡 | P1 | Bug | Web | Access token never refreshed → logout every ~15 min; Google sign-in broken | M |
-| MB-026 🟡 | P1 | Security | API | No rate limiting; CORS `*`; unauthenticated socket rooms | M |
-| MB-027 🟡 | P1 | Security | All | Dependency advisories (API at 0; mobile has no available fix, web majors in MB-054) | M |
-| MB-048 🟡 | P1 | Data integrity | API | No unique constraint on `Users.Email` / `Users.Username` | M |
+| MB-025 ✅ | P1 | Bug | Web | Access token never refreshed → logout every ~15 min; Google sign-in broken | M |
+| MB-026 ✅ | P1 | Security | API | No rate limiting; CORS `*`; unauthenticated socket rooms | M |
+| MB-027 ✅ | P1 | Security | All | Dependency advisories (API at 0; mobile has no available fix, web majors in MB-054) | M |
+| MB-048 ✅ | P1 | Data integrity | API | No unique constraint on `Users.Email` / `Users.Username` | M |
 | MB-052 ✅ | ~~P1~~ | Security | API | A private league is readable by anyone - **intended**, closed 2026-12-09 | - |
 | MB-059 | P1 | Release | API+Mobile | No password reset: a forgotten password locks the account out permanently | M |
 | MB-028 | P2 | Quality | API | Hard-coded "user 7" restrictions and personal names in prod code | S |
@@ -237,7 +239,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-040 | P2 | Bug | API | Inconsistent release date (US vs international) across endpoints | S |
 | MB-041 | P2 | Security | Web | Admin page gated client-side by a hard-coded email; refresh token sent to browser | S |
 | MB-042 | P2 | Product | Web | Decide the web app's future (maintain parity vs retire) | S |
-| MB-050 🟡 | P2 | Feature | API+Mobile | Server push notifications: release reminders, trade offers, draft turns | M |
+| MB-050 ✅ | P2 | Feature | API+Mobile | Server push notifications: release reminders, trade offers, draft turns | M |
 | MB-051 | P2 | Security | API | No per-account lockout or captcha; rate limiting alone is not a brute-force defence | M |
 | MB-056 | P2 | Release | Mobile+API | No minimum-version gate: old builds cannot be told to update, and cannot be reached at all | M |
 | MB-043 | P3 | Cleanup | All | Dead code and unused routes/helpers | S |
@@ -544,9 +546,46 @@ MB-014's note said the ordering constraint was tolerable because "password reset
   1. ~~**An APNs key must be uploaded to Expo**~~ - **DONE 2026-12-13.** A `.p8` push key was generated and assigned to `com.grantmoore.movieboxing` under team `Z69ML3B3XS`. Expo now holds it, so the relay can authenticate to Apple. **FCM is not needed** while Android is parked (MB-024) - Android push *is* FCM, so that becomes required only if Android ships.
      - **Two traps worth knowing, both hit on the way:** `eas-cli` 18.7.0 failed Apple login with "iTunes service key is empty", a stale-fastlane symptom; `npx -y eas-cli@latest` got straight through, so run the current CLI for anything touching Apple auth. Then key creation failed with "agree to the latest Program License Agreement" until that was accepted in the Apple Developer account - it blocks all credential creation and is unrelated to the tooling.
      - A `.p8` auth key is valid for **both** sandbox and production APNs and is stored once per project, so this one key covers development and release builds alike. What still differs per build is `aps-environment`, which decides which environment a given device token belongs to.
+
+### Apple credentials on EAS, and when they expire
+
+All four iOS credentials now live on EAS, set up 2026-12-13. **Written down here because the only other record is a terminal buffer**, and two of them expire on a date nobody will remember.
+
+| Credential | Identifier | Expires | Notes |
+|---|---|---|---|
+| Push Key (APNs) | `38UTW5496W` | does not expire | Covers sandbox **and** production APNs |
+| Distribution Certificate | serial `746939A7AE8C2B5D11F93935F07E5475` | **13 Dec 2027** | Signing identity for release builds |
+| Provisioning Profile | `YYV97P7XC6` | **13 Dec 2027** | Dies with the certificate above |
+| App Store Connect API Key | `W62VRVXWU7` | does not expire | Lets `eas submit` upload with **no Apple 2FA** |
+
+Apple Team is `Z69ML3B3XS` (MovieBoxing LLC) throughout, which matches the `appID` prefix in the AASA file the live site serves.
+
+- **The two 2027 expiries are a real trap.** A build that worked all year will fail a few days either side of 13 Dec 2027 with a signing error that reads like a configuration mistake. `eas credentials` regenerates both, but that needs an Apple login with 2FA, so it cannot be done by automation or by anyone without the Apple account.
+- **The API Key's `.p8` downloads exactly once**, and App Store Connect will not show it again. It is at `~/Documents/Private Keys/AuthKey_W62VRVXWU7.p8` on Grant's Mac - **not in this repository, which is public.** If it is lost the key must be revoked and a new one made. EAS holds its own copy, so routine submits do not need the local file.
+- **Two traps when setting these up**, both hit: `eas-cli` 18.7.0 fails Apple login with "iTunes service key is empty" (use `npx -y eas-cli@latest`), and the Apple Program License Agreement gate blocks all credential creation until accepted - it stopped the push key and is unrelated to tooling.
+
+**TestFlight uploads are now unattended (2026-12-13).** First EAS build and submit: build 3 of `com.grantmoore.movieboxing` reached App Store Connect, EAS submission `97ac19c6` status `finished`. Three pieces make it need nothing from a human: the **API Key** authenticates with no 2FA, **`ascAppId: "6762702231"`** in `eas.json`'s `submit.production` names the destination app, and **`autoIncrement`** with `appVersionSource: "remote"` owns the build number. Every previous TestFlight build went through Xcode's Archive → Distribute, which is why EAS held no credentials and `submit:list` was empty until today.
+
+- `ascAppId` is safe in a public repo: it is the number in every App Store URL (`apps.apple.com/.../id6762702231`), not a secret. The `.p8` is the secret and is not here.
+- **`eas submit --non-interactive` fails without `ascAppId`** with "Set ascAppId in the submit profile (eas.json) or re-run this command in interactive mode", *after* uploading the archive to EAS's own staging - which reads like a successful upload in the log but never reaches Apple. Read past "Uploaded to EAS Submit" before believing a submit worked.
+**Production push is verified end to end (2026-12-13).** The TestFlight build was installed on a real iPhone, registered its token against the **production** API (`grant`, UserId 1, `ios`, `America/New_York`), and a push sent through Expo's relay was **accepted by production APNs** - ticket `ok`, receipt `ok` - and **arrived on the handset**, confirmed by Grant. Every link in the chain now has evidence behind it: APNs key, token registration, recipient selection, dedupe, sandbox delivery and production delivery.
+
+- **The token string is identical in both environments.** Expo tokens are per device per project, not per environment, so installing the TestFlight build re-registered the same `ExponentPushToken[…vA3Rz]` under production APNs. Consequence worth knowing: a development build on that same device will stop receiving pushes until it is reopened and re-registers, because Expo's mapping for that token now points at production.
+- The production test deliberately went **straight through Expo's relay**, not by creating a trade on the production database. The selection logic (`notifyUser`, dedupe, grouping, recipient choice) is environment-independent and was already proven on development with 22 integration assertions; the only thing production could tell us was whether the **delivery path** works, and creating live data to learn that would have been a poor trade.
+- **Local builds need `fastlane` and `cocoapods` on the machine**, which cloud builds do not. Installing fastlane via Homebrew pulled Ruby 4.0.10 alongside 4.0.2 and invalidated CocoaPods 1.16.2's gem tree (`Gem::MissingSpecError` on `ffi`); `brew reinstall cocoapods` fixed it. Also export `LANG=en_US.UTF-8` - CocoaPods aborts on an ASCII-8BIT locale, which is how a non-interactive shell runs by default.
   - **Expo Build is NOT required, checked 2026-12-11.** The setup docs say plainly: "you can use the `expo-notifications` library without Expo Build by building your project locally." This project is CNG - `ios/` and `android/` are generated and gitignored, and builds happen through `expo run:ios` on Grant's Mac - so the push service costs nothing and needs no cloud build. `eas credentials` is still required, and the docs say so for exactly this case: "If you are not using Expo Build, run `eas credentials` manually." That one Expo interaction is unavoidable, because Expo's relay needs the key to authenticate to Apple on our behalf.
   - **The iOS push entitlement is automatic - SETTLED, do not re-research.** This was flagged as unverified when the feature landed. The `expo-notifications` config plugin adds it during prebuild: `ios/MovieBoxing/MovieBoxing.entitlements` contains `aps-environment` = `development`, and `npx expo config --type introspect` reports the same. Nothing to enable by hand in Xcode.
-  - **Watch `aps-environment` on the first RELEASE build.** It reads `development` today, which is the APNs *sandbox*. A production build must carry `production` or live pushes fail against a token minted for the other environment. Expo's docs do not state how it routes sandbox versus production (checked both the setup and what-you-need-to-know pages), so treat this as the first thing to check when a release build gets a token.
+  - ~~**Watch `aps-environment` on the first RELEASE build.**~~ - **SETTLED 2026-12-13. A production build carries `production`.** Read straight out of the signed binary rather than inferred from docs:
+
+    ```
+    codesign -d --entitlements :- Payload/MovieBoxing.app
+      aps-environment:         production
+      application-identifier:  Z69ML3B3XS.com.grantmoore.movieboxing
+      associated-domains:      ["applinks:movieboxing.com"]
+    ```
+
+    So Expo's config plugin switches the entitlement by build profile: a `development` build gets the APNs sandbox, a `production` build gets production. Expo's own docs never say this (both the setup and what-you-need-to-know pages were checked), which is why it stayed an open question - the answer was in the artifact all along, and one `codesign -d` on the first release build settled what no amount of reading could.
+  - **The same build confirmed two other things worth checking on any release artifact.** `https://api.movieboxing.com` is baked in with **no** trace of the development Railway host, so the `production` profile's `env` block did its job; and it is signed by `iPhone Distribution: MovieBoxing LLC (Z69ML3B3XS)`, the certificate created the same day. `codesign -dvvv` and a `grep` over the app bundle are cheap and catch a build pointed at the wrong API before it reaches testers.
   2. ~~**Run migration `003_push_notifications.sql`.**~~ - **APPLIED TO PRODUCTION 2026-12-13.** Run through `railway run -e production`, so the credentials stayed in the subprocess. Verified after by structure, not just existence: both tables, all 12 columns with types, both foreign keys to `Users`, both `UNIQUE` constraints, both indexes, and `Users` still at 26 rows. Additive by construction - 0 drops, 0 alters on existing tables, 0 deletes, `IF NOT EXISTS` throughout, in a transaction.
      - **Migrations 001 and 002 were confirmed applied first** (`UQ_TeamMovies_League_Movie`, `UQ_TeamMovies_Team_Slot`, `UQ_Users_Email`, `UQ_Users_Username`). A first probe reported one missing, which was a constraint name I wrote from memory rather than read from the migration - not a gap in production.
      - **The environment audit changed nothing, because the defaults are already right.** `PUSH_DRY_RUN` unset, so sends are live - note that `.env.example` sets it to `true`, so copying that file into a deployed environment would silently disable every push. `PUSH_REMINDER_HOUR` unset, defaulting to 9. `trust proxy` resolves to **1** from `RAILWAY_ENVIRONMENT_NAME`, correct for Railway's single proxy and exactly what MB-026's rate limiting keys on. `CORS_ORIGINS` unset, defaulting to the apex plus `www`, localhost admitted only outside production.
@@ -657,7 +696,10 @@ MB-014's note said the ordering constraint was tolerable because "password reset
 
 ### MB-045 · P3 · Documentation
 - Both READMEs are untouched templates. Document the architecture, env vars (`JWT_SECRET`, `DB_*`, `TMDB_API_KEY`, `RESEND_API_KEY`, `GOOGLE_WEB_CLIENT_ID`, `NEXT_PUBLIC_*`), local setup, and deploy.
-- `AGENTS.md` (untracked) describes a Movie Detail feature, `opencode.json`, and OpenWork tools that don't exist in this repo. Rewrite it to match the project, or delete it.
+- ~~`AGENTS.md` (untracked) describes a Movie Detail feature, `opencode.json`, and OpenWork tools that don't exist in this repo.~~ - **REWRITTEN 2026-12-13.** It is also **tracked**, not untracked; that part of this note was wrong.
+  - **It was worse than stale, because a harness injects it as instructions that override default behaviour.** Verified before replacing: `MovieDetailView.tsx`, `opencode.json` and `openwork.json` do not exist, the route `app/(tabs)/movie/[id]/page.tsx` does not exist (it is a Next.js shape, not expo-router), and `openwork_docs_search` / `browser_observe` / `browser_act` are not tools in this project. Every agent that read it was being pointed at a feature nobody built.
+  - Replaced with orientation that is checked rather than asserted: the three packages and their stacks, where the real documentation is, local commands **verified to exist in `package.json`**, and the traps that have actually cost time here (the `npm audit fix` nesting, `expo run:ios` silently targeting production, the four seed users, MixedCase columns, `.env.example` disabling push).
+- **`docs/RELEASE.md` added 2026-12-13** - building the iOS app and shipping to TestFlight, with six failure modes recorded because none is guessable from its error text. The READMEs are still untouched templates.
 
 ### MB-046 · P3 · Column-casing fallbacks
 - Patterns like `row.LeagueId || row.leagueid` appear throughout the API. Quoted identifiers always return the declared casing, so the fallbacks are noise and can mask real bugs (`0`/`false` fall through to `undefined`, e.g. `HasDrafted: false || undefined`).
