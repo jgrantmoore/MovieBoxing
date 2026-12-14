@@ -221,7 +221,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-055 | P3 | Feature | API | Account deletion: admin handover, movies back to the pool, deletion during a draft | M |
 | MB-056 | P2 | Release | Mobile+API | No minimum-version gate: old builds cannot be told to update, and cannot be reached at all | M |
 | MB-057 | P3 | Chore | API | Push follow-ups: no receipts job, `NotificationLog` unbounded, no per-recipient throttle | S |
-| MB-058 | P4 | Infra | All | `www.movieboxing.com` has no DNS record, but three configs assume it exists | S |
+| MB-058 ✅ | ~~P4~~ | Infra | All | `www.movieboxing.com` had no DNS record - fixed 2026-12-13, redirects to the apex | S |
 | MB-028 | P2 | Quality | API | Hard-coded "user 7" restrictions and personal names in prod code | S |
 | MB-029 | P2 | Infra | API | No schema/migrations in repo; add DB constraints | L |
 | MB-030 ◐ | P2 | Infra | All | No tests or CI; TypeScript and lint errors (CI + mobile green; **web lint and API tests left**) | L |
@@ -476,6 +476,14 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
   3. Anything linking users to a `www` URL would fail outright, which is the only genuinely user-visible case.
 - **The fix is one DNS record**, not a code change: a CNAME from `www` to the apex at Cloudflare. Everything above then starts working on its own, and the two config entries become correct rather than aspirational.
 - **Or decide `www` is not wanted** and delete both config entries instead. Either is fine; what is not fine is leaving config that claims a host that is not there.
+
+**RESOLVED 2026-12-13, live in production.** Grant chose the redirect and made both Cloudflare changes himself; this was never a code problem.
+
+- **What is live:** a proxied `www` record (it resolves to the same Cloudflare addresses as the apex, and reports as `A` because Cloudflare flattens proxied CNAMEs), plus a Redirect Rule sending `www` to the apex with a 301.
+- **Verified from the terminal, not from the dashboard:** `/` 301s to the apex; `/leagues/1` and `/profile/grant` 301 **with the path intact**; `?tab=roster&sort=gross` survives; and following the chain ends in a 200. The path check is the one that matters - a *Static* redirect instead of a *Dynamic* one looks perfect on the homepage while silently sending every deep link to `/`.
+- **`applinks:www.movieboxing.com` has been REMOVED, and this is now a documented fact rather than my earlier guess.** Apple's "Supporting associated domains" says: "You must host the file using https:// with a valid certificate and with no redirects", and, directly on this case, "If your site uses multiple subdomains (such as example.com, www.example.com...), each requires its own entry in the Associated Domains Entitlement, and each must serve its own apple-app-site-association file." A 301 means `www` serves no file of its own, so the entry could never have validated. Adding it was my suggestion and it was wrong; the apex entry alone is correct.
+- **The CORS entry for `www` was deliberately KEPT**, which reverses what I said when filing this. The distinction: `applinks:www` asserted something *impossible*, while the CORS entry is merely *dormant* - no page is served from `www`, so that Origin never arrives, but it costs nothing and means a future switch to a real `www` host works rather than failing in a way that reads like an API bug.
+- **If `www` is ever promoted to a real host** (Railway custom domain + serving the app directly), then `applinks:www` becomes correct and should come back, because `www` would serve its own association file.
 
 ### MB-057 · P3 · Push notification follow-ups
 

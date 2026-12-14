@@ -18,6 +18,11 @@ import { type CorsOptions } from 'cors';
 
 const DEFAULT_ORIGINS = [
   'https://movieboxing.com',
+  // Dormant by design, not dead config (MB-058). Since 2026-12-13 `www` exists
+  // but only 301s to the apex, so no page is ever SERVED from www and no
+  // browser can send this Origin. It is kept because it costs nothing, and
+  // because if www is ever promoted to a real host, CORS already works instead
+  // of failing in a way that looks like a bug in the API.
   'https://www.movieboxing.com',
 ];
 
