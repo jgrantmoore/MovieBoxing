@@ -69,6 +69,15 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test -- --ci
+      # MB-027/MB-050. Bundling is the ONLY check here that runs Metro and the
+      # React Native codegen babel plugin. Typecheck, lint and tests all passed
+      # on a tree whose lockfile carried react-native 0.86.3 nested inside
+      # 0.81.5, and the app could not start - codegen died on a file that only
+      # exists in the newer copy. Nothing else in this file would ever catch
+      # that, which is why this step exists.
+      #
+      # Pure JS bundling, so it needs no Xcode and runs fine on ubuntu.
+      - run: npx expo export --platform ios --output-dir /tmp/expo-export
 
   web:
     name: Web
