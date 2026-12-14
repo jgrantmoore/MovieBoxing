@@ -546,6 +546,23 @@ MB-014's note said the ordering constraint was tolerable because "password reset
   1. ~~**An APNs key must be uploaded to Expo**~~ - **DONE 2026-12-13.** A `.p8` push key was generated and assigned to `com.grantmoore.movieboxing` under team `Z69ML3B3XS`. Expo now holds it, so the relay can authenticate to Apple. **FCM is not needed** while Android is parked (MB-024) - Android push *is* FCM, so that becomes required only if Android ships.
      - **Two traps worth knowing, both hit on the way:** `eas-cli` 18.7.0 failed Apple login with "iTunes service key is empty", a stale-fastlane symptom; `npx -y eas-cli@latest` got straight through, so run the current CLI for anything touching Apple auth. Then key creation failed with "agree to the latest Program License Agreement" until that was accepted in the Apple Developer account - it blocks all credential creation and is unrelated to the tooling.
      - A `.p8` auth key is valid for **both** sandbox and production APNs and is stored once per project, so this one key covers development and release builds alike. What still differs per build is `aps-environment`, which decides which environment a given device token belongs to.
+
+### Apple credentials on EAS, and when they expire
+
+All four iOS credentials now live on EAS, set up 2026-12-13. **Written down here because the only other record is a terminal buffer**, and two of them expire on a date nobody will remember.
+
+| Credential | Identifier | Expires | Notes |
+|---|---|---|---|
+| Push Key (APNs) | `38UTW5496W` | does not expire | Covers sandbox **and** production APNs |
+| Distribution Certificate | serial `746939A7AE8C2B5D11F93935F07E5475` | **13 Dec 2027** | Signing identity for release builds |
+| Provisioning Profile | `YYV97P7XC6` | **13 Dec 2027** | Dies with the certificate above |
+| App Store Connect API Key | `W62VRVXWU7` | does not expire | Lets `eas submit` upload with **no Apple 2FA** |
+
+Apple Team is `Z69ML3B3XS` (MovieBoxing LLC) throughout, which matches the `appID` prefix in the AASA file the live site serves.
+
+- **The two 2027 expiries are a real trap.** A build that worked all year will fail a few days either side of 13 Dec 2027 with a signing error that reads like a configuration mistake. `eas credentials` regenerates both, but that needs an Apple login with 2FA, so it cannot be done by automation or by anyone without the Apple account.
+- **The API Key's `.p8` downloads exactly once**, and App Store Connect will not show it again. It is at `~/Documents/Private Keys/AuthKey_W62VRVXWU7.p8` on Grant's Mac - **not in this repository, which is public.** If it is lost the key must be revoked and a new one made. EAS holds its own copy, so routine submits do not need the local file.
+- **Two traps when setting these up**, both hit: `eas-cli` 18.7.0 fails Apple login with "iTunes service key is empty" (use `npx -y eas-cli@latest`), and the Apple Program License Agreement gate blocks all credential creation until accepted - it stopped the push key and is unrelated to tooling.
   - **Expo Build is NOT required, checked 2026-12-11.** The setup docs say plainly: "you can use the `expo-notifications` library without Expo Build by building your project locally." This project is CNG - `ios/` and `android/` are generated and gitignored, and builds happen through `expo run:ios` on Grant's Mac - so the push service costs nothing and needs no cloud build. `eas credentials` is still required, and the docs say so for exactly this case: "If you are not using Expo Build, run `eas credentials` manually." That one Expo interaction is unavoidable, because Expo's relay needs the key to authenticate to Apple on our behalf.
   - **The iOS push entitlement is automatic - SETTLED, do not re-research.** This was flagged as unverified when the feature landed. The `expo-notifications` config plugin adds it during prebuild: `ios/MovieBoxing/MovieBoxing.entitlements` contains `aps-environment` = `development`, and `npx expo config --type introspect` reports the same. Nothing to enable by hand in Xcode.
   - **Watch `aps-environment` on the first RELEASE build.** It reads `development` today, which is the APNs *sandbox*. A production build must carry `production` or live pushes fail against a token minted for the other environment. Expo's docs do not state how it routes sandbox versus production (checked both the setup and what-you-need-to-know pages), so treat this as the first thing to check when a release build gets a token.
