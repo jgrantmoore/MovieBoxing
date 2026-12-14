@@ -221,6 +221,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-027 🟡 | P1 | Security | All | Dependency advisories (API at 0; mobile has no available fix, web majors in MB-054) | M |
 | MB-048 🟡 | P1 | Data integrity | API | No unique constraint on `Users.Email` / `Users.Username` | M |
 | MB-052 ✅ | ~~P1~~ | Security | API | A private league is readable by anyone - **intended**, closed 2026-12-09 | - |
+| MB-059 | P1 | Release | API+Mobile | No password reset: a forgotten password locks the account out permanently | M |
 | MB-028 | P2 | Quality | API | Hard-coded "user 7" restrictions and personal names in prod code | S |
 | MB-029 | P2 | Infra | API | No schema/migrations in repo; add DB constraints | L |
 | MB-030 ◐ | P2 | Infra | All | No tests or CI; TypeScript and lint errors (CI + mobile green; **web lint and API tests left**) | L |
@@ -339,7 +340,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 - **Fix:** Require `currentPassword`. Delete the user's `RefreshTokens` on password change. Share one username/email validator between `register` and `updateUser` so a collision returns 409 with a clear message instead of 500. Catch the constraint violation (Postgres `23505`) as a backstop rather than letting it reach the generic handler.
 - **Done on `develop` (2026-12-09), API and mobile.** All of the above, plus the username format and length rules the endpoint never had — which is what closes the MB-048 squatting attack, since a valid username cannot contain `@`. A password change revokes every refresh token and then issues the calling device a new one, so other devices are signed out and this one is not.
 - **⚠️ Deploy order matters, but it is NOT binding today.** The API now rejects a password change that arrives without `currentPassword`. The build in testers' hands does not send it, so deploying the API before shipping an app build breaks password changes for anyone on the old build (400, surfaced as "Enter your current password to change it."). Display-name and username changes are unaffected, and so is the Google new-user username prompt, which sends a username only.
-- **Grant confirmed 2026-12-09: the app is not publicly released.** It is on TestFlight with a handful of friends who can tolerate a few days of breakage, so **this ordering constraint is informational, not blocking** - deploy in whichever order suits. Password reset by email is the fallback in the meantime either way. The constraint becomes real at the first public App Store release, and **MB-056** is the item that gives it a lever instead of a warning.
+- **Grant confirmed 2026-12-09: the app is not publicly released.** It is on TestFlight with a handful of friends who can tolerate a few days of breakage, so **this ordering constraint is informational, not blocking** - deploy in whichever order suits. ~~Password reset by email is the fallback in the meantime either way.~~ **That was wrong - checked 2026-12-13 and there is no password reset at all.** The API exposes no such route (`login`, `register`, `sync-google`, `check-username`, `logout`, `refresh`, `verify-email`, `resend-code` and nothing else), and `forgot`/`password reset` match **zero** lines in either the API or the app. So there is no fallback: after this deploys, a TestFlight user on the old build who tries to change their password gets a bare "Technical Foul - Failed to update profile" and has no other route to one. Filed as **MB-059**. The constraint becomes real at the first public App Store release, and **MB-056** is the item that gives it a lever instead of a warning.
 - **Not changed:** the `userId == 7` naming block (MB-028) and the plain-text error bodies (MB-031) are both left alone; error bodies stay text because both mobile callers read the response with `response.text()`.
 
 ### MB-015 · P1 · Mobile calls endpoints that don't exist
@@ -498,6 +499,22 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 - **No receipts job.** `checkExpoReceipts` in `pushService.ts` is written and correct but nothing calls it on a schedule. Token pruning therefore happens only on the immediate ticket error, which catches most dead tokens but not the ones Expo only reports asynchronously. Wire it to a daily cron over the ticket ids from the previous day.
 - **`NotificationLog` grows without bound.** Nothing prunes it. Deleting rows older than a season is safe: every release key embeds a date, so an old row can never suppress a current notification. At this scale it is years away.
 - **No per-recipient throttle.** Proposing and cancelling trades repeatedly would generate a push each time, since the dedupe key is the trade id and a new proposal is a new id. Not an abuse vector worth building for at this scale, but it is the obvious one. A cap of N `trade_offer` pushes per recipient per hour, read straight off `NotificationLog`, would do it.
+
+### MB-059 · P1 · No password reset: a forgotten password is permanent
+
+**Found 2026-12-13** while working out the production deploy order for MB-014, and it corrects a claim this document already made.
+
+MB-014's note said the ordering constraint was tolerable because "password reset by email is the fallback". There is no such fallback. The API's complete auth surface is `login`, `register`, `sync-google`, `check-username`, `logout`, `refresh`, `verify-email`, `resend-code`. `forgot` and `password reset` match **zero** lines in the API and **zero** in the mobile app, which has only `login.tsx`, `register.tsx` and `privacy.tsx`.
+
+**Consequences, in order of seriousness:**
+
+1. **A user who forgets their password is locked out permanently.** There is no self-service recovery and no admin tool for it either. For a public release this is close to mandatory - it is the single most common support request any app with passwords receives.
+2. **It removes the mitigation MB-014's deploy note relied on.** After the API deploys, a user on the old TestFlight build who tries to change their password sees `Technical Foul - Failed to update profile` (the old screen swallows the API's actual message, which MB-017 fixed only on `develop`) and has no other way to change it. Updating the app is the only remedy.
+3. **Google-only accounts are unaffected**, since they have no `PasswordHash` and the check is `wantsPasswordChange && currentHash`.
+
+**Fix:** a `POST /auth/forgot-password` issuing a single-use, expiring, hashed token by email, and `POST /auth/reset-password` consuming it, plus a "Forgot password?" link on `login.tsx`. The email path already exists for verification codes, so the sending half is solved. Revoke all `RefreshTokens` on a successful reset, as MB-014 already does for a password change.
+
+**Not a blocker for this deploy** - it is a pre-existing gap, not something the deploy introduces. But it should be fixed before any public App Store release, and it means the MB-014 note's reasoning needs the correction above.
 
 ### MB-050 · P2 · Server push notifications don't exist
 
