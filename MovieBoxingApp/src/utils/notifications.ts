@@ -6,14 +6,81 @@ import { apiRequest } from '@/src/api/client';
 import { storage } from '@/src/utils/storage';
 
 // Configure how the app behaves when a notification is received while the app is foregrounded
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-    shouldShowBanner: true,
-    shouldShowList: true,
-  }),
-});
+/**
+ * Which league's draft screen is on screen right now, or null.
+ *
+ * Set by the draft screen itself through `setOpenDraftLeague`. Only used to
+ * suppress a "you're on the clock" banner for a draft the user is already
+ * watching - the board updates live over the socket, so a banner on top of it
+ * tells them nothing they cannot see.
+ *
+ * Module-level rather than context, because the notification handler below is
+ * registered once at import time and is not inside the React tree.
+ */
+let openDraftLeagueId: number | null = null;
+
+/** Called by the draft screen on focus (its league id) and on blur (null). */
+export const setOpenDraftLeague = (leagueId: number | null): void => {
+  openDraftLeagueId = leagueId;
+};
+
+/** Exposed for tests; nothing in the app should need to read this. */
+export const getOpenDraftLeague = (): number | null => openDraftLeagueId;
+
+/**
+ * Decides how an arriving notification is presented.
+ *
+ * IMPORTANT: this runs ONLY while the app is in the foreground. When the app is
+ * backgrounded or closed, iOS presents the notification itself and never calls
+ * this, which is what makes the suppression below safe - a draft turn that
+ * arrives while the user is not looking is still shown normally. The only case
+ * this can silence is the one where they are demonstrably already watching.
+ */
+export const shouldSuppressNotification = (
+  data: { kind?: unknown; leagueId?: unknown } | undefined | null
+): boolean => {
+  if (!data || data.kind !== 'draft_turn') return false;
+  if (openDraftLeagueId === null) return false;
+  // leagueId crosses the wire as JSON and has been seen as both number and
+  // string, so compare numerically rather than with ===.
+  const target = Number(data.leagueId);
+  return Number.isFinite(target) && target === openDraftLeagueId;
+};
+
+/**
+ * The presentation rule itself, exported so it can be tested as the app runs it
+ * rather than as a reimplementation. Registered below.
+ */
+export const handleIncomingNotification = async (
+  notification: { request?: { content?: { data?: unknown } } } | null | undefined
+) => {
+  {
+    const suppress = shouldSuppressNotification(
+      notification?.request?.content?.data as { kind?: unknown; leagueId?: unknown } | undefined
+    );
+
+
+    // Also kept out of Notification Center: a turn the user watched happen is
+    // not worth finding in the list afterwards.
+    if (suppress) {
+      return {
+        shouldPlaySound: false,
+        shouldSetBadge: false,
+        shouldShowBanner: false,
+        shouldShowList: false,
+      };
+    }
+
+    return {
+      shouldPlaySound: true,
+      shouldSetBadge: false,
+      shouldShowBanner: true,
+      shouldShowList: true,
+    };
+  }
+};
+
+Notifications.setNotificationHandler({ handleNotification: handleIncomingNotification });
 
 /**
  * Ask for notification permission and set up the Android channel.

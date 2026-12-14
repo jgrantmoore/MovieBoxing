@@ -4,7 +4,8 @@ import {
     ActivityIndicator, Image, Modal, Alert, FlatList, Dimensions
 } from 'react-native';
 import { io, Socket } from "socket.io-client";
-import { useLocalSearchParams, useRouter, Stack } from 'expo-router';
+import { useLocalSearchParams, useRouter, Stack, useFocusEffect } from 'expo-router';
+import { setOpenDraftLeague } from '@/src/utils/notifications';
 import {
     Search, CheckCircle2, ChevronRight,
     ArrowRight, Film, Loader2
@@ -26,6 +27,20 @@ function useDebounce(value: string, delay: number) {
 
 export default function DraftArena() {
     const { id } = useLocalSearchParams();
+
+    // MB-050. While this screen is open the board updates live over the socket,
+    // so a "you're on the clock" push would only cover what the user is already
+    // watching. Cleared on blur so navigating away restores the banner.
+    //
+    // This suppresses ONLY the foreground banner: the notification handler is
+    // not consulted when the app is backgrounded, so a turn that arrives while
+    // the user is elsewhere still reaches them.
+    useFocusEffect(
+        useCallback(() => {
+            setOpenDraftLeague(Number(id));
+            return () => setOpenDraftLeague(null);
+        }, [id])
+    );
     const router = useRouter();
     const socketRef = useRef<Socket | null>(null);
     const flatListRef = useRef<FlatList>(null);
