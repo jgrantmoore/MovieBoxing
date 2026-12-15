@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, Text, Image, Dimensions } from 'react-native';
+import { View, Text, Image } from 'react-native';
+import { text as color, fontScale } from '../theme/tokens';
 
 // 1. Define the Props Interface
 interface MovieCardProps {
@@ -13,25 +14,23 @@ interface MovieCardProps {
   isSelected?: boolean; // Optional prop to indicate if the card is selected
 }
 
-const { width } = Dimensions.get('window');
-
-export const MovieCard: React.FC<MovieCardProps> = ({ 
-  movieId = 0, 
-  isBench = false, 
-  title = "Open Slot", 
-  posterUrl = null, 
-  boxOffice = 0, 
+export const MovieCard: React.FC<MovieCardProps> = ({
+  movieId = 0,
+  isBench = false,
+  title = "Open Slot",
+  posterUrl = null,
+  boxOffice = 0,
   releaseDate = null ,
   compact = false,
   isSelected = false
 }) => {
   const isEmpty = movieId === 0;
-  
+
   // 2. Date Logic with Type Safety
-  const dateStr = (releaseDate && !isEmpty) 
-    ? (releaseDate.endsWith('Z') ? releaseDate : `${releaseDate}T00:00:00Z`) 
+  const dateStr = (releaseDate && !isEmpty)
+    ? (releaseDate.endsWith('Z') ? releaseDate : `${releaseDate}T00:00:00Z`)
     : null;
-    
+
   const relDateUTC = dateStr ? new Date(dateStr) : null;
 
   // 3. Box Office Formatter
@@ -42,59 +41,114 @@ export const MovieCard: React.FC<MovieCardProps> = ({
   };
 
   // 4. Dynamic Border Styling
+  //
+  // These three states are the card's whole status layer, and until now they
+  // were encoded in border colour alone - invisible to a screen reader and
+  // unguessable to anyone else. `releaseStatus` names the same three states so
+  // the accessibility label below can say them out loud. (The legend that makes
+  // them visible to sighted users is critique finding F3, still open.)
   let borderClass = "border-neutral-800 bg-neutral-900/40";
+  let releaseStatus: 'released' | 'opening soon' | 'upcoming' | null = null;
   if (relDateUTC && !isNaN(relDateUTC.getTime())) {
     const now = new Date();
     const oneMonthFromNow = new Date();
     oneMonthFromNow.setMonth(now.getMonth() + 1);
 
-    if (relDateUTC <= now && !isSelected) {
-      borderClass = "border-green-500/40 bg-green-500/10";
-    } else if (relDateUTC <= oneMonthFromNow && !isSelected) {
-      borderClass = "border-orange-500/40 bg-orange-500/10";
+    if (relDateUTC <= now) {
+      releaseStatus = 'released';
+      if (!isSelected) borderClass = "border-green-500/40 bg-green-500/10";
+    } else if (relDateUTC <= oneMonthFromNow) {
+      releaseStatus = 'opening soon';
+      if (!isSelected) borderClass = "border-orange-500/40 bg-orange-500/10";
+    } else {
+      releaseStatus = 'upcoming';
     }
     borderClass = isSelected ? "border-[2.5px] border-red-600 bg-red-600/10" : borderClass;
   }
 
+  const dateLabel = relDateUTC
+    ? relDateUTC.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: '2-digit' })
+    : 'Release Date TBD';
+
+  // One spoken sentence per card, instead of four unlabeled text nodes. Reads
+  // as: "The Devil Wears Prada 2, starter, released, May 1 26, $608.0M".
+  const accessibilityLabel = isEmpty
+    ? `Open roster spot, ${isBench ? 'bench' : 'starter'}`
+    : [
+        title,
+        isBench ? 'bench' : 'starter',
+        releaseStatus,
+        dateLabel,
+        formatRevenue(boxOffice),
+      ].filter(Boolean).join(', ');
+
   return (
-    <View className={`p-3 rounded-3xl border ${borderClass} mr-1 `} style={compact ? { width: 110 } : { width: 120 }} >
+    <View
+      className={`p-3 rounded-3xl border ${borderClass} mr-1 `}
+      style={compact ? { width: 110 } : { width: 120 }}
+      accessible
+      accessibilityRole="text"
+      accessibilityLabel={accessibilityLabel}
+    >
       <View className="w-full aspect-[2/3] bg-black rounded-2xl overflow-hidden items-center justify-center relative border border-neutral-800">
         {posterUrl ? (
-          <Image 
-            source={{ uri: `https://image.tmdb.org/t/p/w400${posterUrl}` }} 
+          <Image
+            source={{ uri: `https://image.tmdb.org/t/p/w400${posterUrl}` }}
             className="w-full h-full"
             resizeMode="cover"
             fadeDuration={300} // Smooths out the "pop" on Android
           />
         ) : (
           <View className="px-4">
-            <Text className="text-[10px] uppercase font-black text-neutral-600 text-center tracking-widest leading-tight">
+            <Text
+              className="text-[10px] uppercase font-black text-center tracking-widest leading-tight"
+              style={{ color: color.muted }}
+              maxFontSizeMultiplier={fontScale.card}
+            >
               {isEmpty ? "Open Roster Spot" : "Poster Pending"}
             </Text>
           </View>
         )}
-        
+
         <View className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-black/80 border border-white/10">
-          <Text className="text-[8px] font-black uppercase text-white tracking-widest">
+          <Text
+            className="text-[8px] font-black uppercase text-white tracking-widest"
+            maxFontSizeMultiplier={fontScale.card}
+          >
             {isBench ? 'Bench' : 'Starts'}
           </Text>
         </View>
       </View>
 
-      <View className="mt-3 h-12 flex-col justify-between">
-        <Text numberOfLines={2} className={`font-black text-xs uppercase italic leading-tight ${isEmpty ? 'text-neutral-600' : 'text-white'}`}>
+      {/* Was a fixed `h-12`, which clipped the moment anyone raised their text
+          size. `min-h-12` keeps the row even at default size - siblings in a
+          flex row stretch to the tallest - and lets it grow instead of cut. */}
+      <View className="mt-3 min-h-12 flex-col justify-between">
+        <Text
+          numberOfLines={2}
+          className={`font-black text-xs uppercase italic leading-tight ${isEmpty ? '' : 'text-white'}`}
+          style={isEmpty ? { color: color.disabled } : undefined}
+          maxFontSizeMultiplier={fontScale.card}
+        >
           {title}
         </Text>
-        <Text className={`text-[9px] font-black uppercase mt-1 ${isEmpty ? 'text-neutral-700' : 'text-neutral-500'}`}>
-          {relDateUTC ? relDateUTC.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: '2-digit' }) : 'Release Date TBD'}
+        <Text
+          className="text-[9px] font-black uppercase mt-1"
+          style={{ color: isEmpty ? color.disabled : color.muted }}
+          maxFontSizeMultiplier={fontScale.card}
+        >
+          {dateLabel}
         </Text>
       </View>
 
       <View className="mt-0 pt-1 border-t border-neutral-800/50 flex-row justify-between items-center">
-        <Text className={`font-mono font-black text-sm ${isEmpty ? 'text-neutral-700' : 'text-white'}`}>
+        <Text
+          className={`font-mono font-black text-sm ${isEmpty ? '' : 'text-white'}`}
+          style={isEmpty ? { color: color.disabled } : undefined}
+          maxFontSizeMultiplier={fontScale.card}
+        >
           {formatRevenue(boxOffice)}
         </Text>
-        {/* Optional: Add a small calendar icon or date text here if you want to mirror the web version more closely */}
       </View>
     </View>
   );

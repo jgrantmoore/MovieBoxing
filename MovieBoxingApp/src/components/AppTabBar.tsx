@@ -6,6 +6,7 @@ import { Trophy, Home, User, ArrowRightLeft } from 'lucide-react-native';
 import { TourGuideZone } from 'rn-tourguide';
 import { tutorialScrollBridge } from '../utils/tutorialScrollBridge';
 import { BannerAd, BannerAdSize, TestIds } from 'react-native-google-mobile-ads';
+import { text as tokenText, fontScale } from '../theme/tokens';
 
 const ICONS: Record<string, (color: string) => React.ReactNode> = {
     index: (color) => <Home color={color} size={24} />,
@@ -44,7 +45,9 @@ export function AppTabBar({ state, descriptors, navigation }: BottomTabBarProps)
                     if (!route) return null;
 
                     const isFocused = state.routes[state.index]?.name === route.name;
-                    const color = isFocused ? '#dc2626' : '#525252';
+                    // #525252 measured 2.58:1 against the #020617 bar - it failed AA outright,
+                    // and it is the label telling you where you are in the app.
+                    const color = isFocused ? '#dc2626' : tokenText.muted;
                     const label = LABELS[route.name];
 
                     const onPress = () => {
@@ -64,7 +67,10 @@ export function AppTabBar({ state, descriptors, navigation }: BottomTabBarProps)
                             style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}
                         >
                             {ICONS[route.name]?.(color)}
-                            <Text style={{
+                            <Text
+                                maxFontSizeMultiplier={fontScale.tab}
+                                numberOfLines={1}
+                                style={{
                                 color,
                                 fontSize: 10,
                                 marginTop: 4,
@@ -90,7 +96,10 @@ export function AppTabBar({ state, descriptors, navigation }: BottomTabBarProps)
                                     style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}
                                 >
                                     {ICONS[route.name]?.(color)}
-                                    <Text style={{
+                                    <Text
+                                    maxFontSizeMultiplier={fontScale.tab}
+                                    numberOfLines={1}
+                                    style={{
                                         color,
                                         fontSize: 10,
                                         marginTop: 4,
