@@ -3,9 +3,23 @@
 *Review date: 2026-12-08 · Scope: `movie-boxing-api` (Express/Postgres), `MovieBoxingApp` (Expo), `movie-boxing` (Next.js) · Reviewed against the working tree on `main`, including the uncommitted mobile changes.*
 
 > **Design and interface work lives in [UI-BACKLOG.md](UI-BACKLOG.md)** (`UI-0NN`), opened
-> 2026-12-15. This file stays the single source of truth for correctness - bugs, security,
+> 2026-12-14. This file stays the single source of truth for correctness - bugs, security,
 > data integrity, release blockers. One exception, by accident of timing: **MB-060** (the
 > ads look out of place) was filed here first and stayed here.
+>
+> **Two correctness findings are recorded but NOT yet filed as `MB-0NN` items.** Both came
+> out of the December 2026 review of the leagues page and are written up in
+> [UI-BACKLOG.md §4](UI-BACKLOG.md#4-working-notes); they want numbers here when someone
+> picks them up:
+> - a failed leagues fetch renders as **"No leagues found"** - there is no error state, so
+>   an outage looks the same as an empty account;
+> - **`STARTING_SLOTS = 5` is hard-coded**, so "Team Total" is wrong for any league not
+>   built on five starters.
+>
+> **Before trusting a green build on `MovieBoxingApp`:** `tsc`, `eslint`, `jest` and CI all
+> pass on trees that cannot build, and `expo export` does not run the Xcode codegen phase.
+> [UI-BACKLOG.md §4](UI-BACKLOG.md#4-working-notes) has the checks that actually hold and
+> the `xcodebuild` command to run.
 
 ## 1. Summary
 

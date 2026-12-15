@@ -8,7 +8,7 @@ reads and behaves, and nothing in it blocks a release on its own.
 Items are `UI-0NN`. Status markers match the main backlog: ✅ live in production,
 🟡 fixed on `develop` only, ◐ partly done, none = not started.
 
-**Where these came from.** Opened 2026-12-15 out of two passes over
+**Where these came from.** Opened 2026-12-14 out of two passes over
 `MovieBoxingApp/app/(tabs)/leagues/index.tsx`: an `/impeccable critique` (scored 17/40,
 findings `F1`-`F22`) and an `/impeccable audit` against the iOS HIG (scored 6/20,
 findings `A1`-`A17`). The original finding ids are kept in each item so the saved reports
@@ -99,14 +99,20 @@ as neighbours - both are about ads and cards reading as the same kind of object.
   BOAR / D"; the header logo was clipped with the DEV badge off-screen; the tab bar labels
   overlapped each other and grew down into the banner ad, where a mis-tap lands on an
   advert - an AdMob invalid-traffic risk as well as a usability one.
-- **Done on `develop` (2026-12-15, commit 7a56a0c):** `src/theme/tokens.ts` caps scaling,
+- **Done on `develop` (2026-12-14, commit 7a56a0c):** `src/theme/tokens.ts` caps scaling,
   and the leagues page and tab bar use it. The caps are on **geometry, not role** - one
   number for everything sharing the page column, so the type hierarchy holds at every size.
   An earlier attempt gave each role its own cap and inverted the hierarchy as text grew.
 - **Still open:** every other screen. Home is the worst and is the first thing a user sees.
-- **Also deliberately not done:** the iOS 11pt floor. `text-[8px]` and `text-[9px]` labels
-  are below it, and raising them changes a deliberate look, so it is Grant's call -
-  see UI-024's note on sizes as literals.
+- **The iOS 11pt floor: reverted once, and APPROVED TO TRY AGAIN (2026-12-14).**
+  `text-[8px]`, `text-[9px]` and `text-[10px]` labels are all below the floor. Raising
+  them to 11pt was done, then reverted in `7a56a0c` after Grant said the app looked wrong.
+  He has since found the simulator was not showing current code when he judged it, so that
+  rejection was made on a stale view and he wants the change tried again.
+  **Do not treat it as a no-op.** The effect was measured independently of his objection:
+  at 11pt the card dates wrap onto two lines and every card grows. Re-apply it
+  deliberately and put a running build in front of him (see §4), rather than assuming the
+  earlier complaint was purely an artifact.
 
 ### UI-005 ◐ · P1 · VoiceOver has almost nothing to read
 - **Audit A1.** `accessibilityLabel`, `accessibilityRole` and `accessibilityHint` returned
@@ -142,7 +148,7 @@ as neighbours - both are about ads and cards reading as the same kind of object.
 - **Audit A6.** `app.json` sets `ios.supportsTablet: true`, so the app installs on iPad as
   a first-class target, and the layout had no idea: a 24pt gutter and one narrow column
   down the middle of the screen.
-- **Verified on an iPad Pro 11-inch (M4), 2026-12-15.** Earlier passes could not get at the
+- **Verified on an iPad Pro 11-inch (M4), 2026-12-14.** Earlier passes could not get at the
   device, so this was written and shipped unseen; it has now been run.
 - **What works.** The column fix does what it claims. Measured off the device: content
   spans 680pt, exactly `CONTENT_MAX_WIDTH` 760 less two 40pt gutters, centred. The page no
@@ -169,12 +175,16 @@ as neighbours - both are about ads and cards reading as the same kind of object.
   an unset config key.
 - **Check the Info.plist, not `app.json`.** The two disagree, and only one of them is what
   iOS reads.
-- **This is a decision, not only code.** Either adapt iPad properly - size classes, a wider
-  card, a multi-column league list, and a layout that survives landscape and Split View -
-  or set `supportsTablet: false` and ship iPhone-only. Shipping an unadapted iPad build is
-  the one option that serves nobody. If the answer is "iPhone only", that is one line and
-  closes this item; if it is "adapt", the landscape and Split-View work is the larger half
-  and has not been started.
+- **DECIDED 2026-12-14: adapt iPad properly.** Grant wants iPad supported. The one-line
+  `supportsTablet: false` escape is off the table, so this item is open work rather than
+  an open question, and it is the larger version of the two:
+  - size classes, a card that uses the width, and a league list that is not one centred
+    phone column;
+  - **landscape**, which the app already enters on iPad whatever `app.json` says;
+  - **Split View** at arbitrary widths, which `UIRequiresFullScreen: false` already allows.
+  Only the leagues page has any width awareness at all today. Every other screen is a
+  fixed phone layout, so this is an app-wide item that happens to have started on one
+  screen.
 
 ### UI-009 · P2 · No SF Symbols
 - **Audit A5.** Icons come from `lucide-react-native`, a web icon set that neither aligns
@@ -264,8 +274,11 @@ as neighbours - both are about ads and cards reading as the same kind of object.
 ### UI-020 · P3 · "Starts" reads as a verb
 - **Critique F9.** The roster badge says `Starts`, which scans as a verb or a time rather
   than a position. "Starter" is the word the rest of the product uses.
-- **Changed and then reverted (2026-12-15)**, because it widened the badge and was never
-  in the scope Grant approved. It belongs in its own change.
+- **Changed, reverted, and now APPROVED TO TRY AGAIN (2026-12-14).** It was reverted in
+  `7a56a0c` because it widened the badge and was never in the scope Grant had approved.
+  He has since approved it, for the same reason as the type floor in UI-004 - the view he
+  judged it on was stale. "Starter" is still the wider word, so check the badge at the
+  sizes it actually ships at.
 
 ### UI-021 · P3 · A refresh blanks the screen
 - **Critique F14.** `if (loading) return <spinner>` replaces the whole page and loses
@@ -305,3 +318,88 @@ as neighbours - both are about ads and cards reading as the same kind of object.
   team total wrong for any league not built on five starters, and the two debug-code
   removals - are correctness, not design. The first two are unfixed and belong in
   `BACKLOG.md`.
+
+---
+
+## 4. Working notes
+
+Read this before picking up any item above. It is the stuff that is not in the code and
+not derivable from it.
+
+### Show Grant a running build, every time
+
+**Any change to the UI ends with a build on a simulator that he can look at.** Not a
+description, not a contrast ratio, not a screenshot in the transcript alone - a running
+app. Say which build is on the device and when it was built.
+
+This is not a nicety. On 2026-12-14 he looked at the simulator, disliked what he saw and
+asked for a revert; the type-size revert in `7a56a0c` and its commit message both came out
+of that. He later found the app on screen was not running the current code - he expected
+the simulator to live update and it was not. UI-004 and UI-020 are being reopened as a
+direct result.
+
+**The MCP simulator build tool does not work in this project.** It fails in `ReactCodegen`
+"Generate Specs" with `Cannot find module '@react-native/codegen'`, because it runs the
+script with the Node binary's directory as the working directory - the require stack says
+`/opt/homebrew/Cellar/node/.../bin/[eval]`. The same build from the project succeeds. Use:
+
+```bash
+cd MovieBoxingApp/ios
+xcodebuild -workspace MovieBoxing.xcworkspace -scheme MovieBoxing \
+  -configuration Debug -sdk iphonesimulator build
+```
+
+A few minutes cold. It writes to the default DerivedData, so the simulator picks it up.
+A Metro-backed dev build is fine when only JS changed - but **confirm the app actually
+took the change**, which is the whole lesson above.
+
+### Don't trust the cheap checks
+
+Each of these cost real time in December 2026:
+
+- **`npx tsc --noEmit`, `eslint`, `jest` and CI all pass on a tree that cannot build.**
+  That is MB-0NN history (`npm audit fix` nesting react-native 0.86.3 inside 0.81.5), and
+  it repeated here.
+- **`expo export` passing does not mean the native build passes.** It runs Metro, so it
+  catches the hoisting class of break, but never the Xcode codegen phase.
+- **`app.json` is not what iOS gets.** Read the built
+  `ios/.../MovieBoxing.app/Info.plist`. `orientation: "portrait"` is portrait-only on
+  iPhone and all four orientations on iPad (UI-008).
+- **Contrast must be computed, not eyeballed.** Six of the nine pairs checked in December
+  were mis-estimated before being computed, and one proposed replacement colour was still
+  failing at 4.06:1.
+- **Accessibility claims must be tested on a device.** The audit's headline finding - that
+  text did not scale - was the opposite of the truth (UI-004), and its safe-area finding
+  was not a defect at all (UI-016). Both were only settled by running the app.
+
+### What "preserve the look" currently means
+
+Grant asked for the incumbent dark/red/boxing treatment to be **kept**, with frictions
+reported rather than silently corrected. That still holds, with two named exceptions he
+has since approved: the 11pt type floor (UI-004) and the "Starter" badge copy (UI-020).
+Everything else - the slate/neutral split (UI-017), the custom tab bar (UI-018), the red
+itself - stays until he says otherwise. Report, don't fix.
+
+### Running it
+
+- Dev seed accounts only: `admin`, `rival`, `bench`, `drifter` (all `@seed.test`), password
+  `DevPassword123!`. Real accounts do not exist in the development database.
+- `MovieBoxingApp/.env.local` must set `EXPO_PUBLIC_API_URL`, or a local build silently
+  talks to **production**. Check it before signing in, every time.
+- The iPad simulator starts signed out even when the iPhone is signed in; they do not share
+  storage.
+- Tapping into a field on the iPad simulator sometimes needs a second tap before it takes
+  focus - check for the caret before typing, or the text goes nowhere.
+
+### Still unfiled
+
+These are **not** in either backlog as items yet, and should be filed in `BACKLOG.md`
+(not here - they are correctness, not design) when someone picks them up:
+
+- **A failed leagues fetch renders as "No leagues found."** There is no error state, so an
+  API outage is indistinguishable from an empty account.
+- **`STARTING_SLOTS = 5` is hard-coded**, so "Team Total" is wrong for any league not built
+  on five starters.
+
+Grant was told about both twice and has not asked for them to be filed, so they are
+recorded here rather than given MB numbers by an agent.
