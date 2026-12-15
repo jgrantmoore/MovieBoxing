@@ -65,6 +65,14 @@ app.use('/api/auth/register', authLimiter);
 app.use('/api/auth/verify-email', authLimiter);
 app.use('/api/auth/sync-google', authLimiter);
 app.use('/api/auth/resend-code', emailLimiter);
+// MB-059. forgot-password sends mail, so it takes the email budget - and it is
+// the one unauthenticated endpoint that will send to an address the caller
+// merely typed, which is the definition of what emailLimiter is for.
+// reset-password sends nothing but accepts a guessable code, so it takes the
+// auth budget, which counts failures only: a user getting their own code right
+// spends nothing, while someone working through the code space pays per miss.
+app.use('/api/auth/forgot-password', emailLimiter);
+app.use('/api/auth/reset-password', authLimiter);
 app.use('/api/auth/check-username', usernameCheckLimiter);
 app.use('/api/contact/create', emailLimiter);
 app.use('/api/movies/search', searchLimiter);

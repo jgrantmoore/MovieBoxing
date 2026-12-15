@@ -171,6 +171,41 @@ ALTER TABLE "Users" DROP CONSTRAINT "UQ_Users_Email";
 ALTER TABLE "Users" DROP CONSTRAINT "UQ_Users_Username";
 ```
 
+**MB-059 built (2026-12-14), on `develop` only - not deployed. The first auth
+route added since MB-015, and the last dead end in the login flow.**
+- **`POST /auth/forgot-password` and `POST /auth/reset-password`**, plus
+  `app/(auth)/forgot-password.tsx` and a "Forgot Password?" link on `login.tsx`.
+  A forgotten password was permanent before this: no self-service route, no
+  admin tool, and - as MB-014's note claimed otherwise and MB-059 corrected - no
+  email fallback either.
+- **The code is typed into the app, not clicked in a link.** Same shape as the
+  verification code the user has already met, so nothing waits on universal
+  links being configured or on the legacy web app (MB-042). Eight characters
+  from a 30-character alphabet, not six digits: a wrong verification code ticks
+  an account as verified, a wrong *reset* code hands over the account, and the
+  attempt counter lives in a column rather than in the `Map` that
+  `VerificationCodes` uses and that empties on every deploy.
+- **One answer for every outcome of `forgot-password`** - real address, unknown
+  address, Google-only account, inside the cooldown, failed send. A different
+  answer for any of them turns the endpoint into an account-enumeration oracle.
+  The suite asserts the messages are byte-identical, not merely both 200.
+- **A successful reset revokes every refresh token** (as MB-014 does for a
+  change) and issues no replacement, since the caller has proved only that they
+  can read the inbox. It also sets `IsVerified = TRUE`: redeeming an emailed
+  code proves what `verify-email` proves, and without it an unverified account
+  that forgot its password would reset successfully and still be refused at
+  login with 403.
+- **Verified:** migration `004` applied to the development database and checked
+  structurally; the smoke suite went 152 → **176 assertions with 175 passing**
+  (24 new, all green), and the API's unit tests 33 → **60**. The one failure is
+  MB-022's TMDB date assertion, which compares a search for `Avengers` against
+  the seeded movies and today has no overlap to compare - unrelated to this
+  change and data-dependent by construction.
+- **`PASSWORD_RESET_ECHO` is a local-only test affordance** and must never be
+  set in a deployment: it returns the code to the caller so an HTTP-only suite
+  can test a reset that works. Guarded three ways (flag, non-production
+  `NODE_ENV`, loopback caller) and deliberately absent from `.env.example`.
+
 ## 2. Backlog
 
 Priorities: **P0** security, data integrity or core-flow breakage · **P1** functional bugs and release blockers · **P2** maintainability and hardening · **P3** cleanup and polish. Effort: S ≤ ½ day, M ≈ 1–2 days, L ≥ 3 days.
@@ -223,7 +258,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-027 ✅ | P1 | Security | All | Dependency advisories (API at 0; mobile has no available fix, web majors in MB-054) | M |
 | MB-048 ✅ | P1 | Data integrity | API | No unique constraint on `Users.Email` / `Users.Username` | M |
 | MB-052 ✅ | ~~P1~~ | Security | API | A private league is readable by anyone - **intended**, closed 2026-12-09 | - |
-| MB-059 | P1 | Release | API+Mobile | No password reset: a forgotten password locks the account out permanently | M |
+| MB-059 🟡 | P1 | Release | API+Mobile | No password reset: a forgotten password locks the account out permanently | M |
 | MB-028 | P2 | Quality | API | Hard-coded "user 7" restrictions and personal names in prod code | S |
 | MB-029 | P2 | Infra | API | No schema/migrations in repo; add DB constraints | L |
 | MB-030 ◐ | P2 | Infra | All | No tests or CI; TypeScript and lint errors (CI + mobile green; **web lint and API tests left**) | L |
@@ -342,7 +377,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 - **Fix:** Require `currentPassword`. Delete the user's `RefreshTokens` on password change. Share one username/email validator between `register` and `updateUser` so a collision returns 409 with a clear message instead of 500. Catch the constraint violation (Postgres `23505`) as a backstop rather than letting it reach the generic handler.
 - **Done on `develop` (2026-12-09), API and mobile.** All of the above, plus the username format and length rules the endpoint never had — which is what closes the MB-048 squatting attack, since a valid username cannot contain `@`. A password change revokes every refresh token and then issues the calling device a new one, so other devices are signed out and this one is not.
 - **⚠️ Deploy order matters, but it is NOT binding today.** The API now rejects a password change that arrives without `currentPassword`. The build in testers' hands does not send it, so deploying the API before shipping an app build breaks password changes for anyone on the old build (400, surfaced as "Enter your current password to change it."). Display-name and username changes are unaffected, and so is the Google new-user username prompt, which sends a username only.
-- **Grant confirmed 2026-12-09: the app is not publicly released.** It is on TestFlight with a handful of friends who can tolerate a few days of breakage, so **this ordering constraint is informational, not blocking** - deploy in whichever order suits. ~~Password reset by email is the fallback in the meantime either way.~~ **That was wrong - checked 2026-12-13 and there is no password reset at all.** The API exposes no such route (`login`, `register`, `sync-google`, `check-username`, `logout`, `refresh`, `verify-email`, `resend-code` and nothing else), and `forgot`/`password reset` match **zero** lines in either the API or the app. So there is no fallback: after this deploys, a TestFlight user on the old build who tries to change their password gets a bare "Technical Foul - Failed to update profile" and has no other route to one. Filed as **MB-059**. The constraint becomes real at the first public App Store release, and **MB-056** is the item that gives it a lever instead of a warning.
+- **Grant confirmed 2026-12-09: the app is not publicly released.** It is on TestFlight with a handful of friends who can tolerate a few days of breakage, so **this ordering constraint is informational, not blocking** - deploy in whichever order suits. ~~Password reset by email is the fallback in the meantime either way.~~ **That was wrong - checked 2026-12-13 and there is no password reset at all.** The API exposes no such route (`login`, `register`, `sync-google`, `check-username`, `logout`, `refresh`, `verify-email`, `resend-code` and nothing else), and `forgot`/`password reset` match **zero** lines in either the API or the app. So there is no fallback: after this deploys, a TestFlight user on the old build who tries to change their password gets a bare "Technical Foul - Failed to update profile" and has no other route to one. Filed as **MB-059**, and **built on `develop` 2026-12-14** - so once the API deploys and an app build ships, the fallback this note originally assumed actually exists. The constraint becomes real at the first public App Store release, and **MB-056** is the item that gives it a lever instead of a warning.
 - **Not changed:** the `userId == 7` naming block (MB-028) and the plain-text error bodies (MB-031) are both left alone; error bodies stay text because both mobile callers read the response with `response.text()`.
 
 ### MB-015 · P1 · Mobile calls endpoints that don't exist
@@ -517,6 +552,129 @@ MB-014's note said the ordering constraint was tolerable because "password reset
 **Fix:** a `POST /auth/forgot-password` issuing a single-use, expiring, hashed token by email, and `POST /auth/reset-password` consuming it, plus a "Forgot password?" link on `login.tsx`. The email path already exists for verification codes, so the sending half is solved. Revoke all `RefreshTokens` on a successful reset, as MB-014 already does for a password change.
 
 **Not a blocker for this deploy** - it is a pre-existing gap, not something the deploy introduces. But it should be fixed before any public App Store release, and it means the MB-014 note's reasoning needs the correction above.
+
+**BUILT 2026-12-14 (🟡 on `develop`), API and mobile.**
+
+**The flow.** `POST /auth/forgot-password` takes an email and issues a single-use
+code; `POST /auth/reset-password` takes the email, the code and the new password,
+and consumes it. A new `app/(auth)/forgot-password.tsx` drives both halves from
+one screen, reached by a **"Forgot Password?"** link under the password field on
+`login.tsx`. No deep link and no web page is involved - the code is typed into
+the app, the same way the verification code already is, so nothing depends on
+universal links being configured or on the legacy web app (MB-042).
+
+**The code is 8 characters, not 6 digits**, from a 30-character alphabet with
+`I L O U 0 1` left out. That is just under 2^40, about a million times the
+verification code's space. The reason for the difference: guessing a
+verification code ticks an account as verified, guessing a *reset* code hands
+over the account, and `VerificationCodes` guards its 5 attempts in a
+module-level `Map` that empties on every deploy and is per-instance.
+`"PasswordResets"."Attempts"` is a column for exactly that reason.
+
+**What a successful reset does**, beyond setting the hash:
+- **Revokes every refresh token**, as MB-014 does for a password change, so
+  whoever drove the user to reset is signed out everywhere. Unlike MB-014 it
+  issues **no replacement token**: that caller was already authenticated and
+  this one has proved only that they can read the inbox, so they sign in afresh.
+- **Sets `IsVerified = TRUE`.** Redeeming a code emailed to the address proves
+  control of the address, which is all `verify-email` ever proved. Without this,
+  an account that registered, never verified and then forgot its password would
+  reset successfully and still be refused at login with 403 - a second dead end
+  reached from the first.
+
+**Account enumeration was the design constraint.** `forgot-password` returns the
+same sentence for a real address, an unknown one, a Google-only account, a
+request inside the cooldown and a failed send. Anything else makes it an oracle
+for "does this address have an account", testable against any list. The smoke
+suite asserts the two messages are byte-identical rather than merely both 200.
+
+**Google-only accounts** have no `PasswordHash` to reset, so no code is issued.
+They get an email saying to use Google instead - sent to the account holder, not
+returned to the caller, so it reveals nothing to whoever typed the address.
+Saying nothing at all would leave the owner waiting for an email that is never
+coming.
+
+**Stored hashed, as the item asked.** `"CodeHash"` is a SHA-256 hex digest;
+the code itself lives in one email and nowhere else, so a database leak yields
+nothing redeemable. Plain SHA-256 rather than bcrypt deliberately: the input is
+40 bits of system randomness with a 15-minute life, not a human-chosen password,
+and no sensible cost factor changes the arithmetic on 2^40. Lookup hashes the
+submitted code and queries by digest, so no secret is ever string-compared.
+
+**Limits.** `forgot-password` is on `emailLimiter` (it will mail an address the
+caller merely typed) and shares that bucket with `resend-code` and
+`contact/create`. `reset-password` is on `authLimiter`, which counts failures
+only, so a user getting their own code right spends nothing. Plus a 60-second
+per-account cooldown, one outstanding code per account, and a 5-attempt cap that
+burns the code.
+
+**Files:** `migrations/004_password_resets.sql`, `src/utils/passwordReset.ts`
+(new), `src/utils/helpers.ts` (`validatePassword`),
+`src/controllers/authController.ts`, `src/routes/authRoutes.ts`, `src/index.ts`,
+`src/__tests__/passwordReset.test.ts` (new), `scripts/smoke-p0.mjs`,
+`MovieBoxingApp/app/(auth)/forgot-password.tsx` (new),
+`MovieBoxingApp/app/(auth)/login.tsx`.
+
+The three email bodies now share one `emailShell` helper rather than a third
+copy of forty lines of table markup. **The verification email's output is
+unchanged** - verified by rendering it from `HEAD` and from the new code and
+diffing the two: identical apart from two whitespace-only differences between
+table rows, which no mail client can render. (The shell takes a `title` so that
+email keeps `MovieBoxing Verification`, and the footer's `©` stayed a literal
+character rather than becoming `&copy;`, so that the diff really is only
+whitespace.)
+
+**⚠️ `PASSWORD_RESET_ECHO` must never be set in a deployment.** A reset code
+exists only in an inbox, and the smoke suite speaks HTTP only, so with the flag
+set `forgot-password` returns the code as `devCode` and the suite can exercise a
+reset that actually works. Three guards, because getting this wrong hands out
+password resets: the flag must be `true`, `NODE_ENV` must not be `production`,
+**and the caller must be on loopback** - a deployed API sits behind Railway's
+proxy and never sees `127.0.0.1`, so even a mis-set flag gives a remote caller
+nothing. It is deliberately **absent from `.env.example`**: copying that file is
+precisely how `PUSH_DRY_RUN=true` silently disables production push, and this
+flag must not repeat it. The API logs a warning at startup when it is set.
+
+**Verified.** Migration `004` applied to the **development** database and
+checked structurally (7 columns with types, the foreign key to `Users`, the
+`UNIQUE` on `"CodeHash"`, both indexes). The smoke suite grew from 152 to
+**176 assertions**; **175 pass** against the new code run locally against the
+development database. 24 of those are new and all pass, covering both refusal
+paths, enumeration-resistance (identical messages), a wrong code, a valid code
+aimed at another account, a refused password not burning the code, single use,
+session revocation, the attempt cap burning the code, and that a capped-out
+reset leaves the account working. API unit tests went 33 → **60**, all passing.
+Mobile: typecheck, lint, 45 tests and `expo export` all clean.
+
+**The one failing assertion is not this change.** `the date search filters on
+matches the stored date the draft checks` (MB-022) fails with *"no overlap to
+compare"*: it searches TMDB for `Avengers` and compares the hits against the 20
+seeded movies, and today TMDB returns `Avengers: Doomsday` while the seed's
+"next 20 upcoming" window contains no Avengers film at all. `comparable.length`
+is 0 whatever the code does. The assertion is **data-dependent and will keep
+misreporting** whenever the search term and the seeded window do not overlap -
+worth rewriting against a title the seed actually holds, but that is MB-022's
+problem, not this one.
+
+**Left to do:**
+1. **Apply migration `004` to production.** Additive by construction - one
+   `CREATE TABLE IF NOT EXISTS` and two indexes, in a transaction, no changes to
+   existing tables. Not yet run anywhere but development.
+2. **Deploy the API**, then re-run the suite against the development
+   environment, then production.
+3. **Ship an app build.** The link and the screen are useless until TestFlight
+   has them. Note that this is also what MB-014's deploy note wanted as a
+   fallback - once both are out, a user on an old build who breaks their
+   password change has a real way back in.
+4. **`register` and `updateUser` still enforce no password rule at all** -
+   register checks only that the field is non-empty. `validatePassword` (8-200
+   characters) is used by `reset-password` only, because adding a rule to those
+   two changes endpoints the shipped app already calls. So an account can
+   currently be registered with a password it could not reset to. Worth closing;
+   deliberately not done here.
+5. **Nothing prunes `"PasswordResets"`.** Same note as `NotificationLog`, and
+   the `IX_PasswordResets_ExpiresAt` index is there for it. Years away at this
+   scale; a daily delete of rows past their expiry would do it.
 
 ### MB-050 · P2 · Server push notifications don't exist
 

@@ -179,6 +179,20 @@ export default function Login() {
                             </View>
                         </View>
 
+                        {/* MB-059. Until this existed a forgotten password
+                            locked the account out for good: there was no reset
+                            route in the API and no link to one here. Sits under
+                            the password field, where someone who has just
+                            failed to remember it is looking. */}
+                        <TouchableOpacity
+                            onPress={() => router.push('/forgot-password')}
+                            className="mt-3 self-end"
+                        >
+                            <Text className="text-neutral-500 font-bold text-[10px] uppercase tracking-widest">
+                                Forgot <Text className="text-red-600 font-black italic">Password?</Text>
+                            </Text>
+                        </TouchableOpacity>
+
                         <TouchableOpacity
                             onPress={handleLogin}
                             disabled={isSubmitting || isGoogleSubmitting}

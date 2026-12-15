@@ -9,8 +9,18 @@ import {
     isProfane,
     validateUsername,
     validateEmail,
+    validatePassword,
     findIdentityConflict,
 } from '../utils/helpers.js';
+import {
+    generateResetCode,
+    formatResetCode,
+    hashResetCode,
+    normalizeResetCode,
+    isResetCodeShaped,
+    RESET_CODE_TTL_MS,
+    MAX_RESET_ATTEMPTS,
+} from '../utils/passwordReset.js';
 
 /**
  * The Google OAuth client ids this API will accept ID tokens for.
@@ -77,23 +87,38 @@ const sendVerificationCode = async (userId: number, email: string) => {
 };
 
 /**
- *  HELPER: generates the HTML for the verification email
+ *  HELPER: the shell every MovieBoxing email shares.
+ *
+ * MB-059 pulled this out of generateEmailHtml so the reset emails are the same
+ * envelope with different words, rather than a third copy of forty lines of
+ * table markup. The markup is unchanged from the verification email it came
+ * from: nested tables and inline styles because that is what mail clients
+ * render reliably.
+ *
+ * `panel` is the boxed, dashed-border block in the middle - a code, usually.
+ * Pass an empty string for an email that has nothing to box.
  */
-const generateEmailHtml = (code: string) => {
+const emailShell = ({ title = 'MovieBoxing', heading, intro, panel = '', footnote = '' }: {
+    title?: string;
+    heading: string;
+    intro: string;
+    panel?: string;
+    footnote?: string;
+}) => {
     return `
         <!DOCTYPE html>
         <html>
         <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1.0">
-            <title>MovieBoxing Verification</title>
+            <title>${title}</title>
         </head>
         <body style="margin: 0; padding: 0; background-color: #020617; font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;">
             <table border="0" cellpadding="0" cellspacing="0" width="100%" style="table-layout: fixed;">
                 <tr>
                     <td align="center" style="padding: 40px 0 40px 0;">
                         <table border="0" cellpadding="0" cellspacing="0" width="400" style="background-color: #0a0a0a; border: 1px solid #1f2937; border-radius: 24px; overflow: hidden; box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.5);">
-                            
+
                             <tr>
                                 <td align="center" style="padding: 40px 40px 20px 40px;">
                                     <h2 style="margin: 0; color: #ffffff; font-style: italic; font-size: 12px; font-weight: 900; letter-spacing: -0.025em; text-transform: uppercase; color: #fff;">
@@ -105,25 +130,17 @@ const generateEmailHtml = (code: string) => {
                             <tr>
                                 <td align="center" style="padding: 0 40px 40px 40px;">
                                     <h1 style="margin: 0; color: #ffffff; font-size: 32px; font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: -1px;">
-                                        SIGNING DAY
+                                        ${heading}
                                     </h1>
                                     <p style="margin: 20px 0 30px 0; color: #94a3b8; font-size: 14px; line-height: 24px;">
-                                        Welcome to MovieBoxing! To step into the arena and start climbing the ranks, please verify your account with the code below:
+                                        ${intro}
                                     </p>
-                                    
-                                    <table border="0" cellpadding="0" cellspacing="0" width="100%">
-                                        <tr>
-                                            <td align="center" style="background-color: #000000; border: 1px dashed #dc2626; border-radius: 16px; padding: 25px;">
-                                                <span style="color: #dc2626; font-size: 42px; font-weight: 900; letter-spacing: 12px; font-family: monospace;">
-                                                    ${code}
-                                                </span>
-                                            </td>
-                                        </tr>
-                                    </table>
 
-                                    <p style="margin: 30px 0 0 0; color: #475569; font-size: 11px; font-weight: bold; text-transform: uppercase;">
-                                        Code expires in 15 minutes
-                                    </p>
+                                    ${panel}
+
+                                    ${footnote ? `<p style="margin: 30px 0 0 0; color: #475569; font-size: 11px; font-weight: bold; text-transform: uppercase;">
+                                        ${footnote}
+                                    </p>` : ''}
                                 </td>
                             </tr>
 
@@ -151,6 +168,56 @@ const generateEmailHtml = (code: string) => {
         </html>
     `;
 };
+
+/** The boxed code block. Monospace and widely spaced so it can be read off. */
+const codePanel = (code: string, letterSpacing = '12px', fontSize = '42px') => `
+                                    <table border="0" cellpadding="0" cellspacing="0" width="100%">
+                                        <tr>
+                                            <td align="center" style="background-color: #000000; border: 1px dashed #dc2626; border-radius: 16px; padding: 25px;">
+                                                <span style="color: #dc2626; font-size: ${fontSize}; font-weight: 900; letter-spacing: ${letterSpacing}; font-family: monospace;">
+                                                    ${code}
+                                                </span>
+                                            </td>
+                                        </tr>
+                                    </table>`;
+
+/**
+ *  HELPER: generates the HTML for the verification email
+ */
+const generateEmailHtml = (code: string) => emailShell({
+    title: 'MovieBoxing Verification',
+    heading: 'SIGNING DAY',
+    intro: 'Welcome to MovieBoxing! To step into the arena and start climbing the ranks, please verify your account with the code below:',
+    panel: codePanel(code),
+    footnote: 'Code expires in 15 minutes',
+});
+
+/**
+ *  HELPER: MB-059. The password reset email.
+ *
+ * Eight characters rather than six digits, so the letter spacing is tightened
+ * to keep it on one line on a phone.
+ */
+const generateResetEmailHtml = (code: string) => emailShell({
+    heading: 'NEW GAME PLAN',
+    intro: 'Someone asked to reset the password on your MovieBoxing account. Enter this code in the app to choose a new one. If this was not you, nothing has changed - you can ignore this email.',
+    panel: codePanel(formatResetCode(code), '6px', '34px'),
+    footnote: 'Code expires in 15 minutes - single use',
+});
+
+/**
+ *  HELPER: MB-059. Sent when a reset is asked for on a Google-only account.
+ *
+ * Such an account has no "PasswordHash" to reset, so there is no code to
+ * issue. Saying nothing would leave the owner waiting for an email that is
+ * never coming and concluding their account is gone; this tells them how to
+ * get in. It is sent to the ACCOUNT HOLDER, not returned to the caller, so it
+ * reveals nothing to whoever typed the address in.
+ */
+const generateGoogleOnlyResetHtml = () => emailShell({
+    heading: 'USE GOOGLE',
+    intro: 'Someone asked to reset the password on your MovieBoxing account. That account signs in with Google and has no password to reset, so there is nothing to change - tap "Continue with Google" on the login screen to get back in.',
+});
 
 /**
  * Handle User Login
@@ -417,6 +484,322 @@ export const resendCode = async (req: Request, res: Response) => {
     } catch (err) {
         console.error('Resend code failed:', err);
         return res.status(500).json({ message: "Failed to resend code." });
+    }
+};
+
+/* ---------------------------------------------------------------------------
+ * MB-059. Password reset.
+ *
+ * Before this, a forgotten password was permanent: no self-service recovery,
+ * no admin tool, and - as MB-014's note wrongly claimed otherwise - no email
+ * fallback either.
+ *
+ * Shape of the flow, and why:
+ *
+ *   forgot-password  takes an email, and ALWAYS answers the same thing. It has
+ *                    to: a different answer for "no such account" turns this
+ *                    endpoint into an account-enumeration oracle against every
+ *                    address an attacker cares to try. The cooldown, the
+ *                    Google-only case and a failed send all return that same
+ *                    sentence too.
+ *
+ *   reset-password   takes the email, the code and the new password. Scoping
+ *                    the lookup by user as well as by code digest is what lets
+ *                    wrong guesses be counted per account, and keeps a single
+ *                    global guess from ranging over every outstanding code.
+ *
+ * A successful reset REVOKES EVERY REFRESH TOKEN, as MB-014 does for a password
+ * change - whoever forced the reset is signed out everywhere, which is the
+ * point of resetting. Unlike MB-014 no replacement token is issued: that caller
+ * was already authenticated and this one is not, so they sign in afresh.
+ * ------------------------------------------------------------------------- */
+
+/** Per-user cooldown on reset emails, alongside resend-code's. */
+const lastResetSentAt = new Map<number, number>();
+
+/**
+ * One sentence for every outcome of forgot-password. See the block above.
+ */
+const FORGOT_PASSWORD_REPLY =
+    "If that email has an account, a reset code is on its way.";
+
+/** One sentence for every way a code can fail to be redeemable. */
+const INVALID_RESET_CODE = "Invalid or expired reset code.";
+
+/**
+ * Should this response carry the code back to the caller?
+ *
+ * The smoke suite talks to the API over HTTP only and cannot read an inbox, so
+ * without this the one path that matters most - a reset that actually works -
+ * could not be exercised end to end. It is the same kind of affordance as
+ * PUSH_DRY_RUN.
+ *
+ * THREE conditions, because getting this wrong hands out password resets:
+ *   1. PASSWORD_RESET_ECHO=true must be set explicitly. It is deliberately
+ *      absent from .env.example - copying that file into a deployment is
+ *      exactly how PUSH_DRY_RUN silently disabled production push, and this
+ *      flag must never repeat it.
+ *   2. NODE_ENV must not be production.
+ *   3. The request must come from loopback. A deployed API sits behind
+ *      Railway's proxy and never sees 127.0.0.1, so even if the flag were set
+ *      there by accident, no remote caller could collect a code.
+ */
+const resetEchoAllowed = (req: Request): boolean => {
+    if (process.env.PASSWORD_RESET_ECHO !== 'true') return false;
+    if (process.env.NODE_ENV === 'production') return false;
+    const ip = req.ip || '';
+    return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+};
+
+if (process.env.PASSWORD_RESET_ECHO === 'true') {
+    console.warn(
+        'WARNING: PASSWORD_RESET_ECHO=true - password reset codes will be ' +
+        'returned in the forgot-password response to loopback callers. ' +
+        'This is for the smoke suite. It must never be set in production.'
+    );
+}
+
+/**
+ * Request a password reset code.
+ * POST /api/auth/forgot-password  { email }
+ */
+export const forgotPassword = async (req: Request, res: Response) => {
+    const emailCheck = validateEmail(req.body?.email);
+
+    // A malformed address is refused plainly. This leaks nothing about who has
+    // an account - it is a statement about the string, not the database - and
+    // telling someone their typo is a typo is worth more than the symmetry.
+    if (!emailCheck.ok) {
+        return res.status(400).json({ message: emailCheck.message });
+    }
+    const email = emailCheck.value;
+
+    try {
+        const { rows } = await pool.query(
+            `SELECT "UserId", "Email", "PasswordHash" FROM "Users" WHERE "Email" = $1`,
+            [email]
+        );
+        const user = rows[0];
+
+        // No such account. Same answer as every other branch.
+        if (!user) {
+            return res.status(200).json({ message: FORGOT_PASSWORD_REPLY });
+        }
+
+        const userId: number = user.UserId ?? user.userid;
+        const userEmail: string = user.Email ?? user.email;
+        const passwordHash = user.PasswordHash ?? user.passwordhash ?? null;
+
+        // Already sent one a moment ago. Silently do nothing rather than mail
+        // them twice - the first code is still valid and still in their inbox.
+        const lastSent = lastResetSentAt.get(userId);
+        if (lastSent && Date.now() - lastSent < RESEND_COOLDOWN_MS) {
+            return res.status(200).json({ message: FORGOT_PASSWORD_REPLY });
+        }
+
+        // Google-only account: no password exists to reset. Tell the owner
+        // what to do instead; tell the caller nothing different.
+        if (passwordHash == null) {
+            lastResetSentAt.set(userId, Date.now());
+            try {
+                await resend.emails.send({
+                    from: 'MovieBoxing <verify@noreply.movieboxing.com>',
+                    to: userEmail,
+                    subject: 'Your MovieBoxing account uses Google',
+                    html: generateGoogleOnlyResetHtml(),
+                });
+            } catch (sendErr) {
+                console.error('Google-only reset notice failed to send:', sendErr);
+            }
+            return res.status(200).json({ message: FORGOT_PASSWORD_REPLY });
+        }
+
+        const code = generateResetCode();
+        const expiresAt = new Date(Date.now() + RESET_CODE_TTL_MS);
+
+        // Only ever one code outstanding per account. Asking again replaces
+        // the previous one instead of widening the set an attacker may guess
+        // against. Redeemed rows ("UsedAt" set) are left alone - they are the
+        // record of when this account's password was last reset.
+        await pool.query(
+            `DELETE FROM "PasswordResets" WHERE "UserId" = $1 AND "UsedAt" IS NULL`,
+            [userId]
+        );
+        await pool.query(
+            `INSERT INTO "PasswordResets" ("UserId", "CodeHash", "ExpiresAt")
+             VALUES ($1, $2, $3)`,
+            [userId, hashResetCode(code), expiresAt]
+        );
+
+        lastResetSentAt.set(userId, Date.now());
+
+        try {
+            await resend.emails.send({
+                from: 'MovieBoxing <verify@noreply.movieboxing.com>',
+                to: userEmail,
+                subject: 'Reset your MovieBoxing password',
+                html: generateResetEmailHtml(code),
+            });
+        } catch (sendErr) {
+            // The row is already stored, so the code is live even though the
+            // email did not go. Nothing useful to say to the caller: a 500
+            // here would tell them this address has an account.
+            console.error('Password reset email failed to send:', sendErr);
+        }
+
+        if (resetEchoAllowed(req)) {
+            return res.status(200).json({ message: FORGOT_PASSWORD_REPLY, devCode: code });
+        }
+        return res.status(200).json({ message: FORGOT_PASSWORD_REPLY });
+
+    } catch (err) {
+        console.error('Forgot password failed:', err);
+        return res.status(500).json({ message: "Internal Server Error" });
+    }
+};
+
+/**
+ * Redeem a reset code and set a new password.
+ * POST /api/auth/reset-password  { email, code, password }
+ */
+export const resetPassword = async (req: Request, res: Response) => {
+    const { email, code, password } = req.body ?? {};
+
+    const emailCheck = validateEmail(email);
+    if (!emailCheck.ok) {
+        return res.status(400).json({ message: emailCheck.message });
+    }
+
+    const normalizedCode = normalizeResetCode(code);
+    if (!isResetCodeShaped(normalizedCode)) {
+        // Not a code at all. Refused before any query, and with the same
+        // sentence a wrong code gets, so shape tells an attacker nothing.
+        return res.status(400).json({ message: INVALID_RESET_CODE });
+    }
+
+    // Checked before the code is consumed, so a password the rules refuse does
+    // not burn the one code the user has.
+    const passwordCheck = validatePassword(password);
+    if (!passwordCheck.ok) {
+        return res.status(400).json({ message: passwordCheck.message });
+    }
+
+    const client = await pool.connect();
+
+    try {
+        const userRes = await client.query(
+            `SELECT "UserId" FROM "Users" WHERE "Email" = $1`,
+            [emailCheck.value]
+        );
+        const user = userRes.rows[0];
+
+        if (!user) {
+            return res.status(400).json({ message: INVALID_RESET_CODE });
+        }
+        const userId: number = user.UserId ?? user.userid;
+
+        const resetRes = await client.query(
+            `SELECT "PasswordResetId", "ExpiresAt", "Attempts"
+               FROM "PasswordResets"
+              WHERE "UserId" = $1 AND "CodeHash" = $2 AND "UsedAt" IS NULL`,
+            [userId, hashResetCode(normalizedCode)]
+        );
+        const reset = resetRes.rows[0];
+
+        // Wrong code, or none outstanding. Charge the miss to whatever code IS
+        // outstanding for this account, so guessing has a ceiling. The counter
+        // is a column rather than a Map because resendCode's in-memory one
+        // empties on every deploy and is per-instance - tolerable for a
+        // verification tick, not for a password change.
+        if (!reset) {
+            const bumped = await client.query(
+                `UPDATE "PasswordResets"
+                    SET "Attempts" = "Attempts" + 1
+                  WHERE "UserId" = $1 AND "UsedAt" IS NULL
+                RETURNING "Attempts"`,
+                [userId]
+            );
+            const attempts: number = bumped.rows[0]?.Attempts ?? bumped.rows[0]?.attempts ?? 0;
+
+            if (attempts >= MAX_RESET_ATTEMPTS) {
+                // Burn it, so guessing cannot continue against this code.
+                await client.query(
+                    `DELETE FROM "PasswordResets" WHERE "UserId" = $1 AND "UsedAt" IS NULL`,
+                    [userId]
+                );
+                return res.status(429).json({
+                    message: "Too many attempts. Request a new reset code.",
+                });
+            }
+            return res.status(400).json({ message: INVALID_RESET_CODE });
+        }
+
+        if (new Date(reset.ExpiresAt ?? reset.expiresat).getTime() <= Date.now()) {
+            await client.query(
+                `DELETE FROM "PasswordResets" WHERE "PasswordResetId" = $1`,
+                [reset.PasswordResetId ?? reset.passwordresetid]
+            );
+            return res.status(400).json({ message: INVALID_RESET_CODE });
+        }
+
+        const hashedPassword = await bcrypt.hash(passwordCheck.value, 12);
+
+        await client.query('BEGIN');
+        try {
+            // Claim the code first, and only while it is still unused. This
+            // UPDATE is what makes it single-use: two requests racing with the
+            // same code both reach here, and exactly one gets rowCount 1.
+            const claim = await client.query(
+                `UPDATE "PasswordResets"
+                    SET "UsedAt" = now()
+                  WHERE "PasswordResetId" = $1 AND "UsedAt" IS NULL`,
+                [reset.PasswordResetId ?? reset.passwordresetid]
+            );
+
+            if (claim.rowCount === 0) {
+                await client.query('ROLLBACK');
+                return res.status(400).json({ message: INVALID_RESET_CODE });
+            }
+
+            // "IsVerified" is set here as well, deliberately. Redeeming a code
+            // that was emailed to this address proves control of the address -
+            // which is the only thing verify-email ever proved. Without this,
+            // an account that registered, never verified and then forgot its
+            // password would reset successfully and still be refused at login
+            // with 403, which is a dead end with no way out of it.
+            await client.query(
+                `UPDATE "Users" SET "PasswordHash" = $1, "IsVerified" = TRUE WHERE "UserId" = $2`,
+                [hashedPassword, userId]
+            );
+
+            // Every session dies with the old password (MB-014 does the same
+            // for a change). Whoever drove the user to reset is signed out.
+            await client.query(
+                `DELETE FROM "RefreshTokens" WHERE "UserId" = $1`,
+                [userId]
+            );
+
+            // Any other outstanding code for this account is now pointless.
+            await client.query(
+                `DELETE FROM "PasswordResets" WHERE "UserId" = $1 AND "UsedAt" IS NULL`,
+                [userId]
+            );
+
+            await client.query('COMMIT');
+        } catch (txErr) {
+            await client.query('ROLLBACK');
+            throw txErr;
+        }
+
+        return res.status(200).json({
+            message: "Password updated. Sign in with your new password.",
+        });
+
+    } catch (err) {
+        console.error('Reset password failed:', err);
+        return res.status(500).json({ message: "Internal Server Error" });
+    } finally {
+        client.release();
     }
 };
 

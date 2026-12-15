@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { login, register, syncGoogleUser, checkUsername, logout, refresh, verifyEmail, resendCode } from '../controllers/authController.js';
+import { login, register, syncGoogleUser, checkUsername, logout, refresh, verifyEmail, resendCode, forgotPassword, resetPassword } from '../controllers/authController.js';
 
 
 const router = Router();
@@ -23,5 +23,12 @@ router.post('/refresh', refresh);
 router.post('/verify-email', verifyEmail);
 // POST /api/auth/resend-code
 router.post('/resend-code', resendCode);
+// MB-059. Password reset. forgot-password issues a single-use code by email,
+// reset-password redeems it. Neither takes a token: the whole point is that
+// the caller cannot log in.
+// POST /api/auth/forgot-password
+router.post('/forgot-password', forgotPassword);
+// POST /api/auth/reset-password
+router.post('/reset-password', resetPassword);
 
 export default router;
