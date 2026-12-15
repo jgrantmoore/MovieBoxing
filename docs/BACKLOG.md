@@ -2,6 +2,11 @@
 
 *Review date: 2026-12-08 · Scope: `movie-boxing-api` (Express/Postgres), `MovieBoxingApp` (Expo), `movie-boxing` (Next.js) · Reviewed against the working tree on `main`, including the uncommitted mobile changes.*
 
+> **Design and interface work lives in [UI-BACKLOG.md](UI-BACKLOG.md)** (`UI-0NN`), opened
+> 2026-12-15. This file stays the single source of truth for correctness - bugs, security,
+> data integrity, release blockers. One exception, by accident of timing: **MB-060** (the
+> ads look out of place) was filed here first and stayed here.
+
 ## 1. Summary
 
 | Package | Health | Notes |

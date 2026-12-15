@@ -26,6 +26,9 @@ Three packages, no monorepo tooling — each has its own `package.json` and lock
   one-line summary** — several entries exist to record that the original diagnosis was
   wrong. Status markers: ✅ live in production, 🟡 fixed on `develop` only, ◐ partly done,
   none = not started.
+- **`docs/UI-BACKLOG.md`** is the same thing for design and interface work. Items are
+  `UI-0NN`, same status markers. It exists so neither list buries the other; `BACKLOG.md`
+  still owns correctness. Both carry entries recording that a first diagnosis was wrong.
 - **`docs/RELEASE.md`** — building the iOS app and uploading to TestFlight, including six
   failure modes that are not guessable from their error messages.
 

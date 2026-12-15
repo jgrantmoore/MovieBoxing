@@ -1,0 +1,281 @@
+# UI redesign backlog
+
+Design and interface work, kept apart from [BACKLOG.md](BACKLOG.md) so that neither
+buries the other. **`BACKLOG.md` remains the single source of truth for correctness** -
+bugs, security, data integrity, release blockers. This file holds how the product looks,
+reads and behaves, and nothing in it blocks a release on its own.
+
+Items are `UI-0NN`. Status markers match the main backlog: ✅ live in production,
+🟡 fixed on `develop` only, ◐ partly done, none = not started.
+
+**Where these came from.** Opened 2026-12-15 out of two passes over
+`MovieBoxingApp/app/(tabs)/leagues/index.tsx`: an `/impeccable critique` (scored 17/40,
+findings `F1`-`F22`) and an `/impeccable audit` against the iOS HIG (scored 6/20,
+findings `A1`-`A17`). The original finding ids are kept in each item so the saved reports
+in `.impeccable/critique/` and `.impeccable/audit/` stay traceable.
+
+**Read the item before acting on the index row.** Two entries exist specifically because
+the first diagnosis was wrong - see UI-004 and UI-016.
+
+---
+
+## 1. Index
+
+| ID | P | Kind | Area | Summary | Size |
+|---|---|---|---|---|---|
+| UI-001 | P1 | Information | Mobile | The leagues page shows no standing: a team total with nothing to compare it to | M |
+| UI-002 | P1 | Clarity | Mobile+API | Two currency formatters; `$0.0` and `$0.0M` both mean zero; sub-$1M rounds away | S |
+| UI-003 | P1 | State | Mobile | A finished league looks identical to a live one; `IsActive` is never drawn | S |
+| UI-004 ◐ | P1 | Accessibility | Mobile | Dynamic Type: scaling bounded on the leagues page only; every other screen still breaks | M |
+| UI-005 ◐ | P1 | Accessibility | Mobile | No VoiceOver labels anywhere except the leagues page | M |
+| UI-006 ◐ | P1 | Accessibility | Mobile | Contrast failures; fixed on the leagues page, unaudited elsewhere | M |
+| UI-007 | P1 | Conformance | Mobile | The sort control is a web dropdown: no outside-tap dismissal, shoves the page | S |
+| UI-008 ◐ | P1 | Adaptivity | Mobile | iPad ships `supportsTablet: true` with a phone layout; a first pass is unverified | M |
+| UI-009 | P2 | Conformance | Mobile | No SF Symbols: a web icon set throughout, plus typed arrow glyphs as icons | M |
+| UI-010 | P2 | Discoverability | Mobile | Card border colour is the only cue for release status, with no legend | S |
+| UI-011 | P2 | Discoverability | Mobile | The horizontal roster gives no count and no explicit scroll affordance | S |
+| UI-012 | P2 | Onboarding | Mobile | The guided tour points at an empty leagues page; its fixture data is dead code | S |
+| UI-013 | P2 | Hierarchy | Mobile | ~340pt of chrome before the first league; sort outranks the content it sorts | M |
+| UI-014 | P2 | Consistency | Mobile | Two identical grey buttons with different behaviour; three routes to one screen | S |
+| UI-015 | P2 | Conformance | Mobile | No large-title behaviour; the title scrolls away and leaves nothing | S |
+| UI-016 ◐ | P2 | Conformance | Mobile | Safe area: not a live defect, but the screen depends on a header it does not own | S |
+| UI-017 | P2 | Theming | Mobile | Two grey families: a slate page against neutral cards | S |
+| UI-018 | P2 | Conformance | Mobile | The tab bar is a custom surface with no system material | S |
+| UI-019 | P2 | Motion | Mobile | Reduce Motion honoured on the leagues page only | S |
+| UI-020 | P3 | Copy | Mobile | The roster badge says "Starts", which reads as a verb | XS |
+| UI-021 | P3 | State | Mobile | A refresh signal blanks the whole screen and loses scroll position | S |
+| UI-022 | P3 | Copy | Mobile | The empty state offers Search but not Create, inverting the emphasis above it | XS |
+| UI-023 | P3 | Responsiveness | Mobile | `toggleBench` waits a hard-coded 300ms before collapsing | XS |
+| UI-024 | P3 | Theming | Mobile | No token layer outside the leagues page; colour is a literal in every file | M |
+
+Ads are **not** here: *"redesign the ads to look less weird"* is **MB-060** in the main
+backlog, filed before this file existed. It is the one UI item that stayed there, because
+it was already tracked and moving it would break the reference. Treat MB-060 and UI-010
+as neighbours - both are about ads and cards reading as the same kind of object.
+
+---
+
+## 2. Item details
+
+### UI-001 · P1 · The leagues page shows no standing
+- **Critique F12.** The page is called "Your Leagues" and contains no league - it contains
+  your rosters. The red team total is the most prominent figure on screen and there is
+  nothing on the page to compare it against, so the user must open each league in turn to
+  learn whether they are winning.
+- **Why it is first:** `PRODUCT.md` positions this as season-long play against a small
+  group, for people who follow the box office. A number with no reference point is a fact,
+  not a score. This is the largest single improvement available to the screen.
+- **Fix:** rank and gap per league row - `2nd of 6 · 41.2M behind` - beside or beneath the
+  team total. The league detail screen already computes standings; this is about surfacing
+  them one level up, which may need an API field rather than a client calculation.
+- **Not just visual:** this is the one item here that probably needs backend work, so it
+  may want an `MB-0NN` companion.
+
+### UI-002 · P1 · Two currency formatters, and two different zeros
+- **Critique F4.** `src/utils/formatCurrency.ts` always renders millions, so a team total
+  of nothing reads **"$0.0M"**. `MovieCard.formatRevenue` returns a bare **"$0.0"** for
+  anything below a million, so a film that took $450,000 and a film that took nothing are
+  indistinguishable, and neither carries a unit. Precision disagrees too: three decimals on
+  billions, one on millions.
+- **Seen on device:** every card on the home and leagues screens currently reads `$0.0`.
+- **Fix:** one shared formatter. Show real figures below a million (`$450K`). Replace zero
+  with a state - "Not yet released" is information; `$0.0M` reads as a bug.
+- **Audience note:** these users follow the box office. This is the product speaking their
+  language badly in the one place it cannot afford to.
+
+### UI-003 · P1 · A finished league looks live
+- **Critique F6.** `IsActive` is in the payload for every team and is never rendered. The
+  only reason a finished league reads as finished in the fixture data is that somebody
+  typed "This league is over" into its name.
+- **Fix:** a status badge, or group finished leagues into a separate quieter section.
+  Grouping also relieves UI-013, since most users' finished leagues would stop competing
+  for space with their live ones.
+
+### UI-004 ◐ · P1 · Dynamic Type breaks every screen but one
+- **Audit A2, and the diagnosis was wrong the first time.** The audit claimed text did not
+  scale. It does - React Native scales every `fontSize` by default. Nothing *bounded* it,
+  which is worse: at `accessibility-extra-large` the app does not render large, it breaks.
+- **Measured on an iPhone 17 Pro:** "YOUR DASHBOARD" wrapped mid-word to "YOUR / DASH /
+  BOAR / D"; the header logo was clipped with the DEV badge off-screen; the tab bar labels
+  overlapped each other and grew down into the banner ad, where a mis-tap lands on an
+  advert - an AdMob invalid-traffic risk as well as a usability one.
+- **Done on `develop` (2026-12-15, commit 7a56a0c):** `src/theme/tokens.ts` caps scaling,
+  and the leagues page and tab bar use it. The caps are on **geometry, not role** - one
+  number for everything sharing the page column, so the type hierarchy holds at every size.
+  An earlier attempt gave each role its own cap and inverted the hierarchy as text grew.
+- **Still open:** every other screen. Home is the worst and is the first thing a user sees.
+- **Also deliberately not done:** the iOS 11pt floor. `text-[8px]` and `text-[9px]` labels
+  are below it, and raising them changes a deliberate look, so it is Grant's call -
+  see UI-024's note on sizes as literals.
+
+### UI-005 ◐ · P1 · VoiceOver has almost nothing to read
+- **Audit A1.** `accessibilityLabel`, `accessibilityRole` and `accessibilityHint` returned
+  **zero matches in every file** in `app/` and `src/` before this work. VoiceOver can
+  traverse the app, but controls are announced as text rather than buttons, and a movie
+  card reads as a loose run of title, date and figure.
+- **Done on `develop`:** the leagues page controls are labelled, and `MovieCard` speaks one
+  composed sentence that includes the release status its border only shows in colour -
+  which is the only reason that status exists for a screen-reader user at all.
+- **Still open:** every other screen, and the tab bar.
+
+### UI-006 ◐ · P1 · Contrast failures
+- **Audit A3.** Measured, not estimated. `#525252` "TEAM TOTAL" at **2.58:1**; an empty
+  slot's `$0.0` at `#404040` at **1.73:1**, effectively invisible; `#737373` at 4.25:1;
+  the brand red at 12px at 3.71:1. The large red team total passes at 4.18:1 because it
+  qualifies as large text - the red is fine when it is big and fails when it is small.
+- **Done on `develop`:** `src/theme/tokens.ts` carries corrected values with their measured
+  ratios, applied to the leagues page, the movie card and the tab bar's inactive label.
+- **Still open:** the rest of the app has never been measured.
+
+### UI-007 · P1 · The sort control is a web dropdown
+- **Critique F7 / audit A4.** A styled panel expanded in normal flow, so opening it shoves
+  Search and Create down the page - despite the `z-50` and `shadow-2xl` that show an
+  overlay was intended. No outside-tap dismissal: the only exits are picking an option or
+  hitting the trigger again. Six options at once, past the four-item working-memory limit.
+- **Fix:** an action sheet or `Menu`. Loses the styled panel; gains dismissal, correct
+  layering and a control that behaves like the rest of the phone.
+- **Depends on nothing, but note:** a real action sheet is a system surface, so it will
+  render light until the app declares its appearance. That declaration landed in 7a56a0c
+  (`userInterfaceStyle: "dark"`), so this is now unblocked.
+
+### UI-008 ◐ · P1 · iPad gets a stretched phone
+- **Audit A6.** `app.json` sets `ios.supportsTablet: true`, so the app installs on iPad as
+  a first-class target, and the layout had no idea: a 24pt gutter and one narrow column
+  down the middle of a 1024pt screen. `orientation: "portrait"` locks rotation on a device
+  whose users rotate by reflex, and `requireFullScreen` is unset so Split View is permitted
+  and unhandled.
+- **Done on `develop`:** the leagues page reads `useWindowDimensions`, widens the gutter at
+  the 768pt regular-width boundary and centres a max-width column.
+- **This is a decision, not only code.** Either adapt iPad properly - size classes, a wider
+  card, a multi-column league list - or set `supportsTablet: false` and ship iPhone-only.
+  Shipping an unadapted iPad build is the one option that serves nobody.
+
+### UI-009 · P2 · No SF Symbols
+- **Audit A5.** Icons come from `lucide-react-native`, a web icon set that neither aligns
+  to the text baseline nor responds to Dynamic Type, so icons drift against their labels as
+  text scales. Worse, the bench toggle uses typed arrow glyphs - `→ View Bench`,
+  `← Hide Bench` - as iconography, and their direction is semantically odd: `→` to expand
+  downward, `←` to collapse.
+- **Fix:** `expo-symbols` on iOS; `chevron.down` / `chevron.up` for the toggle.
+- **Scope warning:** lucide is used across the whole app, so this is a sweep, not a patch.
+
+### UI-010 · P2 · Release status is colour-only, with no legend
+- **Critique F3.** Green border = released, orange = opening within a month, neutral =
+  later. It is a genuinely good idea and it is explained nowhere, which makes it recall
+  rather than recognition, and invisible to a colourblind user.
+- **Partial mitigation already shipped:** the status is now spoken in `MovieCard`'s
+  accessibility label (UI-005), so screen-reader users get it. Sighted users still do not.
+- **Fix:** a one-line key under the header - `● Released ● Opens soon ● Upcoming`.
+
+### UI-011 · P2 · The roster gives no count and no scroll cue
+- **Critique F2, softened after seeing it render.** The audit called this invisible; on
+  device the row is clipped by the viewport edge, which does imply more content. So the
+  affordance is weak rather than absent. What is genuinely missing is a count.
+- **Fix:** `3 of 8` beside the team total, and let the last visible card peek deliberately
+  rather than by accident of screen width.
+
+### UI-012 · P2 · The guided tour points at an empty page
+- **Critique F13.** `displayTeams` is set from a 130-line `DUMMY_TEAMS` fixture and then
+  **never read** - the render uses `sortedTeams`. So a first-run user with no leagues sees
+  the tooltip "This is your leagues page!" floating over "No leagues found."
+- **Fix:** either render `displayTeams` while the tour runs, or delete both and let the
+  tour point at the real empty state. Deleting also removes 130 lines of fixture data from
+  the shipped bundle.
+
+### UI-013 · P2 · Chrome outranks content
+- **Critique F15.** Measured on an iPhone 17 Pro: roughly a third of the first screen is
+  title, sort control and two buttons before the first league name appears. The sort
+  control is a full-width card in prime position for a list that is usually two or three
+  items long.
+- **Fix:** collapse sort into the header, or hide it below three leagues. Pairs with
+  UI-003's grouping and UI-015's large title.
+
+### UI-014 · P2 · Two identical buttons, three routes to one screen
+- **Critique F10.** "View League" and "View Bench" share a fill, weight and shape, differ
+  only in border opacity, and do completely different things - one navigates away, one
+  expands in place. "View League" is also the third route to the same destination, after
+  the tappable header row and the card itself.
+- **Fix:** differentiate the two by weight, and drop the redundant navigation.
+
+### UI-015 · P2 · No large title
+- **Audit A11.** "YOUR LEAGUES" is a `text-5xl` text node inside the scroll content. It
+  scrolls away and leaves nothing behind - no collapse to inline, no nav bar - so once you
+  scroll, the screen has no identity.
+
+### UI-016 ◐ · P2 · Safe area: a dependency, not a defect
+- **Audit A14, corrected by running the app.** The audit flagged this screen for having no
+  safe-area wrapper, unlike `contact.tsx` and `PrivacyView.tsx`. On device the tab
+  navigator's header **does** render and already supplies the top inset, so there is no
+  live bug - and that also disproves MB-039's open question about whether `TourGuideZone`
+  wrapping a `Tabs.Screen` causes the tab options to be ignored. It does not: title, icon
+  and active state all appear.
+- **Tried and reverted:** wrapping in `SafeAreaView edges={['top']}` added a *second* inset
+  and pushed the title ~80pt down the page. react-navigation does not mark that inset
+  consumed for this nested screen.
+- **What remains:** the screen is safe because of a header it does not own. If
+  `headerShown` is ever turned off for the leagues tab, the inset must be added in the same
+  commit. The code says so at the point of use.
+
+### UI-017 · P2 · Two grey families
+- **Critique F11 / audit A13.** The page is `bg-slate-950` (`#020617`, blue-black) while
+  every card is `neutral-900`/`neutral-800` (true grey). Subtle, but present wherever they
+  meet. **Deliberately not fixed** when the tokens landed: Grant asked for the incumbent
+  look to be preserved and frictions reported rather than silently corrected.
+
+### UI-018 · P2 · The tab bar has no system material
+- **Audit A12.** A hand-built bar with a flat `#020617` fill and a 1px border where iOS
+  expects translucency. It exists to host the banner ad, which is a real reason - so this
+  item is as much about whether that is the right home for the ad as about the material.
+  See MB-060.
+
+### UI-019 · P2 · Reduce Motion is honoured on one screen
+- **Audit A8.** `useReducedMotion` and `AccessibilityInfo` appeared nowhere in the app.
+  The leagues roster animated every card in on a 50ms stagger - a 400ms cascade of lateral
+  movement per league, repeated on every bench toggle.
+- **Done on `develop`:** the leagues roster crossfades when Reduce Motion is on.
+- **Still open:** every other animated surface, and there are several.
+
+### UI-020 · P3 · "Starts" reads as a verb
+- **Critique F9.** The roster badge says `Starts`, which scans as a verb or a time rather
+  than a position. "Starter" is the word the rest of the product uses.
+- **Changed and then reverted (2026-12-15)**, because it widened the badge and was never
+  in the scope Grant approved. It belongs in its own change.
+
+### UI-021 · P3 · A refresh blanks the screen
+- **Critique F14.** `if (loading) return <spinner>` replaces the whole page and loses
+  scroll position whenever `refreshSignal` fires, where pull-to-refresh correctly keeps
+  content in place.
+
+### UI-022 · P3 · The empty state offers the wrong action
+- **Critique F18.** It offers "Find a league →" and not Create, inverting the emphasis set
+  directly above it, where Create is the one red button on the page.
+
+### UI-023 · P3 · The bench toggle is dead under the thumb
+- **Critique F20.** `toggleBench` awaits a hard-coded 300ms before collapsing, so the
+  control does nothing visible for a third of a second. Drive it from the layout animation
+  instead of a timer.
+
+### UI-024 · P3 · No token layer outside the leagues page
+- **Audit A7, partly.** Colour is a literal in whichever file uses it, which is why Dark
+  Mode, Increased Contrast and any future light appearance are all blocked by the same
+  missing piece. Sizes are literals too: fifteen-plus bracket values (`text-[8px]` …
+  `text-[10px]`) chosen per spot, with no scale behind them.
+- **Started on `develop`:** `src/theme/tokens.ts`, deliberately small - the leagues page
+  and the movie card only. **Grow it as screens are touched rather than in one sweep.**
+- `app.json` now declares `userInterfaceStyle: "dark"` instead of `"automatic"`, which was
+  telling iOS the app adapts to light appearance when it does not.
+
+---
+
+## 3. Not in scope here
+
+- **Performance** (audit A9, A10, A15, A16): the leagues page mounts every league and every
+  poster at once with no virtualization, while three sibling screens already use
+  `FlatList`; `expo-image` is installed and unused, so posters have no cache policy and a
+  failed poster shows a silent black rectangle. Real, but correctness-adjacent - these
+  belong in `BACKLOG.md` if anyone picks them up.
+- **The four open functional findings** from the critique - the missing error state (a
+  failed fetch renders as "No leagues found"), the hard-coded starter count that makes the
+  team total wrong for any league not built on five starters, and the two debug-code
+  removals - are correctness, not design. The first two are unfixed and belong in
+  `BACKLOG.md`.
