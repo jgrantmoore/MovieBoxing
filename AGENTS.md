@@ -57,6 +57,23 @@ never is.**
   inside 0.81.5. Typecheck, lint, 45 tests and CI all passed on that tree, because only
   bundling runs Metro's codegen. Dependabot is deliberately security-only for this package.
   Run `expo export` before believing the mobile app builds.
+- **`expo export` passing does not mean the native build passes.** It runs Metro, so it
+  catches the hoisting class of break above, but it never runs the Xcode `ReactCodegen`
+  "Generate Specs" phase, so a split `@react-native/*` tree can sail through it. For a
+  dependency change, build the native app too:
+
+  ```bash
+  cd MovieBoxingApp/ios
+  xcodebuild -workspace MovieBoxing.xcworkspace -scheme MovieBoxing \
+    -configuration Debug -sdk iphonesimulator build
+  ```
+
+  Takes a few minutes cold, and is the only check that exercises codegen end to end.
+- **Read `ios/.../MovieBoxing.app/Info.plist`, not `app.json`, for what iOS actually gets.**
+  Expo's prebuild does not pass every key through unchanged. `orientation: "portrait"`
+  becomes portrait-only on iPhone but **all four orientations** in
+  `UISupportedInterfaceOrientations~ipad` (UI-008), so the app rotates on iPad whatever
+  `app.json` says.
 - **`expo run:ios` ignores `eas.json`.** Without `MovieBoxingApp/.env.local` setting
   `EXPO_PUBLIC_API_URL`, `src/config.ts` falls back to **production**. A local build will
   quietly talk to the live API.

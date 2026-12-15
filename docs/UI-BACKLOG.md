@@ -30,7 +30,7 @@ the first diagnosis was wrong - see UI-004 and UI-016.
 | UI-005 ◐ | P1 | Accessibility | Mobile | No VoiceOver labels anywhere except the leagues page | M |
 | UI-006 ◐ | P1 | Accessibility | Mobile | Contrast failures; fixed on the leagues page, unaudited elsewhere | M |
 | UI-007 | P1 | Conformance | Mobile | The sort control is a web dropdown: no outside-tap dismissal, shoves the page | S |
-| UI-008 ◐ | P1 | Adaptivity | Mobile | iPad ships `supportsTablet: true` with a phone layout; a first pass is unverified | M |
+| UI-008 ◐ | P1 | Adaptivity | Mobile | iPad: column fix verified, but the app rotates and Split-Views there unhandled | M |
 | UI-009 | P2 | Conformance | Mobile | No SF Symbols: a web icon set throughout, plus typed arrow glyphs as icons | M |
 | UI-010 | P2 | Discoverability | Mobile | Card border colour is the only cue for release status, with no legend | S |
 | UI-011 | P2 | Discoverability | Mobile | The horizontal roster gives no count and no explicit scroll affordance | S |
@@ -138,17 +138,43 @@ as neighbours - both are about ads and cards reading as the same kind of object.
   render light until the app declares its appearance. That declaration landed in 7a56a0c
   (`userInterfaceStyle: "dark"`), so this is now unblocked.
 
-### UI-008 ◐ · P1 · iPad gets a stretched phone
+### UI-008 ◐ · P1 · iPad gets a stretched phone, and it rotates
 - **Audit A6.** `app.json` sets `ios.supportsTablet: true`, so the app installs on iPad as
   a first-class target, and the layout had no idea: a 24pt gutter and one narrow column
-  down the middle of a 1024pt screen. `orientation: "portrait"` locks rotation on a device
-  whose users rotate by reflex, and `requireFullScreen` is unset so Split View is permitted
-  and unhandled.
-- **Done on `develop`:** the leagues page reads `useWindowDimensions`, widens the gutter at
-  the 768pt regular-width boundary and centres a max-width column.
+  down the middle of the screen.
+- **Verified on an iPad Pro 11-inch (M4), 2026-12-15.** Earlier passes could not get at the
+  device, so this was written and shipped unseen; it has now been run.
+- **What works.** The column fix does what it claims. Measured off the device: content
+  spans 680pt, exactly `CONTENT_MAX_WIDTH` 760 less two 40pt gutters, centred. The page no
+  longer runs edge to edge.
+- **What it does not fix.** It stops the page being wrong without making it right. The
+  roster fills ~390pt of that 680pt column and leaves ~290pt empty to its right, because
+  the cards are still 120pt phone cards - on iPhone the row is clipped and scrollable, on
+  iPad it just stops. "View League" and "View Bench" stretch to the full 680pt, which is an
+  odd shape for a button. It is a centred phone, which is the honest description.
+- **The orientation claim in the first version of this item was WRONG.** It said
+  `orientation: "portrait"` locks rotation. It does not, on iPad. Read from the built
+  binary's `Info.plist` rather than from `app.json`:
+
+      UISupportedInterfaceOrientations        Portrait, PortraitUpsideDown
+      UISupportedInterfaceOrientations~ipad   Portrait, PortraitUpsideDown,
+                                              LandscapeLeft, LandscapeRight
+      UIRequiresFullScreen                    false
+
+  Expo's prebuild writes all four orientations into the `~ipad` key regardless of
+  `orientation`, because an iPad app that permits multitasking must accept them. So the
+  single `portrait` setting applies to iPhone only, and **on iPad the app rotates into a
+  landscape it was never laid out for, and can be dragged into Split View at arbitrary
+  widths** - `UIRequiresFullScreen: false` confirms that from the shipped binary, not from
+  an unset config key.
+- **Check the Info.plist, not `app.json`.** The two disagree, and only one of them is what
+  iOS reads.
 - **This is a decision, not only code.** Either adapt iPad properly - size classes, a wider
-  card, a multi-column league list - or set `supportsTablet: false` and ship iPhone-only.
-  Shipping an unadapted iPad build is the one option that serves nobody.
+  card, a multi-column league list, and a layout that survives landscape and Split View -
+  or set `supportsTablet: false` and ship iPhone-only. Shipping an unadapted iPad build is
+  the one option that serves nobody. If the answer is "iPhone only", that is one line and
+  closes this item; if it is "adapt", the landscape and Split-View work is the larger half
+  and has not been started.
 
 ### UI-009 · P2 · No SF Symbols
 - **Audit A5.** Icons come from `lucide-react-native`, a web icon set that neither aligns
