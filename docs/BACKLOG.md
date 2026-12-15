@@ -284,6 +284,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-053 | P3 | Bug | API | A film with no known release date is recorded as released today | S |
 | MB-055 | P3 | Feature | API | Account deletion: admin handover, movies back to the pool, deletion during a draft | M |
 | MB-057 | P3 | Chore | API | Push follow-ups: no receipts job, `NotificationLog` unbounded, no per-recipient throttle | S |
+| MB-060 | P3 | Design | Mobile | The ads look out of place: fixed-size banner, capped-width card, styled as app UI | M |
 | MB-054 | P4 | Chore | Web | Deferred web work: parity with mobile, verify flow, shared types, lint backlog | L |
 | MB-058 ✅ | ~~P4~~ | Infra | All | `www.movieboxing.com` had no DNS record - fixed 2026-12-13, redirects to the apex | S |
 
@@ -971,3 +972,46 @@ Items marked *needs verification* depend on runtime state or the live DB schema,
   - **Cache the answer** so the check is not on the critical path of every cold start.
 - **Related, deliberately not filed:** installing `expo-updates` would solve the other half of this - pushing JS-only fixes to installed builds without a store release, which would have made MB-014's ordering problem vanish. Different work, and Grant has not asked for it; noted here so the connection is not lost.
 - **Why P2 and not P1:** nothing is broken today. The app is on TestFlight with a few friends who can absorb a few days of breakage, which is exactly why MB-014's deploy-order warning is not blocking. **This should be in the first public build**, and after that it is a P1-shaped problem that can no longer be fixed retroactively.
+
+### MB-060 · P3 · Design · The ads look out of place
+- **Filed 2026-12-14 at Grant's request:** *"redesign the ads to look less weird."* Cosmetic, not
+  a bug - nothing here is broken, the ads serve and the consent flow from MB-024 is in place. This
+  is about how they sit in the app. **The specific complaint has not been pinned down yet** - the
+  observations below are what reads as wrong from the code, not a diagnosis of what Grant is
+  looking at. Ask which of these it is, or get a screenshot, before redesigning anything.
+- **Where:** `MovieBoxingApp/src/components/InlineAd.tsx` (the native card),
+  `src/components/AppTabBar.tsx:115-130` (the banner under the tab bar), and the two insertion
+  points: `app/(tabs)/index.tsx:212` and `app/(tabs)/leagues/[id]/index.tsx:745`.
+- **What looks wrong, from reading the code:**
+  - **The banner is the fixed legacy 320x50**, not adaptive. `AppTabBar.tsx:123` passes
+    `size={BannerAdSize.BANNER}` while `:27` requests `TestIds.ADAPTIVE_BANNER` in dev - so the
+    development build asks for an adaptive unit and renders it at a fixed size. On a 430pt phone
+    that is a 320pt strip centred in a full-width bar with dead gutters either side. This is the
+    most likely source of "weird": `BannerAdSize.ANCHORED_ADAPTIVE_BANNER` fills the width.
+  - **Its height is not reserved.** The wrapper has `paddingBottom: 10` and no minimum height, so
+    the tab bar is one height before the ad loads and another after, and shorter again when a fill
+    fails. Every screen above it shifts.
+  - **The native card is the only thing in the app with a hard pixel cap.** `maxWidth: 380` at
+    `InlineAd.tsx:58` is the sole `maxWidth`/`max-w-` in `app/` or `src/` outside one text clamp,
+    so on a wide phone the ad is visibly narrower than every card around it.
+  - **It is dressed as app UI.** The CTA uses the same `bg-red-600` and italic uppercase as the
+    app's own primary buttons, inside the same `rounded-[24px] bg-neutral-900` card as real
+    content. The amber `AD` badge is the only thing distinguishing it - which is both a design
+    problem and, arguably, the more serious half of this item.
+  - **AdChoices overlaps the header.** `adChoicesPlacement: TOP_RIGHT` is why the header carries
+    `pr-9`. The hack works; it also means the headline has less room than it appears to.
+  - **Text truncates.** `numberOfLines={1}` on the headline and `2` on the body cut most real ad
+    copy mid-word.
+  - **The loading state jumps twice.** A `py-6` spinner, then either a full card or `return null`.
+  - **Density in a league.** `shouldShowAd` at `leagues/[id]/index.tsx:611` renders a card after
+    every second team, so an eight-team league scrolls past four full-size native ads.
+- **Worth doing at the same time:** `InlineAd` never calls `nativeAd.destroy()` on unmount, which
+  is already filed as a line of **MB-039**. Anyone rewriting this component should take that with
+  them rather than leave it behind.
+- **Constraint on any redesign:** `NativeAdView` must stay a plain React Native view with no
+  padding or background - the comment in the file explains why, and the current structure exists
+  because the SDK mismeasures its bounds otherwise. Restyle the inner wrapper, not the boundary.
+  Policy also requires the ad stay identifiable as an ad, so "less weird" cannot mean "less
+  obviously an ad".
+- **Why P3:** purely visual, on a TestFlight build with a handful of friends on it. Worth doing
+  before any public release, since this is the first thing a new user sees on the home tab.
