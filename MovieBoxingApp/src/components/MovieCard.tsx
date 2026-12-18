@@ -101,7 +101,7 @@ export const MovieCard: React.FC<MovieCardProps> = ({
         ) : (
           <View className="px-4">
             <Text
-              className="text-[10px] uppercase font-black text-center tracking-widest leading-tight"
+              className="text-[11px] uppercase font-black text-center tracking-widest leading-tight"
               style={{ color: color.muted }}
               maxFontSizeMultiplier={fontScale.card}
             >
@@ -112,10 +112,10 @@ export const MovieCard: React.FC<MovieCardProps> = ({
 
         <View className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-black/80 border border-white/10">
           <Text
-            className="text-[8px] font-black uppercase text-white tracking-widest"
+            className="text-[11px] font-black uppercase text-white tracking-widest"
             maxFontSizeMultiplier={fontScale.card}
           >
-            {isBench ? 'Bench' : 'Starts'}
+            {isBench ? 'Bench' : 'Starter'}
           </Text>
         </View>
       </View>
@@ -133,7 +133,7 @@ export const MovieCard: React.FC<MovieCardProps> = ({
           {title}
         </Text>
         <Text
-          className="text-[9px] font-black uppercase mt-1"
+          className="text-[11px] font-black uppercase mt-1"
           style={{ color: isEmpty ? color.disabled : color.muted }}
           maxFontSizeMultiplier={fontScale.card}
         >

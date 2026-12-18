@@ -119,7 +119,16 @@ export const fontScale = {
 /**
  * The smallest type size this app ships.
  *
- * iOS sets an 11pt floor. The leagues page had `text-[8px]` and `text-[9px]`
- * labels, which are below it before any scaling is considered.
+ * iOS sets an 11pt floor. The leagues page had `text-[8px]`, `text-[9px]` and
+ * `text-[10px]` labels, all below it before any scaling is considered.
+ *
+ * APPLIED on the leagues page, the movie card and the tab bar (2026-12-17).
+ * It was applied once before and reverted in 7a56a0c, so the history is worth
+ * knowing: raising these sizes is NOT free. The card is 120pt wide and cannot
+ * reflow sideways, so the date line and the roster badge are the two places
+ * that feel it first. Check those before raising anything else.
+ *
+ * Every other screen is still below the floor - see UI-004. Raise them when
+ * the screen is touched, not in one sweep, and look at the result each time.
  */
 export const MIN_FONT_SIZE = 11;

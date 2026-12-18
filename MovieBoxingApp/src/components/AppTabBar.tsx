@@ -72,7 +72,7 @@ export function AppTabBar({ state, descriptors, navigation }: BottomTabBarProps)
                                 numberOfLines={1}
                                 style={{
                                 color,
-                                fontSize: 10,
+                                fontSize: 11,
                                 marginTop: 4,
                                 fontWeight: '700',
                                 textAlign: 'center'
@@ -101,7 +101,7 @@ export function AppTabBar({ state, descriptors, navigation }: BottomTabBarProps)
                                     numberOfLines={1}
                                     style={{
                                         color,
-                                        fontSize: 10,
+                                        fontSize: 11,
                                         marginTop: 4,
                                         fontWeight: '700',
                                         textAlign: 'center'

@@ -386,7 +386,7 @@ export default function Leagues() {
                                 YOUR <Text className="text-red-600">LEAGUES</Text>
                             </Text>
                             <Text
-                                className="font-mono uppercase tracking-widest text-[10px] mt-2"
+                                className="font-mono uppercase tracking-widest text-[11px] mt-2"
                                 style={{ color: color.muted }}
                                 maxFontSizeMultiplier={fontScale.content}
                             >
@@ -410,7 +410,7 @@ export default function Leagues() {
                         >
                             <View className="flex-1 mr-2">
                                 <Text
-                                    className="font-mono uppercase text-[9px] tracking-widest mb-0.5"
+                                    className="font-mono uppercase text-[11px] tracking-widest mb-0.5"
                                     style={{ color: color.muted }}
                                     maxFontSizeMultiplier={fontScale.content}
                                 >
@@ -520,7 +520,7 @@ export default function Leagues() {
                                                     {team.LeagueName}
                                                 </Text>
                                                 <Text
-                                                    className="text-white font-bold text-[10px] mt-1 uppercase italic tracking-widest"
+                                                    className="text-white font-bold text-[11px] mt-1 uppercase italic tracking-widest"
                                                     maxFontSizeMultiplier={fontScale.content}
                                                 >
                                                     {team.TeamName}
@@ -537,7 +537,7 @@ export default function Leagues() {
                                                     {formatCurrency(totalBoxOffice)}
                                                 </Text>
                                                 <Text
-                                                    className="text-[8px] uppercase font-bold tracking-widest"
+                                                    className="text-[11px] uppercase font-bold tracking-widest"
                                                     style={{ color: color.muted }}
                                                     maxFontSizeMultiplier={fontScale.content}
                                                 >
@@ -605,7 +605,7 @@ export default function Leagues() {
                                             accessibilityLabel={`View ${team.LeagueName}`}
                                         >
                                             <Text
-                                                className="text-[10px] font-black uppercase tracking-widest"
+                                                className="text-[11px] font-black uppercase tracking-widest"
                                                 style={{ color: color.secondary }}
                                                 maxFontSizeMultiplier={fontScale.content}
                                             >
@@ -624,7 +624,7 @@ export default function Leagues() {
                                             accessibilityState={{ expanded: isBenchOpen }}
                                         >
                                             <Text
-                                                className="text-[10px] font-black uppercase tracking-widest"
+                                                className="text-[11px] font-black uppercase tracking-widest"
                                                 style={{ color: color.secondary }}
                                                 maxFontSizeMultiplier={fontScale.content}
                                             >
