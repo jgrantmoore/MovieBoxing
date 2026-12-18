@@ -4,6 +4,7 @@ import { useAuth } from '../../../src/context/AuthContext';
 import { useRouter } from 'expo-router';
 import { Check, X, ArrowRightLeft, Clock, ShieldAlert } from 'lucide-react-native';
 import { apiRequest } from '@/src/api/client';
+import { formatCurrency } from '@/src/utils/formatCurrency';
 
 export default function TradeCenter() {
     const { session, loading: authLoading } = useAuth();
@@ -25,11 +26,6 @@ export default function TradeCenter() {
             setLoading(false);
             setRefreshing(false);
         }
-    };
-
-    const formatCurrency = (rev: number) => {
-        if (rev >= 1000000000) return `$${(rev / 1000000000).toFixed(3)}B`;
-        return `$${(rev / 1000000).toFixed(1)}M`;
     };
 
     // Pull-to-refresh handler

@@ -6,11 +6,7 @@ import { useRouter } from 'expo-router';
 import { useAuth } from '../../src/context/AuthContext';
 import { TopPerformer } from '../types/league';
 import { MovieCard } from './MovieCard';
-
-const formatCurrency = (rev: number) => {
-    if (rev >= 1000000000) return `$${(rev / 1000000000).toFixed(3)}B`;
-    return `$${(rev / 1000000).toFixed(1)}M`;
-};
+import { formatCurrency } from '@/src/utils/formatCurrency';
 
 export default function ProfileView({ userId }: { userId: string | number }) {
     const [loading, setLoading] = useState(true);
