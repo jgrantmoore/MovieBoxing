@@ -24,7 +24,7 @@ the first diagnosis was wrong - see UI-004 and UI-016.
 | ID | P | Kind | Area | Summary | Size |
 |---|---|---|---|---|---|
 | UI-001 | P1 | Information | Mobile | The leagues page shows no standing: a team total with nothing to compare it to | M |
-| UI-002 | P1 | Clarity | Mobile+API | Two currency formatters; `$0.0` and `$0.0M` both mean zero; sub-$1M rounds away | S |
+| UI-002 🟡 | P1 | Clarity | Mobile | Was FOUR formatters; `$0.0`/`$0.0M` for everything. One formatter, zero vs not-yet split | S |
 | UI-003 | P1 | State | Mobile | A finished league looks identical to a live one; `IsActive` is never drawn | S |
 | UI-004 ◐ | P1 | Accessibility | Mobile | Dynamic Type bounded and 11pt floor taken on the leagues page; every other screen still breaks | M |
 | UI-005 ◐ | P1 | Accessibility | Mobile | No VoiceOver labels anywhere except the leagues page | M |
@@ -71,17 +71,34 @@ as neighbours - both are about ads and cards reading as the same kind of object.
 - **Not just visual:** this is the one item here that probably needs backend work, so it
   may want an `MB-0NN` companion.
 
-### UI-002 · P1 · Two currency formatters, and two different zeros
-- **Critique F4.** `src/utils/formatCurrency.ts` always renders millions, so a team total
-  of nothing reads **"$0.0M"**. `MovieCard.formatRevenue` returns a bare **"$0.0"** for
-  anything below a million, so a film that took $450,000 and a film that took nothing are
-  indistinguishable, and neither carries a unit. Precision disagrees too: three decimals on
-  billions, one on millions.
-- **Seen on device:** every card on the home and leagues screens currently reads `$0.0`.
-- **Fix:** one shared formatter. Show real figures below a million (`$450K`). Replace zero
-  with a state - "Not yet released" is information; `$0.0M` reads as a bug.
-- **Audience note:** these users follow the box office. This is the product speaking their
-  language badly in the one place it cannot afford to.
+### UI-002 🟡 · P1 · Four currency formatters, and two different zeros
+- **DONE 2026-12-17 on `develop`, commit `f7ea28b`.** Critique F4.
+- **It was four formatters, not two.** This item said two. `src/utils/formatCurrency.ts`
+  had byte-identical copies inside `trades/index.tsx` and `ProfileView.tsx`, and
+  `MovieCard.tsx` had a divergent `formatRevenue`. Three agreed with each other; the
+  fourth was the damaging one, returning the literal `"$0.0"` for **any** value under a
+  million - so a film that took $999,999 and one that took nothing rendered identically,
+  neither carrying a unit. The shared one had the opposite flaw, rendering everything in
+  millions so an empty team total read `"$0.0M"`, which looks like a broken figure rather
+  than a zero.
+- **Now one formatter:** `$1.92B` · `$12.3M` · `$450K` · `$999` · `$0` · `—`, plus
+  `describeCurrency()` because "—" is not speakable and a screen reader saying "$0" for a
+  film that has not opened is a lie.
+- **Zero and "not yet" are now different things.** `MovieCard` passes `null` rather than
+  `0` for an unreleased film, so it shows `—`; a released film that genuinely took nothing
+  shows `$0`.
+- **It accepts numeric strings on purpose.** `BoxOffice` is `numeric(18,2)`, and
+  node-postgres returns NUMERIC as a **string** unless a type parser is registered. One is,
+  in the API's `config/db.ts` (OIDs 1700 and 20) - but these figures reach the app through
+  untyped responses, so TypeScript cannot enforce that coupling, and a number-only
+  formatter would have rendered every figure in the app as `—` if the parser were ever
+  dropped, without failing a test. Reading raw rows confirmed the shape: `'100.00'`.
+- **Verified on device**, not only in tests: "Stale Season" holds three films at 100.00
+  each, which rendered `$0.0` before and `$100` now, with the team total `$300` where it
+  read `$0.0M`.
+- **27 unit tests added**, where this had none. Two caught real bugs in the new code:
+  999,999 formatted as thousands gave `$1000K` (now promoted to `$1.0M`), and `Number('')`
+  is `0` rather than `NaN`, so a blank column rendered `$0`.
 
 ### UI-003 · P1 · A finished league looks live
 - **Critique F6.** `IsActive` is in the payload for every team and is never rendered. The
@@ -407,7 +424,11 @@ These are **not** in either backlog as items yet, and should be filed in `BACKLO
 - **A failed leagues fetch renders as "No leagues found."** There is no error state, so an
   API outage is indistinguishable from an empty account.
 - **`STARTING_SLOTS = 5` is hard-coded**, so "Team Total" is wrong for any league not built
-  on five starters.
+  on five starters. **Confirmed against the development database on 2026-12-17: every one
+  of the seven seeded leagues has `StartingNumber = 3`** (and `BenchNumber = 1`). The real
+  value is on the league row - `Leagues."StartingNumber"` - so this is a read, not a
+  calculation. No league in dev matches the hard-coded 5, which means any test that relies
+  on the constant being right is passing by luck.
 
 Grant was told about both twice and has not asked for them to be filed, so they are
 recorded here rather than given MB numbers by an agent.
