@@ -10,6 +10,7 @@ import {
     TEAM_NAME_MIN_LENGTH,
     TEAM_NAME_MAX_LENGTH,
 } from '../utils/helpers.js';
+import { USER_LEAGUE_STANDINGS_SQL } from '../services/leagueService.js';
 import * as bcrypt from 'bcrypt';
 
 /**
@@ -349,6 +350,12 @@ export const getUserTeamsAndPicks = async (req: Request, res: Response) => {
                     IsActive: row.IsActive !== undefined ? row.IsActive : row.isactive,
                     StartDate: row.StartDate,
                     EndDate: row.EndDate,
+                    // Filled in below from USER_LEAGUE_STANDINGS_SQL.
+                    Rank: null,
+                    TiedCount: null,
+                    TeamCount: null,
+                    TotalRevenue: 0,
+                    LeaderRevenue: 0,
                     Picks: []
                 });
             }
@@ -367,6 +374,31 @@ export const getUserTeamsAndPicks = async (req: Request, res: Response) => {
                 });
             }
         });
+
+        // UI-001. Where the user stands in each league, scored by MB-011's rule
+        // rather than by anything the client works out for itself.
+        //
+        // This is a second query rather than a join because the first one
+        // returns one row per PICK: folding a per-team aggregate into it would
+        // either need a window over the exploded rows or repeat the total on
+        // every pick row. Both are easy to get subtly wrong, and standings are
+        // the thing that must not be subtly wrong.
+        //
+        // It also replaces the total the app used to compute. The client
+        // summed `OrderDrafted <= 5` against a hard-coded 5, which counted
+        // bench picks and ignored the league's own StartingNumber - the exact
+        // disagreement MB-011 was filed to end, still live in the client.
+        const { rows: standings } = await pool.query(USER_LEAGUE_STANDINGS_SQL, [userId]);
+
+        for (const s of standings) {
+            const team = teamsMap.get(s.TeamId ?? s.teamid);
+            if (!team) continue;  // another player's team in the same league
+            team.Rank = s.Rank ?? s.rank;
+            team.TiedCount = s.TiedCount ?? s.tiedcount;
+            team.TeamCount = s.TeamCount ?? s.teamcount;
+            team.TotalRevenue = Number(s.TotalRevenue ?? s.totalrevenue ?? 0);
+            team.LeaderRevenue = Number(s.LeaderRevenue ?? s.leaderrevenue ?? 0);
+        }
 
         return res.status(200).json(Array.from(teamsMap.values()));
 

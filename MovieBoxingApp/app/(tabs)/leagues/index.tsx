@@ -49,6 +49,13 @@ type SortOption =
  * max-width column, which reads as deliberate on a tablet. A genuine
  * multi-column league grid is a larger change and is not attempted here.
  */
+/** 1 -> "1st", 2 -> "2nd", 11 -> "11th", 22 -> "22nd". */
+const ordinal = (n: number) => {
+    const suffixes = ['th', 'st', 'nd', 'rd'];
+    const v = n % 100;
+    return `${n}${suffixes[(v - 20) % 10] ?? suffixes[v] ?? suffixes[0]}`;
+};
+
 const REGULAR_WIDTH_BREAKPOINT = 768;
 const CONTENT_MAX_WIDTH = 760;
 
@@ -198,8 +205,6 @@ export default function Leagues() {
     const scrollRefs = useRef<{ [key: number]: ScrollView | null }>({});
     const scrollOffsets = useRef<{ [key: number]: number }>({});
 
-    const STARTING_SLOTS = 5;
-
     const { getCurrentStep } = useTourGuideController();
     const tourAdvanced = useRef(false); // prevent double-firing
 
@@ -273,11 +278,41 @@ export default function Leagues() {
         fetchLeagues(false);
     };
 
-    // Helper to calculate total box office for a specific team row
-    const getTeamTotalBoxOffice = (team: Team) => {
-        return team.Picks.reduce((sum, p) =>
-            p.OrderDrafted <= STARTING_SLOTS ? sum + (p.BoxOffice || 0) : sum, 0
-        );
+    /**
+     * The team's score, as the server computed it.
+     *
+     * This used to be summed here, from `OrderDrafted <= STARTING_SLOTS` with
+     * STARTING_SLOTS hard-coded to 5. Two things were wrong with that. Leagues
+     * carry their own `StartingNumber` - every seeded one is 3 - so the 5 was
+     * simply a guess. And draft order is not the same question as whether a
+     * pick starts: with 3 starters and 1 bench, the bench pick is drafted
+     * 4th, 4 <= 5, so THE BENCH COUNTED TOWARD THE TOTAL. MB-011 exists
+     * because exactly that disagreement once let the crowned winner differ
+     * from the leader shown all season; it had been fixed on the server and
+     * was still live here.
+     */
+    const getTeamTotalBoxOffice = (team: Team) => team.TotalRevenue ?? 0;
+
+    /**
+     * Where this team stands, or null when there is nothing to say yet.
+     *
+     * Returns null while the league's leader is on nothing, because before any
+     * film has opened every team is tied on zero and a position would be
+     * noise - or worse, three teams ranked 1st, 2nd and 3rd in a season that
+     * has not started.
+     */
+    const describeStanding = (team: Team) => {
+        const { Rank, TiedCount, TeamCount, TotalRevenue, LeaderRevenue } = team;
+        if (!Rank || !TeamCount || !LeaderRevenue) return null;
+
+        const isTied = (TiedCount ?? 1) > 1;
+        const place = `${isTied ? 'Tied ' : ''}${ordinal(Rank)} of ${TeamCount}`;
+
+        if (Rank === 1) {
+            return { label: isTied ? place : `${place} \u00b7 Leading`, leading: !isTied };
+        }
+        const gap = Math.max(0, LeaderRevenue - (TotalRevenue ?? 0));
+        return { label: `${place} \u00b7 ${formatCurrency(gap)} behind`, leading: false };
     };
 
     // Client-side sorting logic computed dynamically
@@ -293,8 +328,8 @@ export default function Leagues() {
                 case 'START_DESC': return startDateB - startDateA;
                 case 'END_ASC': return endA - endB;
                 case 'END_DESC': return endB - endA;
-                case 'BOX_ASC': return getTeamTotalBoxOffice(a) - getTeamTotalBoxOffice(b);
-                case 'BOX_DESC': return getTeamTotalBoxOffice(b) - getTeamTotalBoxOffice(a);
+                case 'BOX_ASC': return (a.TotalRevenue ?? 0) - (b.TotalRevenue ?? 0);
+                case 'BOX_DESC': return (b.TotalRevenue ?? 0) - (a.TotalRevenue ?? 0);
                 default: return 0;
             }
         });
@@ -494,6 +529,7 @@ export default function Leagues() {
                     {sortedTeams.length > 0 ? (
                         sortedTeams.map((team) => {
                             const totalBoxOffice = getTeamTotalBoxOffice(team);
+                            const standing = describeStanding(team);
 
                             const isBenchOpen = openBench.has(team.TeamId);
                             const displaySlots = isBenchOpen
@@ -508,7 +544,12 @@ export default function Leagues() {
                                             params: { id: team.LeagueId }
                                         })}
                                         accessibilityRole="button"
-                                        accessibilityLabel={`${team.LeagueName}, your team ${team.TeamName}, team total ${formatCurrency(totalBoxOffice)}`}
+                                        accessibilityLabel={[
+                                            team.LeagueName,
+                                            `your team ${team.TeamName}`,
+                                            `team total ${formatCurrency(totalBoxOffice)}`,
+                                            standing?.label.replace('\u00b7', ','),
+                                        ].filter(Boolean).join(', ')}
                                         accessibilityHint="Opens this league"
                                     >
                                         <View className="flex-row justify-between items-center mb-4">
@@ -543,6 +584,19 @@ export default function Leagues() {
                                                 >
                                                     Team Total
                                                 </Text>
+                                                {/* UI-001. The total was the most prominent
+                                                    figure on the page with nothing to compare
+                                                    it against, so the only way to learn whether
+                                                    you were winning was to open each league. */}
+                                                {standing && (
+                                                    <Text
+                                                        className="text-[11px] uppercase font-bold tracking-widest mt-1 text-right"
+                                                        style={{ color: standing.leading ? color.accentReadable : color.secondary }}
+                                                        maxFontSizeMultiplier={fontScale.content}
+                                                    >
+                                                        {standing.label}
+                                                    </Text>
+                                                )}
                                             </View>
                                         </View>
                                     </TouchableOpacity>
@@ -583,7 +637,7 @@ export default function Leagues() {
                                                                 posterUrl={pick?.PosterUrl || null}
                                                                 boxOffice={pick?.BoxOffice || 0}
                                                                 releaseDate={pick?.ReleaseDate || null}
-                                                                isBench={slotNumber > STARTING_SLOTS}
+                                                                isBench={slotNumber > team.StartingNumber}
                                                             />
                                                         </Animated.View>
                                                     );
