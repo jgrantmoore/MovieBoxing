@@ -23,7 +23,7 @@ the first diagnosis was wrong - see UI-004 and UI-016.
 
 | ID | P | Kind | Area | Summary | Size |
 |---|---|---|---|---|---|
-| UI-001 | P1 | Information | Mobile | The leagues page shows no standing: a team total with nothing to compare it to | M |
+| UI-001 🟡 | P1 | Information | Mobile+API | Rank, league size and gap per league; also fixed a total that counted the bench | M |
 | UI-002 🟡 | P1 | Clarity | Mobile | Was FOUR formatters, now one. Millions stays the unit by decision; sub-$1M still rounds away | S |
 | UI-003 | P1 | State | Mobile | A finished league looks identical to a live one; `IsActive` is never drawn | S |
 | UI-004 ◐ | P1 | Accessibility | Mobile | Dynamic Type bounded and 11pt floor taken on the leagues page; every other screen still breaks | M |
@@ -57,19 +57,42 @@ as neighbours - both are about ads and cards reading as the same kind of object.
 
 ## 2. Item details
 
-### UI-001 · P1 · The leagues page shows no standing
-- **Critique F12.** The page is called "Your Leagues" and contains no league - it contains
-  your rosters. The red team total is the most prominent figure on screen and there is
-  nothing on the page to compare it against, so the user must open each league in turn to
-  learn whether they are winning.
-- **Why it is first:** `PRODUCT.md` positions this as season-long play against a small
-  group, for people who follow the box office. A number with no reference point is a fact,
-  not a score. This is the largest single improvement available to the screen.
-- **Fix:** rank and gap per league row - `2nd of 6 · 41.2M behind` - beside or beneath the
-  team total. The league detail screen already computes standings; this is about surfacing
-  them one level up, which may need an API field rather than a client calculation.
-- **Not just visual:** this is the one item here that probably needs backend work, so it
-  may want an `MB-0NN` companion.
+### UI-001 🟡 · P1 · The leagues page shows no standing
+- **DONE 2026-12-17 on `develop`, commit `766c5ca`.** Critique F12. It reads
+  `2ND OF 2 · $1.37B BEHIND` under the team total now, or `1ST OF 3 · LEADING` in the
+  brand red when you lead.
+- **It needed the API, as predicted.** `/teams/my-teams` returns only the caller's own
+  teams, so the client had no idea what anyone else had scored. It now also sends `Rank`,
+  `TiedCount`, `TeamCount`, `TotalRevenue` and `LeaderRevenue`.
+- **The larger half was a correctness bug nobody had filed.** The page computed its own
+  total: `OrderDrafted <= STARTING_SLOTS`, with `STARTING_SLOTS` hard-coded to 5. Both
+  halves were wrong. Leagues carry `StartingNumber` and every seeded one is 3. And draft
+  order is not the question - with 3 starters and 1 bench the bench pick is drafted 4th,
+  `4 <= 5`, so **the bench counted toward the total**, and the same constant badged that
+  bench card "STARTER". Seen on a device: Stale Season showed `$801.5M` including a
+  `$61.5M` bench pick; it now shows `$740.0M` and the card reads BENCH. This is the
+  `STARTING_SLOTS` finding that §4 listed as unfiled - **it is fixed, so it no longer
+  needs an `MB-0NN`.**
+- **MB-011 is why this mattered.** That item exists because the leaderboard and the winner
+  once disagreed about what a team had scored, so the crowned winner could differ from the
+  leader shown all season. It was fixed on the server and left live in the client. Total,
+  sort, bench badge and rank now all come from the one definition.
+- **The shared rule is kept shared by a test.** `LEAGUE_STANDINGS_SQL` is composed from
+  fragments that `USER_LEAGUE_STANDINGS_SQL` reuses; the leaderboard and the winner both
+  depend on it and **neither had any test**, so one now asserts the composed SQL is
+  identical to the text it replaced, and others assert starters-only, frozen-first and the
+  tie ordering.
+- **One deliberate difference between the two queries.** The winner query breaks ties by
+  `TeamId` so the result is reproducible - there a tie must become a decision. The display
+  query must not: with `TeamId` in the ordering, `RANK` can never repeat a position, so
+  three teams on nothing come back 1st, 2nd and 3rd and the page tells two of them they
+  are losing a season that has not started. It ranks on revenue and released count, and
+  reports `TiedCount` so the page can say "Tied 2nd of 6".
+- **Nothing is shown while the leader is on zero.** Before any film opens there is no
+  standing worth stating.
+- **Not deployed.** These fields exist on `develop` only; the Railway development API does
+  not serve them yet, so the app will show totals of zero and no standing until it is
+  deployed. Verification was done against a local API on 7071.
 
 ### UI-002 🟡 · P1 · Four currency formatters, and two different zeros
 - **DONE 2026-12-17 on `develop`, commit `f7ea28b`.** Critique F4.
@@ -112,7 +135,8 @@ as neighbours - both are about ads and cards reading as the same kind of object.
 - **Worth knowing for UI-001 and anything else that reads these figures:** the seeded
   films carry box office in literal dollars - `100.00`, `90.00` - not millions. Every one
   of them renders `$0.0M`, so the development database cannot show you a non-zero figure
-  on screen. If you need to see one, set a row to something over a million first.
+  on screen. If you need to see one, set a row to something over a million first - UI-001
+  did exactly that, recording all 20 original values first and restoring them afterwards.
 - **27 unit tests added**, where this had none. Two caught real bugs in the new code:
   999,999 formatted as thousands gave `$1000K` (now promoted to `$1.0M`), and `Number('')`
   is `0` rather than `NaN`, so a blank column rendered `$0`.
@@ -440,12 +464,11 @@ These are **not** in either backlog as items yet, and should be filed in `BACKLO
 
 - **A failed leagues fetch renders as "No leagues found."** There is no error state, so an
   API outage is indistinguishable from an empty account.
-- **`STARTING_SLOTS = 5` is hard-coded**, so "Team Total" is wrong for any league not built
-  on five starters. **Confirmed against the development database on 2026-12-17: every one
-  of the seven seeded leagues has `StartingNumber = 3`** (and `BenchNumber = 1`). The real
-  value is on the league row - `Leagues."StartingNumber"` - so this is a read, not a
-  calculation. No league in dev matches the hard-coded 5, which means any test that relies
-  on the constant being right is passing by luck.
+- ~~**`STARTING_SLOTS = 5` is hard-coded**~~ — **FIXED 2026-12-17 in `766c5ca`**, as part
+  of UI-001, because a server-computed rank beside a client-computed total would have
+  contradicted itself on screen. It was worse than the one-line summary: not only was 5
+  wrong where every league has 3, but `OrderDrafted` is not `IsStarting`, so the bench
+  counted toward the total and was badged "STARTER". See UI-001.
 
-Grant was told about both twice and has not asked for them to be filed, so they are
-recorded here rather than given MB numbers by an agent.
+The error state is still unfiled. Grant was told about it twice and has not asked for it
+to be numbered, so it is recorded here rather than given an MB number by an agent.
