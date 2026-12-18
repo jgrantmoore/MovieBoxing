@@ -7,14 +7,17 @@
 > data integrity, release blockers. One exception, by accident of timing: **MB-060** (the
 > ads look out of place) was filed here first and stayed here.
 >
-> **Two correctness findings are recorded but NOT yet filed as `MB-0NN` items.** Both came
-> out of the December 2026 review of the leagues page and are written up in
-> [UI-BACKLOG.md §4](UI-BACKLOG.md#4-working-notes); they want numbers here when someone
-> picks them up:
+> **One correctness finding is recorded but NOT yet filed as an `MB-0NN` item.** It came
+> out of the December 2026 review of the leagues page and is written up in
+> [UI-BACKLOG.md §4](UI-BACKLOG.md#4-working-notes); it wants a number here when someone
+> picks it up:
 > - a failed leagues fetch renders as **"No leagues found"** - there is no error state, so
->   an outage looks the same as an empty account;
-> - **`STARTING_SLOTS = 5` is hard-coded**, so "Team Total" is wrong for any league not
->   built on five starters.
+>   an outage looks the same as an empty account.
+>
+> The second finding, hard-coded `STARTING_SLOTS = 5`, **was fixed on 2026-12-17** as part
+> of UI-001 and never needed a number. It was worse than its summary: not only was 5 wrong
+> where every league starts 3, but it keyed on `OrderDrafted` rather than `IsStarting`, so
+> bench picks counted toward "Team Total" and were badged "STARTER".
 >
 > **Before trusting a green build on `MovieBoxingApp`:** `tsc`, `eslint`, `jest` and CI all
 > pass on trees that cannot build, and `expo export` does not run the Xcode codegen phase.
@@ -227,7 +230,19 @@ route added since MB-015, and the last dead end in the login flow.**
 
 ## 2. Backlog
 
-Priorities: **P0** security, data integrity or core-flow breakage · **P1** functional bugs and release blockers · **P2** maintainability and hardening · **P3** cleanup and polish. Effort: S ≤ ½ day, M ≈ 1–2 days, L ≥ 3 days.
+Priorities: **P0** security, data integrity, core-flow breakage, **or blocking the first App
+Store submission** · **P1** functional bugs · **P2** maintainability and hardening · **P3**
+cleanup and polish. Effort: S ≤ ½ day, M ≈ 1–2 days, L ≥ 3 days.
+
+> **The meaning of P0 changed on 2026-12-17, at Grant's instruction: release blockers are
+> now P0, not P1.** They were P1 before, which was fine while the app was TestFlight-only
+> and nothing was blocked. Going to App Review makes the distinction matter, so the
+> blockers were re-rated and two new ones filed. **The release gate is: every P0 clear.**
+>
+> The P0 items standing between here and submission are **MB-024**, **MB-056**, **MB-061**,
+> **MB-062** and, in the other file, **UI-008** ([UI-BACKLOG.md](UI-BACKLOG.md)). MB-061 was found
+> on 2026-12-17 and was in neither backlog, because both are organised around defects and
+> it is a policy gate: nothing is broken, the app is simply not allowed to ship as it is.
 
 Status markers:
 
@@ -254,8 +269,12 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-006 ✅ | P0 | Bug | API | Google sign-up: infinite loop and every username set to `"0"` | S |
 | MB-007 ✅ | P0 | Security | Web | TMDB bearer token hard-coded in client pages (rotate) | S |
 | MB-008 ✅ | P0 | Security | API | Public ops/test endpoints (box-office sync, snapshot, profanity) | S |
+| MB-024 ◐ | ~~P1~~ **P0** | Release | Mobile | AdMob consent (UMP/GDPR) is written but **has never been run** - unverified on a device | M |
 | MB-047 ✅ | P0 | Security | API | Google ID tokens accepted from any OAuth client (account takeover) | S |
 | MB-049 ✅ | ~~P2~~ **P0** | Security | API | `login` resolved email OR username and trusted `rows[0]` (was still exploitable) | S |
+| MB-056 | ~~P2~~ **P0** | Release | Mobile+API | No minimum-version gate. **One-way door**: it only works if it is already in the build being gated | M |
+| MB-061 | **P0** | Release | Mobile | No Sign in with Apple, while Google sign-in ships - App Review guideline 4.8 | M |
+| MB-062 | **P0** | Release | API+Infra | The first public build needs `develop` in production, and migration 004 applied **first** | S |
 | MB-009 ✅ | P1 | Data integrity | API | Trade accept didn't re-verify ownership; auto-decline crossed leagues | M |
 | MB-010 ✅ | P1 | Data integrity | API+Mobile | Teams could join or leave mid-draft/season; roster settings editable after draft | M |
 | MB-011 ✅ | P1 | Bug | API | League winner disagreed with the leaderboard; missed cron = league never ended | M |
@@ -271,7 +290,6 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-021 ✅ | P1 | Bug | Mobile | League screen spins forever if any one of 4 requests fails | S |
 | MB-022 ✅ | P1 | Bug | API+clients | Movie search ignores league release-date preference | M |
 | MB-023 ✅ | P1 | Release | API+Mobile | No in-app account deletion (App Store guideline 5.1.1(v)) | M |
-| MB-024 ◐ | P1 | Release | Mobile | AdMob: no UMP/GDPR consent; permission prompts on launch (Android app ID parked) | M |
 | MB-025 ✅ | P1 | Bug | Web | Access token never refreshed → logout every ~15 min; Google sign-in broken | M |
 | MB-026 ✅ | P1 | Security | API | No rate limiting; CORS `*`; unauthenticated socket rooms | M |
 | MB-027 ✅ | P1 | Security | All | Dependency advisories (API at 0; mobile has no available fix, web majors in MB-054) | M |
@@ -295,7 +313,6 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-042 | P2 | Product | Web | Decide the web app's future (maintain parity vs retire) | S |
 | MB-050 ✅ | P2 | Feature | API+Mobile | Server push notifications: release reminders, trade offers, draft turns | M |
 | MB-051 | P2 | Security | API | No per-account lockout or captcha; rate limiting alone is not a brute-force defence | M |
-| MB-056 | P2 | Release | Mobile+API | No minimum-version gate: old builds cannot be told to update, and cannot be reached at all | M |
 | MB-043 | P3 | Cleanup | All | Dead code and unused routes/helpers | S |
 | MB-044 | P3 | Cleanup | Mobile | Unused dependencies and `app.json` tidy-up | S |
 | MB-045 | P3 | Docs | Repo | Template READMEs; stale `AGENTS.md` | S |
@@ -469,7 +486,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 - **Both privacy policies updated.** The web page had been promising deletion on request with no way to do it.
 - **The league-shaped consequences are MB-055**, not done here: admin handover, films back to the pool, and deletion during a live draft.
 
-### MB-024 · P1 · Ads, consent and permissions
+### MB-024 · ~~P1~~ **P0** · Ads, consent and permissions
 - **Where:** `MovieBoxingApp/app/_layout.tsx:36-85`; `app.json` (`react-native-google-mobile-ads` plugin); `src/components/InlineAd.tsx`; `src/utils/notifications.ts:20`.
 - **Problem:** There's no Google UMP consent flow, which is required to serve ads in the EEA and UK. `androidAppId` equals `iosAppId` (`~5384495053`); AdMob normally issues a separate ID per platform (*needs verification*). The ATT and push permission prompts both fire at first launch, before login and without context. `alert()` fires on every simulator launch.
 - **Fix:** Integrate UMP (`AdsConsent`) before `mobileAds().initialize()`. Confirm the Android app ID in AdMob. Defer the push prompt until the user joins a league. Gate the simulator alert behind `__DEV__` or remove it.
@@ -477,6 +494,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 - **Parked, by decision:** the Android app ID. Android may never ship, so a mismatched ID is not a blocker - but it stays listed here as the **first thing to check if Android is ever released**, since AdMob issues one ID per platform.
 - **Not exercised:** the consent form needs a native build and either an EEA IP or a registered debug-geography test device. Reviewed, not seen working. Run it once on a device before serving ads in Europe.
 - **Why the notification timing matters more than it looks:** iOS shows that prompt exactly once per install. Asking at first launch spent it before the user had any reason to agree, so a "no" there was permanent and silent.
+- **Raised to P0 on 2026-12-17**, release-blocking. Not because the code is wrong - it reads correctly and it is on `develop` - but because **it has never been executed**. "Reviewed, not seen working" is not a state to take to a public release that serves ads in the EEA and UK, where the exposure is regulatory as well as App Review. It needs a native build and either an EEA IP or a device registered with a debug geography, run **once**, before submission. If that run is not going to happen, the honest alternative is to disable ads for 1.0 rather than ship an unexercised consent path.
 
 ### MB-025 · P1 · Web session and auth broken
 - **Where:** `movie-boxing/auth.ts:114-130` (jwt callback), `:88` (Google `signIn`).
@@ -976,7 +994,7 @@ Items marked *needs verification* depend on runtime state or the live DB schema,
 - **Also worth deciding here:** whether a fully anonymized account should eventually be purged (a `DELETE` after N days with no league still running), and what happens to leagues where *every* member has left.
 - **Why it is P3 and not higher:** the store requirement and the user's own privacy ask are met by MB-023. These are correctness and fairness problems for the *other* players in a league, and they only bite when someone actually leaves mid-season.
 
-### MB-056 · P2 · No minimum-version gate, and no way to reach an old build
+### MB-056 · ~~P2~~ **P0** · No minimum-version gate, and no way to reach an old build
 - **Context:** filed 2026-12-09 at Grant's request, out of MB-014. That item needed the app build shipped before the API could tighten password changes, and there was no mechanism to require it - the only options were to wait for voluntary adoption or break the stragglers. This item is that missing mechanism.
 - **Problem:** nothing in the app reports its version to the API, nothing asks whether it is still supported, and there is no blocking update prompt. Confirmed by search: no `minSupported`/`forceUpdate`/`minBuild` anywhere in `MovieBoxingApp`, no version header sent by `src/api/client.ts`, and nothing server-side reading one. **`expo-updates` is not installed either** and `app.json` has no `updates` key, so a published build cannot be changed over the air. An installed build is therefore unreachable by any means short of the user choosing to update from the App Store.
 - **Why this is a one-way door, and the reason to do it before release:** a version gate only works if it is already in the build that needs gating. It cannot be added retroactively to copies already installed. Whatever ships as the first public build is the oldest version that can ever be told to update - every build older than the gate is permanently beyond reach.
@@ -990,7 +1008,7 @@ Items marked *needs verification* depend on runtime state or the live DB schema,
   - **Compare build numbers, not version strings.** `app.json` currently carries `version: "1.0.0"` with `ios.buildNumber: "1.2.0"`, and `eas.json` sets `appVersionSource: "remote"`, so the build number is the thing EAS actually increments. Semver string comparison invites `1.10.0 < 1.9.0`.
   - **Cache the answer** so the check is not on the critical path of every cold start.
 - **Related, deliberately not filed:** installing `expo-updates` would solve the other half of this - pushing JS-only fixes to installed builds without a store release, which would have made MB-014's ordering problem vanish. Different work, and Grant has not asked for it; noted here so the connection is not lost.
-- **Why P2 and not P1:** nothing is broken today. The app is on TestFlight with a few friends who can absorb a few days of breakage, which is exactly why MB-014's deploy-order warning is not blocking. **This should be in the first public build**, and after that it is a P1-shaped problem that can no longer be fixed retroactively.
+- **~~Why P2 and not P1:~~ raised to P0 on 2026-12-17, release-blocking.** The original reasoning was sound and has simply expired: nothing is broken today, and the app is on TestFlight with a few friends who can absorb a few days of breakage. That held while there was no public build. The moment one exists the item's own argument takes over - *"a version gate only works if it is already in the build that needs gating"* - and this stops being deferrable work and becomes a **one-way door**. Whatever ships as 1.0 is the oldest build that can ever be told to update. Skipping it does not postpone the cost; it permanently strands every 1.0 install beyond reach. This is the one P0 on the list that is not about what Apple will say.
 
 ### MB-060 · P3 · Design · The ads look out of place
 - **Filed 2026-12-14 at Grant's request:** *"redesign the ads to look less weird."* Cosmetic, not
@@ -1034,3 +1052,71 @@ Items marked *needs verification* depend on runtime state or the live DB schema,
   obviously an ad".
 - **Why P3:** purely visual, on a TestFlight build with a handful of friends on it. Worth doing
   before any public release, since this is the first thing a new user sees on the home tab.
+
+### MB-061 · **P0** · No Sign in with Apple, while Google sign-in ships
+
+- **Filed 2026-12-17**, reviewing both backlogs for what blocks the first App Store
+  submission. **It was in neither file**, and that is the interesting part: both are
+  organised around things that are broken, and nothing here is broken. The app works. It
+  is simply not allowed to ship in this shape.
+- **Where:** `MovieBoxingApp/src/utils/googleAuth.ts`, `src/context/AuthContext.tsx`,
+  `app/(auth)/login.tsx` ("CONTINUE WITH GOOGLE") and `app/(auth)/register.tsx`
+  ("SIGN UP WITH GOOGLE").
+- **Problem:** App Review guideline **4.8 (Login Services)** requires that an app using a
+  third-party login service to set up or authenticate the primary account also offer an
+  equivalent service that limits collection to name and email, lets the user keep the
+  email private, and does not track. Sign in with Apple is the usual way to satisfy it.
+  Confirmed absent by search on 2026-12-17: **no `expo-apple-authentication` dependency,
+  no `usesAppleSignIn` in `app.json`, no `com.apple.developer.applesignin` entitlement,
+  no reference anywhere in `src/` or `app/`.** Not partly done - absent.
+- **The honest uncertainty.** 4.8 exempts apps that "use your company's own account setup
+  and sign-in systems", and MovieBoxing does have its own email/password accounts. Some
+  read that as covering this case. In practice Apple has enforced 4.8 against apps that
+  offer a social login *alongside* their own, and the exemption is usually read as "your
+  own system **instead of** a third party, not as well as". **Treat it as blocking.** The
+  cost of being wrong in one direction is an afternoon's work; in the other it is a
+  rejection and a resubmission.
+- **Two ways out, and the cheap one is real:**
+  1. **Add Sign in with Apple.** `expo-apple-authentication`, `usesAppleSignIn: true`, the
+     capability on the App ID, and a `POST /api/auth/apple` verifying the identity token -
+     the shape already exists for Google, and **MB-047 is the warning to read first**: that
+     item is "Google ID tokens accepted from any OAuth client (account takeover)". The
+     Apple equivalent is to verify `aud` against the bundle id and `iss` against Apple.
+     Note Apple returns the user's name **only on the very first authorization**, so it has
+     to be persisted then or it is gone.
+  2. **Drop the Google buttons for 1.0** and ship email/password only, which removes the
+     guideline from scope entirely, then add both properly in 1.1.
+- **Do not** ship Google-only-plus-email and hope. That is the exact configuration the
+  guideline is written about.
+
+### MB-062 · **P0** · The first public build needs `develop` in production, migration first
+
+- **Filed 2026-12-17.** Not a defect - a release step with an ordering trap, filed so it
+  cannot be forgotten at the moment it matters.
+- **Problem:** `main` is **21 commits behind `develop`**, and production is built from
+  `main`. The gap is not cosmetic. `main` has **no password-reset endpoints** (verified:
+  `forgot-password` and `reset-password` appear in `origin/develop` under
+  `src/controllers/authController.ts`, `src/routes/authRoutes.ts` and `src/index.ts`, and
+  in `origin/main` not at all), while the shipped login screen carries a **FORGOT
+  PASSWORD?** link. A build submitted against production therefore has a visible control
+  that calls a route returning 404 - guideline 2.1, and a genuine user trap. See MB-059,
+  which is 🟡 for exactly this reason.
+- **The ordering trap:** **`004_password_resets.sql` exists on `develop` and not on
+  `main`.** Apply it to the production database **before** merging, not after. `docs/
+  BACKLOG.md` records the same sequence being followed for migration `003` at the
+  2026-12-13 release; the code deploys the moment the merge lands, so a merge-first order
+  leaves the API briefly running against a schema it expects columns from.
+- **And the merge IS the deploy.** Railway is wired to the branches outside the repository:
+  pushing `main` releases production with no further step. `AGENTS.md` records this under
+  the things that catch people out. Run CI and `npm run smoke:p0` **before** the merge.
+- **Order:**
+  1. apply `004_password_resets.sql` to the production database;
+  2. confirm CI green and the P0 smoke suite passing against the development API;
+  3. merge `develop` into `main` and let Railway deploy;
+  4. verify against production that `POST /api/auth/forgot-password` answers rather than
+     404s - the same shape of check MB-049's release used;
+  5. only then build and submit the app.
+- **This also carries UI-001's standings fields into production.** They degrade safely if
+  missing (the page draws no standing rather than a wrong one), so they are not themselves
+  blocking - but they are part of what this merge ships, and the app build should be made
+  **after** it, not before.

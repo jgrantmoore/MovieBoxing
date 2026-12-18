@@ -3,7 +3,14 @@
 Design and interface work, kept apart from [BACKLOG.md](BACKLOG.md) so that neither
 buries the other. **`BACKLOG.md` remains the single source of truth for correctness** -
 bugs, security, data integrity, release blockers. This file holds how the product looks,
-reads and behaves, and nothing in it blocks a release on its own.
+reads and behaves.
+
+> **One exception, from 2026-12-17: UI-008 (below) is now P0 and does block the release.** This file used to say that nothing in it blocked
+> a release on its own, which was true until the question was asked directly. `app.json`
+> sets `ios.supportsTablet: true`, so **Apple reviews the app on an iPad**, and iPad is
+> where this file's work is least finished. A design item became a release gate because of
+> a one-line build setting. Priorities here otherwise mean what they do in `BACKLOG.md`,
+> where the full P0 list for the release lives.
 
 Items are `UI-0NN`. Status markers match the main backlog: ✅ live in production,
 🟡 fixed on `develop` only, ◐ partly done, none = not started.
@@ -23,6 +30,7 @@ the first diagnosis was wrong - see UI-004 and UI-016.
 
 | ID | P | Kind | Area | Summary | Size |
 |---|---|---|---|---|---|
+| UI-008 ◐ | ~~P1~~ **P0** | Adaptivity | Mobile | **Apple reviews on iPad** (`supportsTablet: true`): landscape and Split View unhandled, and rotation may not lay out at all | M |
 | UI-001 🟡 | P1 | Information | Mobile+API | Rank, league size and gap per league; also fixed a total that counted the bench | M |
 | UI-002 🟡 | P1 | Clarity | Mobile | Was FOUR formatters, now one. Millions stays the unit by decision; sub-$1M still rounds away | S |
 | UI-003 | P1 | State | Mobile | A finished league looks identical to a live one; `IsActive` is never drawn | S |
@@ -30,7 +38,6 @@ the first diagnosis was wrong - see UI-004 and UI-016.
 | UI-005 ◐ | P1 | Accessibility | Mobile | No VoiceOver labels anywhere except the leagues page | M |
 | UI-006 ◐ | P1 | Accessibility | Mobile | Contrast failures; fixed on the leagues page, unaudited elsewhere | M |
 | UI-007 | P1 | Conformance | Mobile | The sort control is a web dropdown: no outside-tap dismissal, shoves the page | S |
-| UI-008 ◐ | P1 | Adaptivity | Mobile | iPad: column fix verified, but the app rotates and Split-Views there unhandled | M |
 | UI-009 | P2 | Conformance | Mobile | No SF Symbols: a web icon set throughout, plus typed arrow glyphs as icons | M |
 | UI-010 | P2 | Discoverability | Mobile | Card border colour is the only cue for release status, with no legend | S |
 | UI-011 | P2 | Discoverability | Mobile | The horizontal roster gives no count and no explicit scroll affordance | S |
@@ -216,7 +223,7 @@ as neighbours - both are about ads and cards reading as the same kind of object.
   render light until the app declares its appearance. That declaration landed in 7a56a0c
   (`userInterfaceStyle: "dark"`), so this is now unblocked.
 
-### UI-008 ◐ · P1 · iPad gets a stretched phone, and it rotates
+### UI-008 ◐ · ~~P1~~ **P0** · iPad gets a stretched phone, and it rotates
 - **Audit A6.** `app.json` sets `ios.supportsTablet: true`, so the app installs on iPad as
   a first-class target, and the layout had no idea: a 24pt gutter and one narrow column
   down the middle of the screen.
@@ -257,6 +264,20 @@ as neighbours - both are about ads and cards reading as the same kind of object.
   Only the leagues page has any width awareness at all today. Every other screen is a
   fixed phone layout, so this is an app-wide item that happens to have started on one
   screen.
+- **RAISED TO P0 ON 2026-12-17: this blocks the first App Store submission.** Not because
+  the design is unfinished - plenty here is - but because `app.json` sets
+  `ios.supportsTablet: true`, which means **a reviewer opens this on an iPad**, and the
+  honest description above is "a centred phone" with landscape and Split View unhandled.
+- **There is a one-line way out, and it deserves to be weighed rather than dismissed.**
+  Setting `supportsTablet: false` removes the entire iPad review surface for 1.0 and the
+  app ships iPhone-only. **Grant decided against that on 2026-12-14** and that decision
+  stands as recorded - but it was taken as a question about whether to *support* iPad, not
+  about what to submit first. Those are separable: iPhone-only for 1.0 does not retract
+  wanting iPad, it sequences it. Doing the work properly and shipping both is the other
+  answer, and it is a larger piece than anything else on the P0 list.
+- **Whichever way: check the rotation finding below first.** If landscape genuinely does
+  not lay out, the gap between "a centred phone" and "it does not work" is much larger
+  than this item assumed when it was written.
 - **Rotation did not re-lay-out at all, 2026-12-17.** Checking the UI-001 header on an
   iPad Pro 11-inch (M5) simulator: after a quarter turn the app was DRAWN SIDEWAYS inside
   a still-portrait window rather than re-laid out. The accessibility tree kept reporting
