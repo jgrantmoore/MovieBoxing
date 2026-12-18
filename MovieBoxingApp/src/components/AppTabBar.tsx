@@ -6,6 +6,7 @@ import { Trophy, Home, User, ArrowRightLeft } from 'lucide-react-native';
 import { TourGuideZone } from 'rn-tourguide';
 import { tutorialScrollBridge } from '../utils/tutorialScrollBridge';
 import { BannerAd, BannerAdSize, TestIds } from 'react-native-google-mobile-ads';
+import { useCanRequestAds } from '../utils/adsConsent';
 import { text as tokenText, fontScale } from '../theme/tokens';
 
 const ICONS: Record<string, (color: string) => React.ReactNode> = {
@@ -24,6 +25,7 @@ const LABELS: Record<string, string> = {
 
 export function AppTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
     const insets = useSafeAreaInsets();
+    const canRequestAds = useCanRequestAds();
     const TAB_ORDER = ['index', 'leagues', 'trades/index', 'profile/index'];
     const adUnitId = __DEV__ ? TestIds.ADAPTIVE_BANNER : 'ca-app-pub-1695673969939729/2758331710';
 
@@ -121,23 +123,31 @@ export function AppTabBar({ state, descriptors, navigation }: BottomTabBarProps)
                 })}
             </View>
 
-            {/* 2. Banner Ad Section directly below */}
-            <View style={{ 
-                width: '100%', 
-                alignItems: 'center', 
-                paddingBottom: 10, 
-            }}>
-                <BannerAd
-                    unitId={adUnitId}
-                    size={BannerAdSize.BANNER}
-                    onAdLoaded={() => {
-                        console.log('[BannerAd] Ad loaded successfully');
-                    }}
-                    onAdFailedToLoad={(error) => {
-                        console.warn('[BannerAd] Ad failed to load:', (error as any)?.code, error.message);
-                    }}
-                />
-            </View>
+            {/* 2. Banner Ad Section directly below.
+
+                MB-024. Mounting BannerAd requests an ad, so it is gated on
+                consent exactly as InlineAd is. This one matters more than it
+                looks: the tab bar is on every logged-in screen, so before the
+                gate this was the app's most frequent ad request and it ran
+                whatever the user told the consent form. */}
+            {canRequestAds && (
+                <View style={{
+                    width: '100%',
+                    alignItems: 'center',
+                    paddingBottom: 10,
+                }}>
+                    <BannerAd
+                        unitId={adUnitId}
+                        size={BannerAdSize.BANNER}
+                        onAdLoaded={() => {
+                            console.log('[BannerAd] Ad loaded successfully');
+                        }}
+                        onAdFailedToLoad={(error) => {
+                            console.warn('[BannerAd] Ad failed to load:', (error as any)?.code, error.message);
+                        }}
+                    />
+                </View>
+            )}
         </View>
     );
 }

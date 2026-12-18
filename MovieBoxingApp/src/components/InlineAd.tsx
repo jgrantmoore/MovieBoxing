@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, ActivityIndicator } from 'react-native';
+import { useCanRequestAds } from '@/src/utils/adsConsent';
 import {
   NativeAd,
   NativeAdView,
@@ -17,20 +18,50 @@ export default function InlineAd() {
   const [nativeAd, setNativeAd] = useState<NativeAd | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // MB-024. This request used to fire unconditionally, which meant a user in
+  // the EEA who was shown the consent form and declined still had an ad
+  // requested for them. The gate is set once per session by the root layout
+  // from what the UMP SDK reported; see src/utils/adsConsent.ts.
+  const canRequestAds = useCanRequestAds();
+
   useEffect(() => {
+    if (!canRequestAds) return;
+
+    // Consent can be withdrawn mid-session, so this effect can be torn down
+    // with a request still in flight. Hold onto the ad so it is destroyed
+    // rather than leaked, and never set state after unmount.
+    let cancelled = false;
+    let loaded: NativeAd | null = null;
+
     NativeAd.createForAdRequest(adUnitId, {
       aspectRatio: NativeMediaAspectRatio.LANDSCAPE,
       adChoicesPlacement: NativeAdChoicesPlacement.TOP_RIGHT,
     })
       .then((ad) => {
+        if (cancelled) {
+          ad.destroy();
+          return;
+        }
+        loaded = ad;
         setNativeAd(ad);
         setLoading(false);
       })
       .catch((error) => {
+        if (cancelled) return;
         console.error('Failed to load inline ad:', error);
         setLoading(false);
       });
-  }, []);
+
+    return () => {
+      cancelled = true;
+      loaded?.destroy();
+      setNativeAd(null);
+    };
+  }, [canRequestAds]);
+
+  // No consent, no slot: render nothing rather than a spinner that will never
+  // resolve into anything.
+  if (!canRequestAds) return null;
 
   if (loading) {
     return (

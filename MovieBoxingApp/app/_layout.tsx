@@ -10,6 +10,8 @@ import {
   requestTrackingPermissionsAsync,
   PermissionStatus,
 } from 'expo-tracking-transparency';
+import { setCanRequestAds } from '@/src/utils/adsConsent';
+import { UMP_DEBUG_RESET, umpDebugOptions } from '@/src/utils/adsConsentDebug';
 import { DashboardTutorial } from '@/src/components/DashboardTutorial';
 // 1. Swapped out the copilot provider import
 import { TourGuideProvider } from 'rn-tourguide';
@@ -62,14 +64,43 @@ function RootLayoutNav() {
         // 1. UMP. gatherConsent requests a fresh info update and shows the
         //    form only where one is required, so it is a no-op outside the
         //    regions that need it.
+        //
+        //    Which regions those are is NOT decided by the App Store
+        //    territories this app is sold in — UMP keys on where the device is
+        //    when the request is made. A US-account user in Dublin gets the
+        //    form, and a published US-states message shows one in California.
+        //    So this path runs for some users whatever the territory list says.
+        let canRequestAds = false;
         try {
-          const consentInfo = await AdsConsent.gatherConsent();
+          // MB-024's verification affordance: a forced geography, dev-only.
+          // Both calls are no-ops in a release build. See adsConsentDebug.ts.
+          if (UMP_DEBUG_RESET) {
+            AdsConsent.reset();
+            console.log('[UMP] stored consent cleared (EXPO_PUBLIC_UMP_RESET).');
+          }
+
+          const consentInfo = await AdsConsent.gatherConsent(umpDebugOptions());
+          canRequestAds = consentInfo.canRequestAds;
           console.log('[UMP] consent status:', consentInfo.status,
             '| can request ads:', consentInfo.canRequestAds);
         } catch (consentErr) {
           // Do NOT give up on the SDK here. A consent failure must not take
-          // the whole app's ads down; the SDK falls back to non-personalized.
-          console.warn('[UMP] consent gathering failed; continuing non-personalized.', consentErr);
+          // the whole app's ads down.
+          //
+          // It must not silently grant itself permission either, which is what
+          // "continuing non-personalized" used to amount to: nothing read the
+          // answer, so every path ended in ads. Google's guidance is that the
+          // UMP SDK keeps the previous session's choice, so ask it what that
+          // choice was rather than assuming either way. If even that fails,
+          // the gate stays shut and this session shows no ads.
+          console.warn('[UMP] consent gathering failed; falling back to the stored choice.', consentErr);
+          try {
+            const stored = await AdsConsent.getConsentInfo();
+            canRequestAds = stored.canRequestAds;
+            console.log('[UMP] stored choice says can request ads:', stored.canRequestAds);
+          } catch (storedErr) {
+            console.warn('[UMP] no stored choice available; no ads this session.', storedErr);
+          }
         }
 
         // 2. ATT, after consent and only on iOS.
@@ -83,7 +114,21 @@ function RootLayoutNav() {
           }
         }
 
-        // 3. Configure test devices before initializing the SDK.
+        // 3. The gate. Nothing below here runs without consent to run it.
+        //
+        //    This is the half of MB-024 that was missing: the consent flow was
+        //    correct and its answer was thrown away. `canRequestAds` now
+        //    reaches InlineAd through src/utils/adsConsent.ts, so declining
+        //    the form means no ad is requested rather than an ad being
+        //    requested anyway and the SDK left to sort it out.
+        setCanRequestAds(canRequestAds);
+
+        if (!canRequestAds) {
+          console.log('[AdMob] consent withheld — SDK not initialized, no ads this session.');
+          return;
+        }
+
+        // 4. Configure test devices before initializing the SDK.
         await mobileAds().setRequestConfiguration({
           // 'EMULATOR' ensures simulators always get test ads
           // You can also add physical test device IDs to this array
