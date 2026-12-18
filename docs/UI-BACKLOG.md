@@ -26,7 +26,7 @@ the first diagnosis was wrong - see UI-004 and UI-016.
 | UI-001 | P1 | Information | Mobile | The leagues page shows no standing: a team total with nothing to compare it to | M |
 | UI-002 | P1 | Clarity | Mobile+API | Two currency formatters; `$0.0` and `$0.0M` both mean zero; sub-$1M rounds away | S |
 | UI-003 | P1 | State | Mobile | A finished league looks identical to a live one; `IsActive` is never drawn | S |
-| UI-004 ◐ | P1 | Accessibility | Mobile | Dynamic Type: scaling bounded on the leagues page only; every other screen still breaks | M |
+| UI-004 ◐ | P1 | Accessibility | Mobile | Dynamic Type bounded and 11pt floor taken on the leagues page; every other screen still breaks | M |
 | UI-005 ◐ | P1 | Accessibility | Mobile | No VoiceOver labels anywhere except the leagues page | M |
 | UI-006 ◐ | P1 | Accessibility | Mobile | Contrast failures; fixed on the leagues page, unaudited elsewhere | M |
 | UI-007 | P1 | Conformance | Mobile | The sort control is a web dropdown: no outside-tap dismissal, shoves the page | S |
@@ -42,7 +42,7 @@ the first diagnosis was wrong - see UI-004 and UI-016.
 | UI-017 | P2 | Theming | Mobile | Two grey families: a slate page against neutral cards | S |
 | UI-018 | P2 | Conformance | Mobile | The tab bar is a custom surface with no system material | S |
 | UI-019 | P2 | Motion | Mobile | Reduce Motion honoured on the leagues page only | S |
-| UI-020 | P3 | Copy | Mobile | The roster badge says "Starts", which reads as a verb | XS |
+| UI-020 🟡 | P3 | Copy | Mobile | The roster badge said "Starts", which read as a verb; now "Starter" | XS |
 | UI-021 | P3 | State | Mobile | A refresh signal blanks the whole screen and loses scroll position | S |
 | UI-022 | P3 | Copy | Mobile | The empty state offers Search but not Create, inverting the emphasis above it | XS |
 | UI-023 | P3 | Responsiveness | Mobile | `toggleBench` waits a hard-coded 300ms before collapsing | XS |
@@ -104,15 +104,24 @@ as neighbours - both are about ads and cards reading as the same kind of object.
   number for everything sharing the page column, so the type hierarchy holds at every size.
   An earlier attempt gave each role its own cap and inverted the hierarchy as text grew.
 - **Still open:** every other screen. Home is the worst and is the first thing a user sees.
-- **The iOS 11pt floor: reverted once, and APPROVED TO TRY AGAIN (2026-12-14).**
-  `text-[8px]`, `text-[9px]` and `text-[10px]` labels are all below the floor. Raising
-  them to 11pt was done, then reverted in `7a56a0c` after Grant said the app looked wrong.
-  He has since found the simulator was not showing current code when he judged it, so that
-  rejection was made on a stale view and he wants the change tried again.
-  **Do not treat it as a no-op.** The effect was measured independently of his objection:
-  at 11pt the card dates wrap onto two lines and every card grows. Re-apply it
-  deliberately and put a running build in front of him (see §4), rather than assuming the
-  earlier complaint was purely an artifact.
+- **The iOS 11pt floor: TAKEN on this screen (2026-12-17, commit `4cf70aa`).** Nine labels
+  on the leagues page and the movie card, plus the tab bar's two, went to `text-[11px]`.
+  Reverted once in `7a56a0c` and re-applied after Grant confirmed that judgement was made
+  on a stale simulator view.
+  - **It survives accessibility sizing**, which was the real risk and the reason to
+    measure: the caps are multipliers, so an 8px base raised to 11px lifts the ceiling
+    from 12.8 to 17.6. At `accessibility-extra-large` the page still breaks "YOUR /
+    LEAGUES" on a word boundary, the badges still fit, the tab bar's four labels still sit
+    one line each, and nothing clips.
+  - **The cost is narrower than the revert claimed.** That commit said card dates wrap and
+    every card grows. Real films do not wrap - `NOV 5, 26`, `DEC 22, 26`, `DEC 23, 26` all
+    fit one line at 11pt. Only the empty-slot placeholder "Release Date TBD" wraps, being
+    three words in a 120pt card, and only undrafted slots show it. **That is a copy
+    problem, not a sizing one**; "Date TBD" fits and says the same. Left alone because
+    nobody asked for it - see UI-020 for why unasked copy changes get their own item.
+- **Still open: every other screen is below the floor.** Raise them as screens are touched
+  rather than in one sweep, and look at the result each time. `tokens.ts` says so at
+  `MIN_FONT_SIZE`.
 
 ### UI-005 ◐ · P1 · VoiceOver has almost nothing to read
 - **Audit A1.** `accessibilityLabel`, `accessibilityRole` and `accessibilityHint` returned
@@ -274,11 +283,10 @@ as neighbours - both are about ads and cards reading as the same kind of object.
 ### UI-020 · P3 · "Starts" reads as a verb
 - **Critique F9.** The roster badge says `Starts`, which scans as a verb or a time rather
   than a position. "Starter" is the word the rest of the product uses.
-- **Changed, reverted, and now APPROVED TO TRY AGAIN (2026-12-14).** It was reverted in
-  `7a56a0c` because it widened the badge and was never in the scope Grant had approved.
-  He has since approved it, for the same reason as the type floor in UI-004 - the view he
-  judged it on was stale. "Starter" is still the wider word, so check the badge at the
-  sizes it actually ships at.
+- **DONE 2026-12-17, commit `4cf70aa`.** Changed, reverted in `7a56a0c` for widening the
+  badge and for being outside the scope Grant had approved, then approved and re-applied.
+  Checked on device at default and at `accessibility-extra-large`: the wider word fits the
+  badge at both, including alongside the 11pt floor from UI-004 which landed with it.
 
 ### UI-021 · P3 · A refresh blanks the screen
 - **Critique F14.** `if (loading) return <spinner>` replaces the whole page and loses
