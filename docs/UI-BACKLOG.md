@@ -255,6 +255,16 @@ as neighbours - both are about ads and cards reading as the same kind of object.
   Only the leagues page has any width awareness at all today. Every other screen is a
   fixed phone layout, so this is an app-wide item that happens to have started on one
   screen.
+- **Rotation did not re-lay-out at all, 2026-12-17.** Checking the UI-001 header on an
+  iPad Pro 11-inch (M5) simulator: after a quarter turn the app was DRAWN SIDEWAYS inside
+  a still-portrait window rather than re-laid out. The accessibility tree kept reporting
+  `screen 907x1316` and gave rotated frames - the league row came back 75 wide by 740
+  tall - and terminating and relaunching the app while the device was rotated did not fix
+  it. Turning back to portrait rendered correctly again, so nothing was left broken.
+  **Not attributed**: this could be a simulator or Expo-dev-client artifact rather than
+  the app, and it was not chased further. Worth being the first thing checked when the
+  landscape work above starts, because if it is real then landscape is not merely
+  unstyled - it does not lay out.
 
 ### UI-009 · P2 · No SF Symbols
 - **Audit A5.** Icons come from `lucide-react-native`, a web icon set that neither aligns
