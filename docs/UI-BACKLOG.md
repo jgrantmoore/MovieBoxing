@@ -24,7 +24,7 @@ the first diagnosis was wrong - see UI-004 and UI-016.
 | ID | P | Kind | Area | Summary | Size |
 |---|---|---|---|---|---|
 | UI-001 | P1 | Information | Mobile | The leagues page shows no standing: a team total with nothing to compare it to | M |
-| UI-002 🟡 | P1 | Clarity | Mobile | Was FOUR formatters; `$0.0`/`$0.0M` for everything. One formatter, zero vs not-yet split | S |
+| UI-002 🟡 | P1 | Clarity | Mobile | Was FOUR formatters, now one. Millions stays the unit by decision; sub-$1M still rounds away | S |
 | UI-003 | P1 | State | Mobile | A finished league looks identical to a live one; `IsActive` is never drawn | S |
 | UI-004 ◐ | P1 | Accessibility | Mobile | Dynamic Type bounded and 11pt floor taken on the leagues page; every other screen still breaks | M |
 | UI-005 ◐ | P1 | Accessibility | Mobile | No VoiceOver labels anywhere except the leagues page | M |
@@ -81,21 +81,32 @@ as neighbours - both are about ads and cards reading as the same kind of object.
   neither carrying a unit. The shared one had the opposite flaw, rendering everything in
   millions so an empty team total read `"$0.0M"`, which looks like a broken figure rather
   than a zero.
-- **Now one formatter:** `$1.92B` · `$12.3M` · `$450K` · `$999` · `$0` · `—`, plus
-  `describeCurrency()` because "—" is not speakable and a screen reader saying "$0" for a
-  film that has not opened is a lie.
-- **Zero and "not yet" are now different things.** `MovieCard` passes `null` rather than
-  `0` for an unreleased film, so it shows `—`; a released film that genuinely took nothing
-  shows `$0`.
+- **Now one formatter:** `$1.92B` · `$12.3M` · `$0.5M` · `$0.0M`.
+- **DECIDED 2026-12-17 (Grant): millions is the unit, up to a billion, and zero reads
+  `$0.0M`.** A first pass shipped sub-million units - `$450K`, `$999`, `$0` - and a dash
+  for a film that had not opened, splitting "earned nothing" from "not out yet". He saw it
+  running on a device and chose the single unit instead; it was reverted in `15595be`.
+  - **So part of F4's complaint is accepted, not fixed:** a film that took $450,000 and a
+    film that took nothing both read `$0.0M`. That is deliberate now, and the reasoning is
+    in the file rather than left to be rediscovered - one unit down every column means
+    figures line up and compare without re-reading the suffix on each row, which on
+    screens that are columns of box-office numbers is the stronger argument.
+  - **Do not "fix" this again without asking.** The tests assert the decision, so
+    reintroducing `$450K` or a bare `$0` fails in CI rather than on someone's phone.
 - **It accepts numeric strings on purpose.** `BoxOffice` is `numeric(18,2)`, and
   node-postgres returns NUMERIC as a **string** unless a type parser is registered. One is,
   in the API's `config/db.ts` (OIDs 1700 and 20) - but these figures reach the app through
   untyped responses, so TypeScript cannot enforce that coupling, and a number-only
   formatter would have rendered every figure in the app as `—` if the parser were ever
   dropped, without failing a test. Reading raw rows confirmed the shape: `'100.00'`.
-- **Verified on device**, not only in tests: "Stale Season" holds three films at 100.00
-  each, which rendered `$0.0` before and `$100` now, with the team total `$300` where it
-  read `$0.0M`.
+- **What the deduplication fixed for good:** the old split where the shared formatter said
+  `$0.0M` and `MovieCard` said `$0.0` for the same zero, and the precision disagreement
+  (three decimals on billions in three copies, two in the fourth). Those cannot come back
+  from separate copies, because there are no separate copies.
+- **Worth knowing for UI-001 and anything else that reads these figures:** the seeded
+  films carry box office in literal dollars - `100.00`, `90.00` - not millions. Every one
+  of them renders `$0.0M`, so the development database cannot show you a non-zero figure
+  on screen. If you need to see one, set a row to something over a million first.
 - **27 unit tests added**, where this had none. Two caught real bugs in the new code:
   999,999 formatted as thousands gave `$1000K` (now promoted to `$1.0M`), and `Number('')`
   is `0` rather than `NaN`, so a blank column rendered `$0`.
