@@ -597,8 +597,8 @@ const main = async () => {
     const board = await req(`/leagues/leaderboard?id=${finished.LeagueId}`);
     check('its leaderboard loads', board.status === 200 && Array.isArray(board.json), `${board.status}`);
     const leader = board.json[0];
-    check('the leaderboard ranks on STARTERS only (admin 300, not rival 770)',
-        Number(leader.TotalRevenue) === 300 && String(leader.OwnerUserId) === String(admin.userId),
+    check('the leaderboard ranks on STARTERS only (admin $300.0M, not rival $770.0M)',
+        Number(leader.TotalRevenue) === 300_000_000 && String(leader.OwnerUserId) === String(admin.userId),
         `leader=${leader.OwnerName} total=${leader.TotalRevenue} owner=${leader.OwnerUserId}`);
 
     const beforeSettle = await req(`/leagues?id=${finished.LeagueId}`, { token: admin.accessToken });
@@ -634,7 +634,7 @@ const main = async () => {
     const boardAfter = await req(`/leagues/leaderboard?id=${finished.LeagueId}`);
     check('the leaderboard is unchanged by freezing',
         String(boardAfter.json[0]?.OwnerUserId) === String(leader.OwnerUserId)
-        && Number(boardAfter.json[0]?.TotalRevenue) === 300,
+        && Number(boardAfter.json[0]?.TotalRevenue) === 300_000_000,
         `${boardAfter.json[0]?.OwnerUserId} / ${boardAfter.json[0]?.TotalRevenue}`);
 
 

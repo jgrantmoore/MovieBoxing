@@ -134,9 +134,12 @@ as neighbours - both are about ads and cards reading as the same kind of object.
   from separate copies, because there are no separate copies.
 - **Worth knowing for UI-001 and anything else that reads these figures:** the seeded
   films carry box office in literal dollars - `100.00`, `90.00` - not millions. Every one
-  of them renders `$0.0M`, so the development database cannot show you a non-zero figure
-  on screen. If you need to see one, set a row to something over a million first - UI-001
-  did exactly that, recording all 20 original values first and restoring them afterwards.
+  of them rendered `$0.0M`, so the development database could not show a non-zero figure
+  on screen at all. **Fixed in the seed on 2026-12-17**: `seed-dev.ts` now writes real
+  box office, so `SEED_TARGET=dev npm run seed:dev` gives you money to look at. Admin is
+  deliberately 2nd of 3 in the mid-season leagues, so the standing shows a gap rather
+  than "leading" everywhere, and every team's bench pick is its biggest film - if the
+  bench is ever counted again, admin jumps to 1st and the error is visible on the page.
 - **27 unit tests added**, where this had none. Two caught real bugs in the new code:
   999,999 formatted as thousands gave `$1000K` (now promoted to `$1.0M`), and `Number('')`
   is `0` rather than `NaN`, so a blank column rendered `$0`.
