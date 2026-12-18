@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, Image } from 'react-native';
 import { text as color, fontScale } from '../theme/tokens';
-import { formatCurrency, describeCurrency } from '../utils/formatCurrency';
+import { formatCurrency } from '../utils/formatCurrency';
 
 // 1. Define the Props Interface
 interface MovieCardProps {
@@ -60,15 +60,6 @@ export const MovieCard: React.FC<MovieCardProps> = ({
     borderClass = isSelected ? "border-[2.5px] border-red-600 bg-red-600/10" : borderClass;
   }
 
-  // 3. Box Office
-  //
-  // `null` means "no figure yet" rather than zero, which is the distinction
-  // the old formatter could not make (UI-002): an unreleased film has not
-  // earned nothing, it has not opened. A released film that genuinely took
-  // nothing still shows $0.
-  const revenueValue =
-    !isEmpty && (boxOffice > 0 || releaseStatus === 'released') ? boxOffice : null;
-
   const dateLabel = relDateUTC
     ? relDateUTC.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: '2-digit' })
     : 'Date TBD';
@@ -82,7 +73,7 @@ export const MovieCard: React.FC<MovieCardProps> = ({
         isBench ? 'bench' : 'starter',
         releaseStatus,
         dateLabel,
-        describeCurrency(revenueValue),
+        formatCurrency(boxOffice),
       ].filter(Boolean).join(', ');
 
   return (
@@ -150,7 +141,7 @@ export const MovieCard: React.FC<MovieCardProps> = ({
           style={isEmpty ? { color: color.disabled } : undefined}
           maxFontSizeMultiplier={fontScale.card}
         >
-          {formatCurrency(revenueValue)}
+          {formatCurrency(boxOffice)}
         </Text>
       </View>
     </View>
