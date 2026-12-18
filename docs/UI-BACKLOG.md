@@ -86,11 +86,17 @@ as neighbours - both are about ads and cards reading as the same kind of object.
   `$0.0M`.** A first pass shipped sub-million units - `$450K`, `$999`, `$0` - and a dash
   for a film that had not opened, splitting "earned nothing" from "not out yet". He saw it
   running on a device and chose the single unit instead; it was reverted in `15595be`.
-  - **So part of F4's complaint is accepted, not fixed:** a film that took $450,000 and a
-    film that took nothing both read `$0.0M`. That is deliberate now, and the reasoning is
-    in the file rather than left to be rediscovered - one unit down every column means
-    figures line up and compare without re-reading the suffix on each row, which on
-    screens that are columns of box-office numbers is the stronger argument.
+  - **F4's complaint is narrower than F4 states, and the remainder is accepted.** F4 says
+    a film that took $450,000 is indistinguishable from one that took nothing. That was
+    true of `MovieCard`'s old `return "$0.0"`, which swallowed everything under a million,
+    and it is **not** true of the millions formatter: $450,000 is `$0.5M` and $449,999 is
+    `$0.4M`. One decimal of a million resolves to $100,000, so the actual floor is
+    **$50,000** - below that, a figure rounds to `$0.0M` and does read as zero. For a
+    box-office game that is a rounding error rather than a score, which is why it is
+    accepted.
+  - The reasoning is in the file rather than left to be rediscovered: one unit down every
+    column means figures line up and compare without re-reading the suffix on each row,
+    which on screens that are columns of box-office numbers is the stronger argument.
   - **Do not "fix" this again without asking.** The tests assert the decision, so
     reintroducing `$450K` or a bare `$0` fails in CI rather than on someone's phone.
 - **It accepts numeric strings on purpose.** `BoxOffice` is `numeric(18,2)`, and

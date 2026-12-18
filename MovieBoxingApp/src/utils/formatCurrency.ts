@@ -13,11 +13,19 @@
  * That alternative briefly shipped and is recorded here because the trade-off
  * is real and someone will reach for it again. It rendered sub-million figures
  * in their own units - $450K, $999, $0 - and showed a dash for a film that had
- * not opened. The cost of millions-always is the one critique F4 named: a film
- * that took $450,000 and a film that took nothing both read "$0.0M". What it
- * buys is a single unit down every column, so figures line up and compare at a
- * glance without re-reading the suffix on each row. For a season-long game
- * whose screens are columns of box-office numbers, that won.
+ * not opened.
+ *
+ * The cost of millions-always is SMALLER than critique F4 claims. F4 says a
+ * film that took $450,000 is indistinguishable from one that took nothing.
+ * That was true of MovieCard's old `return "$0.0"`, which swallowed everything
+ * under a million, but it is not true here: $450,000 is "$0.5M" and $449,999
+ * is "$0.4M". One decimal place of a million resolves to $100,000, so the real
+ * floor is $50,000 - below that a figure rounds to "$0.0M" and does read the
+ * same as zero. For a box-office game that is a rounding error, not a score.
+ *
+ * What the single unit buys is a column of figures that line up and compare at
+ * a glance without re-reading the suffix on each row. On screens that are
+ * columns of box-office numbers, that won.
  */
 
 type Unit = { div: number; dp: number; suffix: string };

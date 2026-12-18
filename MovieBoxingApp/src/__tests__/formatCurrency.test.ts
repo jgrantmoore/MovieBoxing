@@ -31,6 +31,27 @@ describe('formatCurrency', () => {
     });
   });
 
+  // Critique F4 claims $450,000 is indistinguishable from nothing under this
+  // formatter. It is not - that was true only of MovieCard's old hard-coded
+  // "$0.0". One decimal of a million resolves to $100,000, so these pin where
+  // the real floor is, and stop the claim being repeated from memory again.
+  describe('how far below a million it still resolves', () => {
+    it.each([
+      [449_999, '$0.4M'],
+      [450_000, '$0.5M'],
+      [250_000, '$0.3M'],
+      [100_000, '$0.1M'],
+      [50_000, '$0.1M'],
+    ])('still distinguishes %p as %p', (input, expected) => {
+      expect(formatCurrency(input)).toBe(expected);
+    });
+
+    it('collapses to zero only below $50,000', () => {
+      expect(formatCurrency(50_000)).toBe('$0.1M');
+      expect(formatCurrency(49_999)).toBe('$0.0M');
+    });
+  });
+
   describe('zero is a figure, not a placeholder', () => {
     it('renders zero as $0.0M', () => {
       expect(formatCurrency(0)).toBe('$0.0M');
