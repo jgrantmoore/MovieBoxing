@@ -552,45 +552,65 @@ export default function Leagues() {
                                         ].filter(Boolean).join(', ')}
                                         accessibilityHint="Opens this league"
                                     >
-                                        <View className="flex-row justify-between items-center mb-4">
-                                            <View className="flex-1">
+                                        <View className="mb-4">
+                                            {/* Identity left, figure right, aligned at the TOP so
+                                                the league name and the total share one edge.
+                                                `items-center` put two lines against three and
+                                                guaranteed no shared edge at all. */}
+                                            <View className="flex-row justify-between items-start">
                                                 <Text
-                                                    className="text-2xl font-black uppercase italic text-white"
+                                                    className="flex-1 pr-3 text-2xl font-black uppercase italic text-white"
                                                     maxFontSizeMultiplier={fontScale.content}
                                                 >
                                                     {team.LeagueName}
                                                 </Text>
+
+                                                {/* The figure and its label, and nothing else.
+                                                    The standing line used to sit here too, and
+                                                    being the widest line in the column it set the
+                                                    column's width and squeezed the league name
+                                                    into two lines - a caption pushing the title
+                                                    around. Keep this column short. */}
+                                                <View className="items-end">
+                                                    {/* text-xl font-black is >=18.66px bold, so the
+                                                        brand red clears AA here as large text. */}
+                                                    <Text
+                                                        className="text-xl font-mono font-black text-red-600"
+                                                        maxFontSizeMultiplier={fontScale.content}
+                                                    >
+                                                        {formatCurrency(totalBoxOffice)}
+                                                    </Text>
+                                                    <Text
+                                                        className="text-[11px] uppercase font-bold tracking-widest"
+                                                        style={{ color: color.muted }}
+                                                        maxFontSizeMultiplier={fontScale.content}
+                                                    >
+                                                        Team Total
+                                                    </Text>
+                                                </View>
+                                            </View>
+
+                                            {/* The sub-line: who you are on the left, where you
+                                                stand on the right. Both are the same 11px label
+                                                type, so they read as one line spanning the card
+                                                and give the header a bottom edge. On its own row
+                                                beneath the figure it just floated in whatever gap
+                                                the taller left column left behind.
+
+                                                UI-001. The total was the most prominent figure on
+                                                the page with nothing to compare it against, so the
+                                                only way to learn whether you were winning was to
+                                                open each league. */}
+                                            <View className="flex-row justify-between items-center mt-1">
                                                 <Text
-                                                    className="text-white font-bold text-[11px] mt-1 uppercase italic tracking-widest"
+                                                    className="text-white font-bold text-[11px] uppercase italic tracking-widest"
                                                     maxFontSizeMultiplier={fontScale.content}
                                                 >
                                                     {team.TeamName}
                                                 </Text>
-                                            </View>
-
-                                            <View className="items-end ml-3">
-                                                {/* text-xl font-black is >=18.66px bold, so the
-                                                    brand red clears AA here as large text. */}
-                                                <Text
-                                                    className="text-xl font-mono font-black text-red-600"
-                                                    maxFontSizeMultiplier={fontScale.content}
-                                                >
-                                                    {formatCurrency(totalBoxOffice)}
-                                                </Text>
-                                                <Text
-                                                    className="text-[11px] uppercase font-bold tracking-widest"
-                                                    style={{ color: color.muted }}
-                                                    maxFontSizeMultiplier={fontScale.content}
-                                                >
-                                                    Team Total
-                                                </Text>
-                                                {/* UI-001. The total was the most prominent
-                                                    figure on the page with nothing to compare
-                                                    it against, so the only way to learn whether
-                                                    you were winning was to open each league. */}
                                                 {standing && (
                                                     <Text
-                                                        className="text-[11px] uppercase font-bold tracking-widest mt-1 text-right"
+                                                        className="flex-1 ml-3 text-right text-[11px] uppercase font-bold tracking-widest"
                                                         style={{ color: standing.leading ? color.accentReadable : color.secondary }}
                                                         maxFontSizeMultiplier={fontScale.content}
                                                     >

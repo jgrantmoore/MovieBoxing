@@ -473,5 +473,11 @@ These are **not** in either backlog as items yet, and should be filed in `BACKLO
   wrong where every league has 3, but `OrderDrafted` is not `IsStarting`, so the bench
   counted toward the total and was badged "STARTER". See UI-001.
 
-The error state is still unfiled. Grant was told about it twice and has not asked for it
-to be numbered, so it is recorded here rather than given an MB number by an agent.
+- **"DASHBOARD" breaks mid-word at large Dynamic Type.** Seen on the Home screen at the
+  `accessibility-large` content size on 2026-12-17, while checking something else: the red
+  display word wraps to `DASHB` / `OARD`. The leagues page was given a `display` cap for
+  exactly this class of break; Home's title appears not to have one. Not touched, because
+  it was outside the header work that found it.
+
+The error state is still unfiled too. Grant was told about it twice and has not asked for
+it to be numbered, so both are recorded here rather than given an MB number by an agent.
