@@ -86,3 +86,10 @@ never is.**
   proper foreign keys; migration `003` is the example.
 - **`.env.example` sets `PUSH_DRY_RUN=true`.** Copying it into a deployed environment
   silently disables every push notification.
+- **Pushing a branch deploys it.** `develop` deploys the development API, and `main`
+  deploys production (`docs/BACKLOG.md` records the 2026-12-13 release that way). Railway
+  does this on its own: there is no deploy step in `.github/workflows/ci.yml`, which only
+  runs tests, and no `railway.json`, `Procfile` or `Dockerfile` in the repo to read it
+  from - which is exactly why it is easy to assume a push is inert. It is not. Treat
+  `git push origin develop` as a deploy of the development API, and check CI and the P0
+  smoke suite BEFORE pushing rather than after.

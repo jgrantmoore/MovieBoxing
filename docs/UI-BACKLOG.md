@@ -90,9 +90,11 @@ as neighbours - both are about ads and cards reading as the same kind of object.
   reports `TiedCount` so the page can say "Tied 2nd of 6".
 - **Nothing is shown while the leader is on zero.** Before any film opens there is no
   standing worth stating.
-- **Not deployed.** These fields exist on `develop` only; the Railway development API does
-  not serve them yet, so the app will show totals of zero and no standing until it is
-  deployed. Verification was done against a local API on 7071.
+- **Deployed to Railway dev, 2026-12-17.** Pushing `develop` deploys the development API
+  by itself - no manual step, nothing in CI, which only runs tests. Confirmed by asking
+  the deployed API: it returns `Rank`, `TiedCount`, `TeamCount`, `TotalRevenue` and
+  `LeaderRevenue`, and the app shows `2ND OF 3 · $338.7M BEHIND` with the header badge
+  reading DEV rather than LOCAL. The local API on 7071 was only needed before the push.
 
 ### UI-002 🟡 · P1 · Four currency formatters, and two different zeros
 - **DONE 2026-12-17 on `develop`, commit `f7ea28b`.** Critique F4.
