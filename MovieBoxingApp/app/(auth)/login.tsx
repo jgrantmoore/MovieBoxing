@@ -17,6 +17,7 @@ import { API_BASE } from '../../src/config';
 import { readBody } from '../../src/api/client';
 import { Mail, Lock, Eye, EyeOff, ChevronRight } from 'lucide-react-native';
 import { useRouter, Stack } from 'expo-router';
+import { SOCIAL_BUTTON_HEIGHT } from '../../src/theme/tokens';
 
 // Local Assets for Logo
 const BoxingGloveL = require('../../assets/images/boxingloveL.png');
@@ -260,7 +261,7 @@ export default function Login() {
                         {appleAuthAvailable && (
                             <View className="mb-3">
                                 {isAppleSubmitting ? (
-                                    <View className="bg-black border border-neutral-800 py-4 rounded-2xl items-center justify-center" style={{ height: 52 }}>
+                                    <View className="bg-black border border-neutral-800 rounded-2xl items-center justify-center" style={{ height: SOCIAL_BUTTON_HEIGHT }}>
                                         <ActivityIndicator color="white" />
                                     </View>
                                 ) : (
@@ -268,7 +269,7 @@ export default function Login() {
                                         buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
                                         buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
                                         cornerRadius={16}
-                                        style={{ width: '100%', height: 52 }}
+                                        style={{ width: '100%', height: SOCIAL_BUTTON_HEIGHT }}
                                         onPress={handleAppleLogin}
                                     />
                                 )}
@@ -280,7 +281,8 @@ export default function Login() {
                             onPress={handleGoogleLogin}
                             disabled={isSubmitting || isGoogleSubmitting || isAppleSubmitting}
                             activeOpacity={0.7}
-                            className="bg-black border border-neutral-800 py-4 rounded-2xl flex-row items-center justify-center"
+                            className="bg-black border border-neutral-800 rounded-2xl flex-row items-center justify-center"
+                            style={{ height: SOCIAL_BUTTON_HEIGHT }}
                         >
                             {isGoogleSubmitting ? (
                                 <ActivityIndicator color="white" />

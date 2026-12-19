@@ -1030,8 +1030,9 @@ export const syncAppleUser = async (req: Request, res: Response) => {
         // 4. Keep the refresh token so the account can be revoked at Apple's
         //    end when it is deleted, which Apple requires. Best effort by
         //    design: a failure here must not cost the user their sign-in, so
-        //    it is logged and stepped over. The consequence of missing it is
-        //    recorded in MB-064.
+        //    it is logged and stepped over. Skipped entirely until the .p8
+        //    credentials are set, which is the unverified half recorded under
+        //    MB-061: sign-in works, deletion just cannot tell Apple.
         if (authorizationCode && isAppleServerConfigured()) {
             try {
                 const appleRefreshToken = await exchangeAppleAuthorizationCode(

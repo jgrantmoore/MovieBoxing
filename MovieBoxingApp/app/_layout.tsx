@@ -21,7 +21,7 @@ import "../global.css";
 import { FirstLaunchProvider, useFirstLaunch } from '@/src/context/FirstLaunchContext';
 
 function RootLayoutNav() {
-  const { session, loading } = useAuth();
+  const { session, loading, usernameSetupPending } = useAuth();
   const { isFirstLaunch } = useFirstLaunch();
   const [routedToRegister, setRoutedToRegister] = useState(false);
   const segments = useSegments();
@@ -169,10 +169,14 @@ function RootLayoutNav() {
       return;
     } else if (!session && !inAuthGroup) {
       router.replace('/login');
-    } else if (session && inAuthGroup) {
+    } else if (session && inAuthGroup && !usernameSetupPending) {
+      // MB-064: a social sign-in that has just created the account leaves the
+      // user on the username prompt, which lives in this group. Redirecting
+      // the moment the session landed unmounted that prompt before it could
+      // be seen, which is why MB-018's fix never showed in practice.
       router.replace('/(tabs)');
     }
-  }, [session, loading, isFirstLaunch, segments]);
+  }, [session, loading, isFirstLaunch, segments, usernameSetupPending]);
 
   const colorScheme = useColorScheme();
 

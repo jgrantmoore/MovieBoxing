@@ -17,6 +17,7 @@ import * as AppleAuthentication from 'expo-apple-authentication';
 import { useAuth } from '../../src/context/AuthContext';
 import { putRequest, readBody } from '../../src/api/client';
 import { API_BASE } from '../../src/config';
+import { SOCIAL_BUTTON_HEIGHT } from '../../src/theme/tokens';
 
 const BoxingGloveL = require('../../assets/images/boxingloveL.png');
 const BoxingGloveR = require('../../assets/images/boxingloveR.png');
@@ -33,7 +34,7 @@ export const HeaderLogo = () => (
 
 export default function Register() {
     const router = useRouter();
-    const { login, loginWithGoogle, loginWithApple, appleAuthAvailable } = useAuth();
+    const { login, loginWithGoogle, loginWithApple, appleAuthAvailable, finishUsernameSetup } = useAuth();
 
     // MB-016. Login sends unverified accounts here with ?verifyUserId=<id>.
     // Without it this screen's verify step was reachable only in the moments
@@ -299,6 +300,10 @@ export default function Register() {
             });
 
             // 2. If putRequest encounters a non-200 status, it throws an error.
+            // MB-064: lift the hold before navigating. The layout is what
+            // normally moves a signed-in user out of this group, and it has
+            // been standing down while the prompt was open.
+            finishUsernameSetup();
             Alert.alert("Success!", "Your profile is set up.");
             router.replace('/(tabs)'); 
 
@@ -539,7 +544,7 @@ export default function Register() {
                             {appleAuthAvailable && (
                                 <View className="mb-3">
                                     {isAppleSubmitting ? (
-                                        <View className="bg-black border border-neutral-800 py-4 rounded-2xl items-center justify-center" style={{ height: 52 }}>
+                                        <View className="bg-black border border-neutral-800 rounded-2xl items-center justify-center" style={{ height: SOCIAL_BUTTON_HEIGHT }}>
                                             <ActivityIndicator color="white" />
                                         </View>
                                     ) : (
@@ -547,7 +552,7 @@ export default function Register() {
                                             buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_UP}
                                             buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
                                             cornerRadius={16}
-                                            style={{ width: '100%', height: 52 }}
+                                            style={{ width: '100%', height: SOCIAL_BUTTON_HEIGHT }}
                                             onPress={handleAppleLogin}
                                         />
                                     )}
@@ -557,7 +562,8 @@ export default function Register() {
                             <TouchableOpacity
                                 onPress={handleGoogleLogin}
                                 disabled={loading || isGoogleSubmitting || isAppleSubmitting}
-                                className="bg-black border border-neutral-800 py-4 rounded-2xl flex-row items-center justify-center"
+                                className="bg-black border border-neutral-800 rounded-2xl flex-row items-center justify-center"
+                                style={{ height: SOCIAL_BUTTON_HEIGHT }}
                             >
                                 {isGoogleSubmitting ? <ActivityIndicator color="white" /> : (
                                     <>
@@ -578,6 +584,11 @@ export default function Register() {
                     onPress={() => {
                         // Arrived from login to verify: there is no half-filled
                         // register form behind this, so go back to login.
+                        // MB-064: backing out of the username prompt keeps the
+                        // account that was just created - it only declines to
+                        // rename it - so the hold has to come off either way,
+                        // otherwise the user is stranded on the auth group.
+                        if (arrivedToName || needsGoogleUsername) finishUsernameSetup();
                         if (arrivedToVerify || arrivedToName) router.replace('/login');
                         else if (needsVerification) setNeedsVerification(false);
                         else if (needsGoogleUsername) setNeedsGoogleUsername(false);

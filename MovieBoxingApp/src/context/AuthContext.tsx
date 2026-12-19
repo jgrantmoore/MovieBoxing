@@ -32,6 +32,16 @@ interface AuthContextType {
     loginWithGoogle: () => Promise<GoogleLoginResult>;
     loginWithApple: () => Promise<GoogleLoginResult>;
     appleAuthAvailable: boolean;
+    /**
+     * True from the moment a social sign-in creates an account until the user
+     * has picked a username. MB-064: the root layout sends a signed-in user
+     * out of the (auth) group, which unmounted the prompt the instant the
+     * session landed — so the prompt MB-018 added could never be seen. The
+     * layout holds off while this is set.
+     */
+    usernameSetupPending: boolean;
+    /** Called when the username has been chosen, or the user backed out. */
+    finishUsernameSetup: () => void;
     logout: () => Promise<void>;
 }
 
@@ -40,6 +50,8 @@ const AuthContext = createContext<AuthContextType | null>(null);
 export function AuthProvider({ children }: { children: React.ReactNode }) {
     const [session, setSession] = useState<{ accessToken: string; user: User } | null>(null);
     const [loading, setLoading] = useState(true);
+    const [usernameSetupPending, setUsernameSetupPending] = useState(false);
+    const finishUsernameSetup = useCallback(() => setUsernameSetupPending(false), []);
     // Guards against two concurrent logouts (say, an event and a button).
     const loggingOut = useRef(false);
 
@@ -209,8 +221,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             // account; this function used to throw the answer away. The
             // register screen needs it to offer a real username instead of the
             // placeholder built from the email prefix.
+            const isNewUser = responseData.isNewUser === true;
+            if (isNewUser) setUsernameSetupPending(true);
+
             return {
-                isNewUser: responseData.isNewUser === true,
+                isNewUser,
                 username: responseData.username ?? null,
                 cancelled: false,
             };
@@ -285,8 +300,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 email: responseData.email,
             });
 
+            const isNewUser = responseData.isNewUser === true;
+            if (isNewUser) setUsernameSetupPending(true);
+
             return {
-                isNewUser: responseData.isNewUser === true,
+                isNewUser,
                 username: responseData.username ?? null,
                 cancelled: false,
             };
@@ -306,6 +324,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const logout = useCallback(async () => {
         if (loggingOut.current) return;
         loggingOut.current = true;
+        // Nothing is pending once the session is going away; leaving it set
+        // would pin the next arrival on the auth group.
+        setUsernameSetupPending(false);
         try {
             // MB-050: unregister this device FIRST, while the access token is
             // still in storage - the endpoint is authenticated, so doing this
@@ -353,7 +374,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }, [logout]);
 
     return (
-        <AuthContext.Provider value={{ session, login, loginWithGoogle, loginWithApple, appleAuthAvailable, logout, loading }}>
+        <AuthContext.Provider value={{ session, login, loginWithGoogle, loginWithApple, appleAuthAvailable, usernameSetupPending, finishUsernameSetup, logout, loading }}>
             {children}
         </AuthContext.Provider>
     );

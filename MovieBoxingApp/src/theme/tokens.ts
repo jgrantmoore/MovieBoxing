@@ -132,3 +132,19 @@ export const fontScale = {
  * the screen is touched, not in one sweep, and look at the result each time.
  */
 export const MIN_FONT_SIZE = 11;
+
+/**
+ * The height of a social sign-in button.
+ *
+ * It is a token because two of them sit together and the pair has to match.
+ * Apple's `AppleAuthenticationButton` is a native view that takes a numeric
+ * height, so it cannot be sized by Tailwind padding like everything else on
+ * those screens; the Google button next to it was `py-4`, which left its
+ * height depending on its label's line height. The two happened to land close
+ * enough to look almost right, which is the worst kind of close.
+ *
+ * 52 clears Apple's 44pt minimum touch target with room for the border.
+ *
+ * APPLIED on the login and register screens (2026-12-19).
+ */
+export const SOCIAL_BUTTON_HEIGHT = 52;

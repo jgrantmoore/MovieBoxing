@@ -294,6 +294,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-061 ◐ | **P0** | Release | Mobile+API | Sign in with Apple - **built 2026-12-19**, refusal paths verified. Needs a real sign-in, the .p8 for revocation, and the capability on the App ID | M |
 | MB-062 | **P0** | Release | API+Infra | The first public build needs `develop` in production, and migration 004 applied **first** | S |
 | MB-063 🟡 | ~~**P0**~~ | Release | Mobile | No way to reopen the consent form - **fixed same day**. "Privacy Options" row on the settings screen, shown only where UMP says REQUIRED | S |
+| MB-064 🟡 | **P1** | Auth | Mobile | The new-user username prompt was never reachable - the root layout redirected over it. MB-018 fixed the plumbing, not this. **Fixed 2026-12-19** | S |
 | MB-009 ✅ | P1 | Data integrity | API | Trade accept didn't re-verify ownership; auto-decline crossed leagues | M |
 | MB-010 ✅ | P1 | Data integrity | API+Mobile | Teams could join or leave mid-draft/season; roster settings editable after draft | M |
 | MB-011 ✅ | P1 | Bug | API | League winner disagreed with the leaderboard; missed cron = league never ended | M |
@@ -1224,6 +1225,51 @@ steps outside this repository are outstanding. Both are listed at the end.**
   missing (the page draws no standing rather than a wrong one), so they are not themselves
   blocking - but they are part of what this merge ships, and the app build should be made
   **after** it, not before.
+
+### MB-064 🟡 · **P1** · The username prompt MB-018 added could never be seen
+
+**Fixed 2026-12-19, on `develop`.** Found while testing MB-061 on a real device, not by
+reading the code.
+
+- **Symptom:** sign in with Apple (or Google) as a brand-new user and you land straight in
+  the app with a username you did not choose — `jgrantmoore17`, the placeholder the API
+  derives from the email prefix.
+- **MB-018 is not the bug, and is still fixed.** That item made `loginWithGoogle` return
+  `isNewUser` instead of throwing it away, and both screens do the right thing with it:
+  `register.tsx` shows the prompt in place, `login.tsx` pushes to
+  `/register?googleUsername=1`. All of that works.
+- **The cause is one line in `app/_layout.tsx`**, a routing effect that predates MB-018:
+
+  ```ts
+  } else if (session && inAuthGroup) {
+    router.replace('/(tabs)');
+  }
+  ```
+
+  The prompt lives in the `(auth)` group, and a successful sign-in *is* a session. So the
+  effect fired on the same state change that was supposed to reveal the prompt, and
+  replaced the route out from under it. The push from `login.tsx` was overridden; the
+  in-place prompt on `register.tsx` was unmounted. **Both** entry points, **both**
+  providers.
+- **Why it survived MB-018:** the two pieces are correct in isolation and the failure only
+  appears when a real sign-in creates a real account. Nothing in the 92-test mobile suite
+  renders the root layout with a session mid-flight, and the manual check for MB-018 would
+  have been done with an account that already existed — which takes the linking path,
+  returns `isNewUser: false`, and *correctly* shows no prompt. The bug is invisible except
+  on genuinely new accounts.
+- **The evidence it was real**, from the development database after the MB-061 device
+  test: `UserId 6`, username `jgrantmoore17`, `PasswordHash` null, `AppleUserId` set. An
+  account created by Apple sign-in, carrying the placeholder username, whose owner was
+  never asked.
+- **Fix:** `AuthContext` now holds `usernameSetupPending`, set when either social sign-in
+  reports `isNewUser`, and the layout stands down while it is set. It is cleared when the
+  username is saved, when the user backs out of the prompt (they keep the account — they
+  are only declining to rename it, and leaving the flag set would strand them in the auth
+  group), and on logout.
+- **Not covered:** force-quitting while the prompt is open. The flag is in memory, so the
+  next launch goes to the app with the placeholder name. Accepted rather than fixed —
+  persisting it means another stored key and a migration path for it, and the escape
+  hatch is the same one any user has, which is changing the name later.
 
 ### MB-063 🟡 · ~~**P0**~~ · No way to reopen the consent form, which Google says is required
 **Fixed 2026-12-19, same day it was filed, on `develop` only - not deployed.**
