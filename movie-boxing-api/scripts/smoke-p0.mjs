@@ -273,6 +273,47 @@ const main = async () => {
     check('forged token claiming a seeded user is rejected', r.status === 401, `${r.status} ${r.text.slice(0, 60)}`);
     check('forged token did NOT return a session', !r.json?.accessToken, r.json?.accessToken ? 'TOKEN ISSUED' : 'no token issued');
 
+    // MB-061. The Apple endpoint has the same shape of hazard as the Google
+    // one and therefore gets the same probes. A correctly signed Apple token
+    // proves Apple issued it, not that Apple issued it to THIS app, so the
+    // forged-token case below is the one that matters: it is structurally a
+    // real Apple token, claiming a seeded user, and it must not buy a session.
+    console.log('\n--- MB-061 Apple token verification ---');
+    r = await req('/auth/apple', { method: 'POST', body: {} });
+    check('missing Apple identity token is rejected', r.status === 400, `${r.status} ${r.text.slice(0, 60)}`);
+
+    r = await req('/auth/apple', { method: 'POST', body: { identityToken: 'not-a-jwt' } });
+    check('malformed Apple token is rejected with 401', r.status === 401, `${r.status} ${r.text.slice(0, 60)}`);
+
+    const forgedApple = [
+        b64({ alg: 'RS256', kid: 'nope', typ: 'JWT' }),
+        b64({
+            iss: 'https://appleid.apple.com',
+            aud: 'com.someone.else',
+            sub: '001234.forged.0001', email: 'admin@seed.test', email_verified: 'true',
+            exp: Math.floor(Date.now() / 1000) + 3600,
+        }),
+        'ZmFrZXNpZ25hdHVyZQ',
+    ].join('.');
+    r = await req('/auth/apple', { method: 'POST', body: { identityToken: forgedApple } });
+    check('forged Apple token claiming a seeded user is rejected', r.status === 401, `${r.status} ${r.text.slice(0, 60)}`);
+    check('forged Apple token did NOT return a session', !r.json?.accessToken, r.json?.accessToken ? 'TOKEN ISSUED' : 'no token issued');
+
+    // The audience is the boundary (MB-047). A token with the right issuer but
+    // another app's bundle id must fail even before the signature is weighed.
+    const wrongAudience = [
+        b64({ alg: 'RS256', kid: 'nope', typ: 'JWT' }),
+        b64({
+            iss: 'https://appleid.apple.com',
+            aud: 'com.grantmoore.someotherapp',
+            sub: '001234.forged.0002',
+            exp: Math.floor(Date.now() / 1000) + 3600,
+        }),
+        'ZmFrZXNpZ25hdHVyZQ',
+    ].join('.');
+    r = await req('/auth/apple', { method: 'POST', body: { identityToken: wrongAudience } });
+    check('Apple token for another bundle id is rejected', r.status === 401, `${r.status} ${r.text.slice(0, 60)}`);
+
     console.log('\n--- MB-008 admin-only endpoints ---');
     r = await req('/movies/test-profane?text=hello');
     check('admin endpoint rejects anonymous', r.status === 401, `${r.status}`);

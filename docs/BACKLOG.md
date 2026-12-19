@@ -258,7 +258,9 @@ cleanup and polish. Effort: S ≤ ½ day, M ≈ 1–2 days, L ≥ 3 days.
 > and verified in all three geographies, so it is 🟡 rather than open - it needs a deploy
 > like everything else on `develop`, not more work.
 >
-> **Four blockers: MB-056, MB-061, MB-062, UI-008.**
+> **Four blockers: MB-056, MB-061, MB-062, UI-008.** MB-061 is built as of 2026-12-19 but
+> stays ◐ until a real Apple sign-in has been performed and the capability is enabled on
+> the App ID - see the item.
 
 Status markers:
 
@@ -289,7 +291,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-047 ✅ | P0 | Security | API | Google ID tokens accepted from any OAuth client (account takeover) | S |
 | MB-049 ✅ | ~~P2~~ **P0** | Security | API | `login` resolved email OR username and trusted `rows[0]` (was still exploitable) | S |
 | MB-056 | ~~P2~~ **P0** | Release | Mobile+API | No minimum-version gate. **One-way door**: it only works if it is already in the build being gated | M |
-| MB-061 | **P0** | Release | Mobile | No Sign in with Apple, while Google sign-in ships - App Review guideline 4.8 | M |
+| MB-061 ◐ | **P0** | Release | Mobile+API | Sign in with Apple - **built 2026-12-19**, refusal paths verified. Needs a real sign-in, the .p8 for revocation, and the capability on the App ID | M |
 | MB-062 | **P0** | Release | API+Infra | The first public build needs `develop` in production, and migration 004 applied **first** | S |
 | MB-063 🟡 | ~~**P0**~~ | Release | Mobile | No way to reopen the consent form - **fixed same day**. "Privacy Options" row on the settings screen, shown only where UMP says REQUIRED | S |
 | MB-009 ✅ | P1 | Data integrity | API | Trade accept didn't re-verify ownership; auto-decline crossed leagues | M |
@@ -1091,7 +1093,71 @@ Items marked *needs verification* depend on runtime state or the live DB schema,
 - **Why P3:** purely visual, on a TestFlight build with a handful of friends on it. Worth doing
   before any public release, since this is the first thing a new user sees on the home tab.
 
-### MB-061 · **P0** · No Sign in with Apple, while Google sign-in ships
+### MB-061 ◐ · **P0** · No Sign in with Apple, while Google sign-in ships
+**Built 2026-12-19, on `develop` only - not deployed. ◐ not 🟡: the code is done and the
+refusal paths are verified, but a real end-to-end sign-in has not been performed, and two
+steps outside this repository are outstanding. Both are listed at the end.**
+- **Option 1 taken** - Apple added alongside Google, not Google dropped.
+- **API: `POST /api/auth/apple`.** Same response contract as `sync-google`, so the client
+  treats the two identically and MB-018's new-user username prompt works for both.
+  Verification is `jose` against Apple's JWKS, pinning `iss` to `https://appleid.apple.com`
+  and `aud` to `APPLE_CLIENT_IDS`. **Fails closed with 503 when that list is empty**, as
+  the Google path does, because MB-047 is this exact bug one provider over: a valid
+  signature proves Apple issued the token, not that Apple issued it to *this* app.
+- **The account key is Apple's `sub`, not the email** (migration `005`, new
+  `Users."AppleUserId"` with a partial unique index). This is the one real departure from
+  the Google path and it is deliberate: "Hide My Email" issues a per-app relay address,
+  and the email claim is **absent from the token on every sign-in after the first**.
+  Matching on email would work right up until either of those bit, and then handed the
+  user a second, empty account. Email is still used once, to **link** an Apple sign-in to
+  an existing account under a verified address.
+- **The name is captured at creation or never.** Apple sends it to the client on first
+  authorization only - never in the token, never again - so it is posted with the sign-in
+  and written only when the row is created. An existing account's display name is not
+  something an unauthenticated request gets to rewrite.
+- **Revocation on account deletion is implemented** (Apple requires it): the authorization
+  code is exchanged for a refresh token at first sign-in and stored in
+  `Users."AppleRefreshToken"`, and `DELETE /api/user` revokes it. Three deliberate
+  properties: it runs **after** the commit, it **cannot fail the deletion** (an
+  unreachable Apple means a closed account and a loud log line, not a 500 telling someone
+  their deletion failed when it did not), and deletion **clears `AppleUserId`** - leaving
+  it would let the same Apple account sign straight back into the tombstone.
+- **Mobile:** `expo-apple-authentication`, `usesAppleSignIn: true`, and the
+  `com.apple.developer.applesignin` entitlement confirmed in the prebuilt
+  `MovieBoxing.entitlements` rather than assumed. The button is **Apple's own component**,
+  not a lookalike - Apple specifies the mark and wording and a hand-rolled copy is itself
+  a rejection - and sits **above** Google, since 4.8 wants the privacy-preserving option
+  at least as prominent. It is drawn from `AppleAuthentication.isAvailableAsync()`, so it
+  is absent on Android and on iOS before 13 rather than present and broken.
+- **Verified:** API tests 70 → **82** (12 new). They cover the audience parsing that *is*
+  the security boundary and Apple's stringly-typed booleans - `email_verified` arrives as
+  the **string** `"true"` in some flows, so a plain truthiness check reads `"false"` as
+  true, and that is the claim the email-linking path trusts. Smoke 160 → **165**: a
+  missing token is 400, a malformed one 401, and a structurally valid token claiming
+  `admin@seed.test` but signed by the wrong key, or carrying another app's bundle id, is
+  401 **and issues no session**. Migration `005` applied to the development database and
+  checked structurally. The one smoke failure is MB-022's date assertion, which is
+  data-dependent by construction and unrelated.
+- **On the simulator:** the button renders, and tapping it hands off to iOS's own Sign in
+  with Apple flow - which proves the entitlement and native module are wired, since
+  nothing else produces that system sheet. The simulator is not signed in to an Apple
+  Account, so the flow stops there; the failure path was improved as a result, because the
+  first version said only "Could not finish signing in with Apple" and left the user with
+  nothing to act on.
+- **NOT verified, and both need Grant:**
+  1. **A real end-to-end sign-in.** Needs an Apple Account signed in on the simulator or a
+     device. Everything up to Apple's sheet is exercised; nothing past it is.
+  2. **The exchange and revocation have never run.** They need `APPLE_TEAM_ID`,
+     `APPLE_KEY_ID` and `APPLE_PRIVATE_KEY` (a .p8 from the developer portal). Without
+     them sign-in works normally and deletion logs that revocation was skipped - so this
+     is latent rather than broken, but it is the half Apple asks for and it is unproven.
+- **Also outside this repo:** the **Sign in with Apple capability must be enabled on the
+  App ID** in the Apple developer portal. A simulator Debug build does not enforce the
+  entitlement; a TestFlight build does, and will fail to install or be rejected without
+  it. Same shape as MB-024's AdMob message: the code is ready and the console is not.
+- **Deploy order now has two migrations, not one.** MB-062 says apply `004` before merging
+  `develop`; it is `004` **and** `005`.
+
 
 - **Filed 2026-12-17**, reviewing both backlogs for what blocks the first App Store
   submission. **It was in neither file**, and that is the interesting part: both are

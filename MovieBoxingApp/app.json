@@ -17,6 +17,7 @@
       },
       "supportsTablet": true,
       "jsEngine": "hermes",
+      "usesAppleSignIn": true,
       "bundleIdentifier": "com.grantmoore.movieboxing",
       "associatedDomains": [
         "applinks:movieboxing.com"

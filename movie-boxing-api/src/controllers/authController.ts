@@ -21,6 +21,40 @@ import {
     RESET_CODE_TTL_MS,
     MAX_RESET_ATTEMPTS,
 } from '../utils/passwordReset.js';
+import {
+    appleAudiences,
+    exchangeAppleAuthorizationCode,
+    isAppleServerConfigured,
+    primaryAppleClientId,
+    verifyAppleIdentityToken,
+} from '../utils/appleAuth.js';
+
+/**
+ * Build a free username from a seed, matching register's rules (letters,
+ * numbers and underscores, 3-50 characters) and appending a number until it is
+ * not taken.
+ *
+ * Extracted from syncGoogleUser when MB-061 added a second social sign-in that
+ * needed exactly the same thing. The Apple case is why the seed is a seed
+ * rather than an email: a user who picks "Hide My Email" gives us a relay
+ * address, and one who has signed in before gives us no address at all, so
+ * there is not always an email prefix to work from.
+ */
+async function deriveUniqueUsername(seed: string): Promise<string> {
+    let base = seed.toLowerCase().replace(/[^a-z0-9_]/g, '_').slice(0, 40);
+    if (base.length < 3) base = (base + '_user').slice(0, 40);
+
+    for (let suffix = 0; suffix < 50; suffix++) {
+        const candidate = suffix === 0 ? base : `${base}${suffix}`;
+        const { rows: taken } = await pool.query(
+            `SELECT 1 FROM "Users" WHERE "Username" = $1`,
+            [candidate]
+        );
+        if (taken.length === 0) return candidate;
+    }
+
+    return `${base.slice(0, 30)}_${crypto.randomInt(100000, 1000000)}`;
+}
 
 /**
  * The Google OAuth client ids this API will accept ID tokens for.
@@ -852,26 +886,9 @@ export const syncGoogleUser = async (req: Request, res: Response) => {
         } else {
             isNewUser = true;
 
-            // Derive a placeholder username from the email prefix, matching register's rules
-            // (letters, numbers, underscores; 3-50 chars), then append a number until it's free.
-            let base = email.split('@')[0].toLowerCase().replace(/[^a-z0-9_]/g, '_').slice(0, 40);
-            if (base.length < 3) base = (base + '_user').slice(0, 40);
-
-            let placeholderUsername: string | null = null;
-            for (let suffix = 0; suffix < 50; suffix++) {
-                const candidate = suffix === 0 ? base : `${base}${suffix}`;
-                const { rows: taken } = await pool.query(
-                    `SELECT 1 FROM "Users" WHERE "Username" = $1`,
-                    [candidate]
-                );
-                if (taken.length === 0) {
-                    placeholderUsername = candidate;
-                    break;
-                }
-            }
-            if (!placeholderUsername) {
-                placeholderUsername = `${base.slice(0, 30)}_${crypto.randomInt(100000, 1000000)}`;
-            }
+            // Derive a placeholder username from the email prefix. Shared with
+            // the Apple path since MB-061; see deriveUniqueUsername.
+            const placeholderUsername = await deriveUniqueUsername(email.split('@')[0]);
             const insertQuery = `
                 INSERT INTO "Users" ("Email", "DisplayName", "Username", "JoinDate", "PasswordHash", "IsVerified") 
                 VALUES ($1, $2, $3, NOW(), NULL, TRUE) 
@@ -901,6 +918,155 @@ export const syncGoogleUser = async (req: Request, res: Response) => {
     } catch (err) {
         console.error('Google sync failed:', err);
         return res.status(500).json({ message: "Google Sync failed." });
+    }
+};
+
+/**
+ * POST /api/auth/apple — Sign in with Apple (MB-061).
+ *
+ * Mirrors syncGoogleUser's contract exactly, so the client's two social
+ * buttons behave the same and register.tsx's `isNewUser` prompt works for
+ * both. What differs is how the account is found, and it differs for reasons
+ * worth stating:
+ *
+ * - **The key is Apple's `sub`, not the email.** "Hide My Email" issues a
+ *   per-app relay address, and the email claim is absent from the identity
+ *   token on every sign-in after the first. Matching on email would work until
+ *   either of those bit, and then hand the user a second, empty account.
+ * - **Email links, once.** If the token carries a verified address that an
+ *   account already uses, the Apple id is attached to that account rather than
+ *   a duplicate being created. Apple verifies the address, so this is the same
+ *   trust the Google path already extends.
+ * - **The name arrives once, from the client, and only on first
+ *   authorization.** It is not in the token and Apple never sends it again, so
+ *   it is persisted at creation and ignored afterwards — an existing account's
+ *   display name is not something an unauthenticated request gets to rewrite.
+ */
+export const syncAppleUser = async (req: Request, res: Response) => {
+    const { identityToken, authorizationCode, fullName } = req.body;
+
+    if (!identityToken) {
+        return res.status(400).json({ message: "Apple identity token is required." });
+    }
+
+    // Fail closed, exactly as the Google path does (MB-047). Verifying with no
+    // audience would accept a token issued to any other Apple app.
+    if (appleAudiences.length === 0) {
+        console.error('CRITICAL: refusing Apple sign-in, no client ids configured.');
+        return res.status(503).json({ message: "Sign in with Apple is not configured on this server." });
+    }
+
+    let identity;
+    try {
+        identity = await verifyAppleIdentityToken(identityToken);
+    } catch (err: any) {
+        console.warn(`Apple token rejected: ${err?.message}`);
+        return res.status(401).json({ message: "Invalid Apple token." });
+    }
+
+    try {
+        const email = identity.email ? identity.email.toLowerCase() : null;
+
+        // 1. The account key.
+        const byApple = await pool.query(
+            `SELECT * FROM "Users" WHERE "AppleUserId" = $1`,
+            [identity.sub]
+        );
+
+        let user = byApple.rows[0];
+        let isNewUser = false;
+
+        // 2. First time with Apple. Either this person already has an account
+        //    under a verified address, or they are new.
+        if (!user && email && identity.emailVerified) {
+            const byEmail = await pool.query(
+                `UPDATE "Users" SET "AppleUserId" = $1 WHERE "Email" = $2 AND "AppleUserId" IS NULL RETURNING *`,
+                [identity.sub, email]
+            );
+            user = byEmail.rows[0];
+        }
+
+        // 3. Still nothing: create them.
+        if (!user) {
+            isNewUser = true;
+
+            // A relay address is a real, deliverable address, so it is stored
+            // as the account's email like any other. What it is not is a good
+            // username, so the seed falls back to the Apple id when the local
+            // part is machine-generated or missing entirely.
+            const seed = email && !identity.isPrivateEmail
+                ? email.split('@')[0]
+                : `fighter_${identity.sub.replace(/[^a-zA-Z0-9]/g, '').slice(0, 12)}`;
+            const placeholderUsername = await deriveUniqueUsername(seed);
+
+            // Apple sends the name to the CLIENT on first authorization only,
+            // never in the token, so this is the one chance to keep it.
+            const givenName = typeof fullName?.givenName === 'string' ? fullName.givenName.trim() : '';
+            const familyName = typeof fullName?.familyName === 'string' ? fullName.familyName.trim() : '';
+            const displayName = [givenName, familyName].filter(Boolean).join(' ').slice(0, 100) || 'Apple User';
+
+            // An account with no email at all would be unreachable and
+            // unrecoverable, and the column is NOT NULL. Apple always sends
+            // one on first authorization, so reaching here without one means
+            // something is wrong rather than merely unusual.
+            if (!email) {
+                console.warn(`Apple sign-in for new user ${identity.sub} carried no email.`);
+                return res.status(400).json({
+                    message: "Apple did not share an email address. Please try again, or sign up with an email address.",
+                });
+            }
+
+            const insertRes = await pool.query(
+                `INSERT INTO "Users" ("Email", "DisplayName", "Username", "JoinDate", "PasswordHash", "IsVerified", "AppleUserId")
+                 VALUES ($1, $2, $3, NOW(), NULL, TRUE, $4)
+                 RETURNING *;`,
+                [email, displayName, placeholderUsername, identity.sub]
+            );
+            user = insertRes.rows[0];
+        }
+
+        const userId = user.UserId || user.userid;
+
+        // 4. Keep the refresh token so the account can be revoked at Apple's
+        //    end when it is deleted, which Apple requires. Best effort by
+        //    design: a failure here must not cost the user their sign-in, so
+        //    it is logged and stepped over. The consequence of missing it is
+        //    recorded in MB-064.
+        if (authorizationCode && isAppleServerConfigured()) {
+            try {
+                const appleRefreshToken = await exchangeAppleAuthorizationCode(
+                    authorizationCode,
+                    primaryAppleClientId(),
+                );
+                if (appleRefreshToken) {
+                    await pool.query(
+                        `UPDATE "Users" SET "AppleRefreshToken" = $1 WHERE "UserId" = $2`,
+                        [appleRefreshToken, userId]
+                    );
+                }
+            } catch (exchangeErr: any) {
+                console.warn(`Apple code exchange failed for user ${userId}: ${exchangeErr?.message}`);
+            }
+        }
+
+        const accessToken = jwt.sign({ userId, name: user.DisplayName }, process.env.JWT_SECRET!, { expiresIn: '15m' });
+        const refreshToken = crypto.randomBytes(40).toString('hex');
+        const expiresAt = new Date();
+        expiresAt.setDate(expiresAt.getDate() + 30);
+        await pool.query(`INSERT INTO "RefreshTokens" ("UserId", "Token", "ExpiresAt") VALUES ($1, $2, $3)`, [userId, refreshToken, expiresAt]);
+
+        return res.status(200).json({
+            accessToken,
+            refreshToken,
+            userId: userId.toString(),
+            displayName: user.DisplayName,
+            email: user.Email,
+            username: user.Username,
+            isNewUser,
+        });
+    } catch (err) {
+        console.error('Apple sync failed:', err);
+        return res.status(500).json({ message: "Apple Sign-In failed." });
     }
 };
 

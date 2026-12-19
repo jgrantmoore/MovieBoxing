@@ -3,6 +3,7 @@ import { pool } from '../config/db.js';
 import * as bcrypt from 'bcrypt';
 import crypto from 'crypto';
 import { isProfane, validateUsername, findIdentityConflict } from '../utils/helpers.js';
+import { isAppleServerConfigured, primaryAppleClientId, revokeAppleToken } from '../utils/appleAuth.js';
 
 /**
  * Fetch the top 5 movies owned by a user across all active leagues.
@@ -412,7 +413,7 @@ export const deleteUser = async (req: Request, res: Response) => {
 
     try {
         const { rows } = await client.query(
-            'SELECT "PasswordHash" FROM "Users" WHERE "UserId" = $1',
+            'SELECT "PasswordHash", "AppleRefreshToken" FROM "Users" WHERE "UserId" = $1',
             [userId]
         );
         if (rows.length === 0) {
@@ -420,6 +421,8 @@ export const deleteUser = async (req: Request, res: Response) => {
         }
 
         const passwordHash = rows[0].PasswordHash ?? rows[0].passwordhash;
+        // MB-061. Captured before the row is anonymized, used after the commit.
+        const appleRefreshToken: string | null = rows[0].AppleRefreshToken ?? rows[0].applerefreshtoken ?? null;
 
         // Re-authenticate, exactly as the profile update does (MB-014). An
         // account that only ever signed in with Google has no password to
@@ -460,7 +463,15 @@ export const deleteUser = async (req: Request, res: Response) => {
                     "Username" = $3,
                     "DisplayName" = 'Former Player',
                     "PasswordHash" = NULL,
-                    "IsVerified" = false
+                    "IsVerified" = false,
+                    -- MB-061. Both must go. Leaving "AppleUserId" behind would
+                    -- let the same Apple account sign straight back into the
+                    -- tombstone, since that column is how the Apple path finds
+                    -- a user; cleared, a later sign-in correctly starts a new
+                    -- account. The refresh token is read above, before this
+                    -- runs, so it can still be revoked at Apple's end.
+                    "AppleUserId" = NULL,
+                    "AppleRefreshToken" = NULL
               WHERE "UserId" = $1`,
             [userId, placeholderEmail, placeholderUsername]
         );
@@ -480,6 +491,31 @@ export const deleteUser = async (req: Request, res: Response) => {
         inTransaction = false;
 
         console.log(`Account closed: UserId ${userId} anonymized as ${placeholderUsername}`);
+
+        // MB-061. Apple requires an app offering Sign in with Apple to revoke
+        // the token when the account is deleted.
+        //
+        // Deliberately AFTER the commit, and deliberately unable to fail the
+        // request. The user asked to close their account; the account is
+        // closed. If Apple is unreachable, or the server credentials are not
+        // configured, the right outcome is a closed account and a loud log
+        // line — not a 500 that tells someone their deletion failed when it
+        // did not, and not a rollback that resurrects it.
+        if (appleRefreshToken) {
+            if (!isAppleServerConfigured()) {
+                console.warn(
+                    `Apple revocation SKIPPED for UserId ${userId}: server credentials not configured. ` +
+                    'Set APPLE_TEAM_ID, APPLE_KEY_ID and APPLE_PRIVATE_KEY.'
+                );
+            } else {
+                try {
+                    await revokeAppleToken(appleRefreshToken, primaryAppleClientId());
+                    console.log(`Apple token revoked for closed account UserId ${userId}`);
+                } catch (revokeErr: any) {
+                    console.error(`Apple revocation FAILED for UserId ${userId}: ${revokeErr?.message}`);
+                }
+            }
+        }
 
         return res.status(200).json({
             message: 'Your account is closed. Your teams stay in their leagues under a former-player name so the other players keep their season.',

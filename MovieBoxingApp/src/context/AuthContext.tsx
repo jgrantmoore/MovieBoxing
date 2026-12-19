@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { storage } from '../utils/storage';
 import { GoogleSignin, statusCodes } from '../utils/googleAuth';
+import * as AppleAuthentication from 'expo-apple-authentication';
 import { API_BASE } from '../config';
 import { onSessionExpired } from '../utils/authEvents';
 import { registerPushTokenAsync, unregisterPushTokenAsync } from '../utils/notifications';
@@ -29,6 +30,8 @@ interface AuthContextType {
     loading: boolean;
     login: (accessToken: string, refreshToken: string, user: User) => Promise<void>;
     loginWithGoogle: () => Promise<GoogleLoginResult>;
+    loginWithApple: () => Promise<GoogleLoginResult>;
+    appleAuthAvailable: boolean;
     logout: () => Promise<void>;
 }
 
@@ -39,6 +42,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const [loading, setLoading] = useState(true);
     // Guards against two concurrent logouts (say, an event and a button).
     const loggingOut = useRef(false);
+
+    // MB-061. Sign in with Apple exists on iOS 13+ and nowhere else, so the
+    // button is drawn from what the device reports rather than from
+    // Platform.OS. On Android this stays false and no button appears, which
+    // is also why guideline 4.8 is satisfied without an Android equivalent.
+    const [appleAuthAvailable, setAppleAuthAvailable] = useState(false);
+
+    useEffect(() => {
+        let cancelled = false;
+        AppleAuthentication.isAvailableAsync()
+            .then((available) => { if (!cancelled) setAppleAuthAvailable(available); })
+            .catch(() => { if (!cancelled) setAppleAuthAvailable(false); });
+        return () => { cancelled = true; };
+    }, []);
 
     useEffect(() => {
         GoogleSignin.configure({
@@ -213,6 +230,79 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
     };
 
+    /**
+     * MB-061. Sign in with Apple, required by App Review guideline 4.8 for any
+     * app that offers a third-party login — which this one does, in the button
+     * directly above.
+     *
+     * Returns the same shape as loginWithGoogle so the screens can treat the
+     * two identically, including MB-018's new-user username prompt.
+     */
+    const loginWithApple = async (): Promise<GoogleLoginResult> => {
+        try {
+            const credential = await AppleAuthentication.signInAsync({
+                requestedScopes: [
+                    AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+                    AppleAuthentication.AppleAuthenticationScope.EMAIL,
+                ],
+            });
+
+            if (!credential.identityToken) {
+                throw new Error("No identity token received from Apple");
+            }
+
+            // `fullName` is populated on the FIRST authorization only. Apple
+            // never sends it again — not in the token, not on a later sign-in
+            // — so it goes to the API now or it is lost. The API ignores it
+            // for an account that already exists, which is what stops an
+            // unauthenticated request rewriting somebody's display name.
+            const response = await fetch(`${API_BASE}/auth/apple`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    identityToken: credential.identityToken,
+                    authorizationCode: credential.authorizationCode,
+                    fullName: credential.fullName
+                        ? {
+                            givenName: credential.fullName.givenName,
+                            familyName: credential.fullName.familyName,
+                        }
+                        : null,
+                }),
+            });
+
+            if (!response.ok) {
+                const errorData = await response.text();
+                throw new Error(errorData || "Failed to authenticate with backend");
+            }
+
+            const responseData = await response.json();
+
+            await login(responseData.accessToken, responseData.refreshToken, {
+                userId: responseData.userId,
+                displayName: responseData.displayName,
+                username: responseData.username,
+                email: responseData.email,
+            });
+
+            return {
+                isNewUser: responseData.isNewUser === true,
+                username: responseData.username ?? null,
+                cancelled: false,
+            };
+        } catch (error: any) {
+            // Apple reports a dismissed sheet as a thrown error rather than a
+            // result, so this is the normal path for "changed my mind", not a
+            // failure worth an alert.
+            if (error.code === 'ERR_REQUEST_CANCELED' || error.code === 'ERR_CANCELED') {
+                console.log("User cancelled Apple Sign-in");
+                return { isNewUser: false, username: null, cancelled: true };
+            }
+            console.error("Apple Auth Error:", error);
+            throw error;
+        }
+    };
+
     const logout = useCallback(async () => {
         if (loggingOut.current) return;
         loggingOut.current = true;
@@ -263,7 +353,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }, [logout]);
 
     return (
-        <AuthContext.Provider value={{ session, login, loginWithGoogle, logout, loading }}>
+        <AuthContext.Provider value={{ session, login, loginWithGoogle, loginWithApple, appleAuthAvailable, logout, loading }}>
             {children}
         </AuthContext.Provider>
     );

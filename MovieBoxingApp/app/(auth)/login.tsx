@@ -11,6 +11,7 @@ import {
     Image,
     ScrollView
 } from 'react-native';
+import * as AppleAuthentication from 'expo-apple-authentication';
 import { useAuth } from '../../src/context/AuthContext';
 import { API_BASE } from '../../src/config';
 import { readBody } from '../../src/api/client';
@@ -48,9 +49,10 @@ export default function Login() {
     const [showPassword, setShowPassword] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
     const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false);
+    const [isAppleSubmitting, setIsAppleSubmitting] = useState(false);
     
     // Pull the new loginWithGoogle function
-    const { login, loginWithGoogle } = useAuth(); 
+    const { login, loginWithGoogle, loginWithApple, appleAuthAvailable } = useAuth(); 
     const router = useRouter();
 
     const handleLogin = async () => {
@@ -102,6 +104,32 @@ export default function Login() {
             Alert.alert("Connection Error", "The arena is unreachable.");
         } finally {
             setIsSubmitting(false);
+        }
+    };
+
+    // MB-061. Same shape as handleGoogleLogin, including MB-018's new-user
+    // prompt: signing in with Apple creates the account if it does not exist,
+    // and it can do that from this screen just as easily as from register.
+    const handleAppleLogin = async () => {
+        setIsAppleSubmitting(true);
+        try {
+            const result = await loginWithApple();
+            if (result.isNewUser) {
+                router.push(`/register?googleUsername=1${
+                    result.username ? `&suggested=${encodeURIComponent(result.username)}` : ''
+                }`);
+            }
+        } catch {
+            // The provider has already logged the detail. The commonest real
+            // cause is a device with no Apple Account signed in, which the
+            // system reports as a generic failure, so the message says so
+            // rather than leaving the user with nothing to act on.
+            Alert.alert(
+                "Apple Sign-In Failed",
+                "Could not finish signing in with Apple. If this device is not signed in to an Apple Account, add one in Settings and try again.",
+            );
+        } finally {
+            setIsAppleSubmitting(false);
         }
     };
 
@@ -215,10 +243,42 @@ export default function Login() {
                             <View className="flex-1 h-[1px] bg-neutral-800" />
                         </View>
 
+                        {/* MB-061. Sign in with Apple, above Google because
+                            guideline 4.8 wants the privacy-preserving option
+                            at least as prominent as the third-party one.
+
+                            This is Apple's own button component rather than
+                            one styled to match the rest of the screen, and
+                            deliberately: Apple specifies the mark, the
+                            wording and the proportions, and a hand-rolled
+                            lookalike is a rejection in itself. The corner
+                            radius is set to match the Google button below so
+                            the pair still reads as one group.
+
+                            Hidden where the device cannot do it — Android,
+                            and iOS before 13 — rather than shown and failing. */}
+                        {appleAuthAvailable && (
+                            <View className="mb-3">
+                                {isAppleSubmitting ? (
+                                    <View className="bg-black border border-neutral-800 py-4 rounded-2xl items-center justify-center" style={{ height: 52 }}>
+                                        <ActivityIndicator color="white" />
+                                    </View>
+                                ) : (
+                                    <AppleAuthentication.AppleAuthenticationButton
+                                        buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN}
+                                        buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
+                                        cornerRadius={16}
+                                        style={{ width: '100%', height: 52 }}
+                                        onPress={handleAppleLogin}
+                                    />
+                                )}
+                            </View>
+                        )}
+
                         {/* Google Login Button */}
                         <TouchableOpacity
                             onPress={handleGoogleLogin}
-                            disabled={isSubmitting || isGoogleSubmitting}
+                            disabled={isSubmitting || isGoogleSubmitting || isAppleSubmitting}
                             activeOpacity={0.7}
                             className="bg-black border border-neutral-800 py-4 rounded-2xl flex-row items-center justify-center"
                         >

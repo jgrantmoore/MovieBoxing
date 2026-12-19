@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { login, register, syncGoogleUser, checkUsername, logout, refresh, verifyEmail, resendCode, forgotPassword, resetPassword } from '../controllers/authController.js';
+import { login, register, syncGoogleUser, syncAppleUser, checkUsername, logout, refresh, verifyEmail, resendCode, forgotPassword, resetPassword } from '../controllers/authController.js';
 
 
 const router = Router();
@@ -13,6 +13,8 @@ router.post('/login', login);
 router.post('/register', register);
 // POST /api/auth/sync-google
 router.post('/sync-google', syncGoogleUser);
+// POST /api/auth/apple — MB-061, Sign in with Apple
+router.post('/apple', syncAppleUser);
 // POST /api/auth/check-username
 router.post('/check-username', checkUsername);
 // POST /api/auth/logout

@@ -64,6 +64,7 @@ app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
 app.use('/api/auth/verify-email', authLimiter);
 app.use('/api/auth/sync-google', authLimiter);
+app.use('/api/auth/apple', authLimiter);
 app.use('/api/auth/resend-code', emailLimiter);
 // MB-059. forgot-password sends mail, so it takes the email budget - and it is
 // the one unauthenticated endpoint that will send to an address the caller

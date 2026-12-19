@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { useRouter, Stack, useLocalSearchParams } from 'expo-router';
 import { ChevronRight, AlertCircle, Check, Eye, EyeOff, User, Mail, Lock, ShieldCheck, RefreshCw } from 'lucide-react-native';
+import * as AppleAuthentication from 'expo-apple-authentication';
 import { useAuth } from '../../src/context/AuthContext';
 import { putRequest, readBody } from '../../src/api/client';
 import { API_BASE } from '../../src/config';
@@ -32,7 +33,7 @@ export const HeaderLogo = () => (
 
 export default function Register() {
     const router = useRouter();
-    const { login, loginWithGoogle } = useAuth();
+    const { login, loginWithGoogle, loginWithApple, appleAuthAvailable } = useAuth();
 
     // MB-016. Login sends unverified accounts here with ?verifyUserId=<id>.
     // Without it this screen's verify step was reachable only in the moments
@@ -69,6 +70,7 @@ export default function Register() {
 
     const [loading, setLoading] = useState(false);
     const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false);
+    const [isAppleSubmitting, setIsAppleSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [ageVerified, setAgeVerified] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
@@ -243,6 +245,38 @@ export default function Register() {
             Alert.alert("Google Registration Failed", "Could not connect to Google services.");
         } finally {
             setIsGoogleSubmitting(false);
+        }
+    };
+
+    // MB-061. The Apple twin of handleGoogleLogin. It reuses
+    // needsGoogleUsername rather than adding a second flag: the prompt is
+    // about a placeholder username from a social sign-up, and both paths
+    // produce exactly that.
+    const handleAppleLogin = async () => {
+        setIsAppleSubmitting(true);
+        setError(null);
+        try {
+            const result = await loginWithApple();
+
+            if (result.cancelled) return;
+
+            if (result.isNewUser) {
+                if (result.username) {
+                    setFormData(prev => ({ ...prev, username: result.username as string }));
+                }
+                setNeedsGoogleUsername(true);
+            }
+        } catch {
+            // The provider has already logged the detail. The commonest real
+            // cause is a device with no Apple Account signed in, which the
+            // system reports as a generic failure, so the message says so
+            // rather than leaving the user with nothing to act on.
+            Alert.alert(
+                "Apple Sign-In Failed",
+                "Could not finish signing in with Apple. If this device is not signed in to an Apple Account, add one in Settings and try again.",
+            );
+        } finally {
+            setIsAppleSubmitting(false);
         }
     };
 
@@ -497,9 +531,32 @@ export default function Register() {
                                 <View className="flex-1 h-[1px] bg-neutral-800" />
                             </View>
 
+                            {/* MB-061. Apple above Google: guideline 4.8
+                                wants the privacy-preserving option at least
+                                as prominent. Apple's own button component,
+                                because they specify the mark and wording and
+                                a lookalike is itself a rejection. */}
+                            {appleAuthAvailable && (
+                                <View className="mb-3">
+                                    {isAppleSubmitting ? (
+                                        <View className="bg-black border border-neutral-800 py-4 rounded-2xl items-center justify-center" style={{ height: 52 }}>
+                                            <ActivityIndicator color="white" />
+                                        </View>
+                                    ) : (
+                                        <AppleAuthentication.AppleAuthenticationButton
+                                            buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_UP}
+                                            buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
+                                            cornerRadius={16}
+                                            style={{ width: '100%', height: 52 }}
+                                            onPress={handleAppleLogin}
+                                        />
+                                    )}
+                                </View>
+                            )}
+
                             <TouchableOpacity
                                 onPress={handleGoogleLogin}
-                                disabled={loading || isGoogleSubmitting}
+                                disabled={loading || isGoogleSubmitting || isAppleSubmitting}
                                 className="bg-black border border-neutral-800 py-4 rounded-2xl flex-row items-center justify-center"
                             >
                                 {isGoogleSubmitting ? <ActivityIndicator color="white" /> : (
