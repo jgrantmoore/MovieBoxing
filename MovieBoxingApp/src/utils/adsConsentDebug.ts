@@ -26,6 +26,21 @@
 import { AdsConsentDebugGeography, type AdsConsentInfoOptions } from 'react-native-google-mobile-ads';
 
 /**
+ * Read an EXPO_PUBLIC_* value as a string, whatever `process.env` is typed as.
+ *
+ * This is not belt and braces, it is a CI fix. Expo generates `expo-env.d.ts`
+ * to type these, and that file is **gitignored** — so `tsc` locally sees
+ * `string | undefined` and `tsc` in CI sees `any`. Code that leans on the
+ * local typing compiles on this machine and fails the Mobile job, which is
+ * exactly what happened to the first version of this file:
+ * `.map((id) => id.trim())` over an `any` is an implicitly-typed parameter.
+ */
+function env(name: string): string {
+    const value = (process.env as Record<string, string | undefined>)[name];
+    return typeof value === 'string' ? value : '';
+}
+
+/**
  * `NOT_EEA` is deliberately absent: the SDK deprecates it in favour of
  * `OTHER`, which means the same thing.
  */
@@ -38,11 +53,11 @@ const GEOGRAPHIES: Record<string, AdsConsentDebugGeography> = {
 
 /** True when a debug geography has been asked for and is allowed to apply. */
 export const UMP_DEBUG_ACTIVE: boolean =
-  __DEV__ && !!process.env.EXPO_PUBLIC_UMP_DEBUG_GEOGRAPHY;
+  __DEV__ && env('EXPO_PUBLIC_UMP_DEBUG_GEOGRAPHY') !== '';
 
 /** True when the stored consent choice should be cleared before gathering. */
 export const UMP_DEBUG_RESET: boolean =
-  __DEV__ && process.env.EXPO_PUBLIC_UMP_RESET === 'true';
+  __DEV__ && env('EXPO_PUBLIC_UMP_RESET') === 'true';
 
 /**
  * Options for `AdsConsent.gatherConsent`. Empty in a release build, and empty
@@ -52,7 +67,7 @@ export const UMP_DEBUG_RESET: boolean =
 export function umpDebugOptions(): AdsConsentInfoOptions {
   if (!UMP_DEBUG_ACTIVE) return {};
 
-  const name = (process.env.EXPO_PUBLIC_UMP_DEBUG_GEOGRAPHY ?? '').trim().toUpperCase();
+  const name = env('EXPO_PUBLIC_UMP_DEBUG_GEOGRAPHY').trim().toUpperCase();
   const debugGeography = GEOGRAPHIES[name];
 
   if (debugGeography === undefined) {
@@ -63,9 +78,9 @@ export function umpDebugOptions(): AdsConsentInfoOptions {
     return {};
   }
 
-  const testDeviceIdentifiers = (process.env.EXPO_PUBLIC_UMP_TEST_DEVICE_IDS ?? '')
+  const testDeviceIdentifiers = env('EXPO_PUBLIC_UMP_TEST_DEVICE_IDS')
     .split(',')
-    .map((id) => id.trim())
+    .map((id: string) => id.trim())
     .filter(Boolean);
 
   console.log(

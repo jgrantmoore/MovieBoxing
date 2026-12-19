@@ -69,6 +69,19 @@ never is.**
   ```
 
   Takes a few minutes cold, and is the only check that exercises codegen end to end.
+- **`npx tsc --noEmit` passing locally does NOT mean the Mobile CI job passes.**
+  `MovieBoxingApp/expo-env.d.ts` is **gitignored**, and it is what types
+  `process.env.EXPO_PUBLIC_*`. Locally those read as `string | undefined`; in CI, where
+  the file does not exist, they read as `any` — so `.map(x => ...)` over a value derived
+  from one is an implicitly-typed parameter and `tsc` fails with TS7006 in CI only. This
+  broke the build on 2026-12-19. Read env vars through a helper that returns `string`
+  rather than touching `process.env` inline, and to check a change the way CI will:
+
+  ```bash
+  cd MovieBoxingApp
+  mv expo-env.d.ts /tmp/ && npx tsc --noEmit; mv /tmp/expo-env.d.ts .
+  ```
+
 - **Read `ios/.../MovieBoxing.app/Info.plist`, not `app.json`, for what iOS actually gets.**
   Expo's prebuild does not pass every key through unchanged. `orientation: "portrait"`
   becomes portrait-only on iPhone but **all four orientations** in
