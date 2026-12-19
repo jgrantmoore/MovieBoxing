@@ -1152,6 +1152,17 @@ steps outside this repository are outstanding. Both are listed at the end.**
      `APPLE_KEY_ID` and `APPLE_PRIVATE_KEY` (a .p8 from the developer portal). Without
      them sign-in works normally and deletion logs that revocation was skipped - so this
      is latent rather than broken, but it is the half Apple asks for and it is unproven.
+
+     **It has a concrete user-visible cost, found on 2026-12-19 while setting up a test.**
+     Apple sends the email claim on **first authorization only**. Delete an account here
+     without telling Apple, and Apple still considers the app authorized: the next
+     sign-in carries no email, matches no `AppleUserId`, and cannot create an account.
+     The user is locked out of Apple sign-in entirely, and the only way back is to open
+     **Settings › their name › Sign in with Apple › MovieBoxing › Stop Using Apple
+     Account**. The error message used to say "please try again", which is advice that
+     can never work - every retry takes the same branch - and now says that. This is not
+     a hypothetical: it is what revocation exists to prevent, and it is reachable today
+     by any user who deletes their account.
 - **Also outside this repo:** the **Sign in with Apple capability must be enabled on the
   App ID** in the Apple developer portal. A simulator Debug build does not enforce the
   entitlement; a TestFlight build does, and will fail to install or be rejected without

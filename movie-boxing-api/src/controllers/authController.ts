@@ -1006,13 +1006,30 @@ export const syncAppleUser = async (req: Request, res: Response) => {
             const displayName = [givenName, familyName].filter(Boolean).join(' ').slice(0, 100) || 'Apple User';
 
             // An account with no email at all would be unreachable and
-            // unrecoverable, and the column is NOT NULL. Apple always sends
-            // one on first authorization, so reaching here without one means
-            // something is wrong rather than merely unusual.
+            // unrecoverable, and the column is NOT NULL.
+            //
+            // Apple sends the email on FIRST authorization only. So this is
+            // reached by one specific, reproducible case: the account existed
+            // here, was deleted, and Apple was never told - which is exactly
+            // what happens while the revocation credentials are unset
+            // (MB-061). Apple still considers the app authorized, sends no
+            // email, and the user cannot sign up again.
+            //
+            // The old message here said "please try again", which is advice
+            // that cannot work: every retry takes this same branch. The way
+            // out is to revoke the app on the device, which makes the next
+            // sign-in a first authorization again.
             if (!email) {
-                console.warn(`Apple sign-in for new user ${identity.sub} carried no email.`);
+                console.warn(
+                    `Apple sign-in for unknown user ${identity.sub} carried no email. ` +
+                    `Apple still has this app authorized for an account that no longer exists here.`,
+                );
                 return res.status(400).json({
-                    message: "Apple did not share an email address. Please try again, or sign up with an email address.",
+                    message:
+                        "Apple only shares your email the first time you sign in. " +
+                        "To start again, open Settings > your name > Sign in with Apple > " +
+                        "MovieBoxing, choose Stop Using Apple Account, then sign in again. " +
+                        "Or create an account with an email address.",
                 });
             }
 
