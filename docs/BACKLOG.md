@@ -258,9 +258,11 @@ cleanup and polish. Effort: S ≤ ½ day, M ≈ 1–2 days, L ≥ 3 days.
 > and verified in all three geographies, so it is 🟡 rather than open - it needs a deploy
 > like everything else on `develop`, not more work.
 >
-> **Four blockers: MB-056, MB-061, MB-062, UI-008.** MB-061 is built as of 2026-12-19 but
-> stays ◐ until a real Apple sign-in has been performed and the capability is enabled on
-> the App ID - see the item.
+> **Four blockers: MB-056, MB-061, MB-062, UI-008.** MB-061 works end to end on a device
+> as of 2026-12-19 and is 🟡. It stays on this list for one remaining reason, which is
+> not the sign-in: **Apple requires an app offering Sign in with Apple to revoke the token
+> when the account is deleted**, and that is implemented but unconfigured - it needs the
+> .p8 credentials. Everything else about MB-061 is done.
 
 Status markers:
 
@@ -291,10 +293,10 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-047 ✅ | P0 | Security | API | Google ID tokens accepted from any OAuth client (account takeover) | S |
 | MB-049 ✅ | ~~P2~~ **P0** | Security | API | `login` resolved email OR username and trusted `rows[0]` (was still exploitable) | S |
 | MB-056 | ~~P2~~ **P0** | Release | Mobile+API | No minimum-version gate. **One-way door**: it only works if it is already in the build being gated | M |
-| MB-061 ◐ | **P0** | Release | Mobile+API | Sign in with Apple - **built 2026-12-19**, refusal paths verified. Needs a real sign-in, the .p8 for revocation, and the capability on the App ID | M |
+| MB-061 🟡 | **P0** | Release | Mobile+API | Sign in with Apple - **working end to end on a device, 2026-12-19**. Still blocks release for ONE reason: revocation on deletion is unconfigured (needs the .p8) | M |
 | MB-062 | **P0** | Release | API+Infra | The first public build needs `develop` in production, and migration 004 applied **first** | S |
 | MB-063 🟡 | ~~**P0**~~ | Release | Mobile | No way to reopen the consent form - **fixed same day**. "Privacy Options" row on the settings screen, shown only where UMP says REQUIRED | S |
-| MB-064 🟡 | **P1** | Auth | Mobile | The new-user username prompt was never reachable - the root layout redirected over it. MB-018 fixed the plumbing, not this. **Fixed 2026-12-19** | S |
+| MB-064 🟡 | **P1** | Auth | Mobile | The new-user username prompt was never reachable - the root layout redirected over it. MB-018 fixed the plumbing, not this. **Fixed and confirmed on a device 2026-12-19** | S |
 | MB-009 ✅ | P1 | Data integrity | API | Trade accept didn't re-verify ownership; auto-decline crossed leagues | M |
 | MB-010 ✅ | P1 | Data integrity | API+Mobile | Teams could join or leave mid-draft/season; roster settings editable after draft | M |
 | MB-011 ✅ | P1 | Bug | API | League winner disagreed with the leaderboard; missed cron = league never ended | M |
@@ -316,7 +318,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-048 ✅ | P1 | Data integrity | API | No unique constraint on `Users.Email` / `Users.Username` | M |
 | MB-052 ✅ | ~~P1~~ | Security | API | A private league is readable by anyone - **intended**, closed 2026-12-09 | - |
 | MB-059 🟡 | P1 | Release | API+Mobile | No password reset: a forgotten password locks the account out permanently | M |
-| MB-028 | P2 | Quality | API | Hard-coded "user 7" restrictions and personal names in prod code | S |
+| MB-028 | **P1** | Quality | API | Hard-coded `userId == 7` 403s. **Not cosmetic: it blocks the username prompt and team renaming for whoever is user 7**, hit for real on 2026-12-19 | S |
 | MB-029 | P2 | Infra | API | No schema/migrations in repo; add DB constraints | L |
 | MB-030 ◐ | P2 | Infra | All | No tests or CI; TypeScript and lint errors (CI + mobile green; **web lint and API tests left**) | L |
 | MB-031 | P2 | Quality | API | No input-validation layer; inconsistent text vs JSON errors | L |
@@ -834,10 +836,32 @@ Apple Team is `Z69ML3B3XS` (MovieBoxing LLC) throughout, which matches the `appI
      - **The `kind` check is load-bearing and nearly went untested.** `notifyTradeOffered` carries a top-level `leagueId`, so without that check a trade offer *in the league being drafted* would be silenced too. The first version of the test passed a trade payload with no `leagueId`, so removing the kind check left all ten tests green - it proved nothing. Rewritten against the server's real payload shapes, removing the check now fails. 10 tests, mobile suite 35 to 45.
 - **Follow-ups split out as MB-057:** no receipts job, `NotificationLog` unbounded, no per-recipient throttle.
 
-### MB-028 · P2 · Personal jokes in production code
-- **Where:** `movie-boxing-api/src/controllers/teamControllers.ts:539`, `userController.ts:218` (`userId == 7` → "Nick, you have lost … privileges"); `utils/helpers.ts:166-175` (comment naming a person).
-- **Problem:** Hard-coded behaviour that targets one real user is unprofessional, and the messages reach clients.
-- **Fix:** Remove. If moderation is needed, add a `CanRename` flag or an admin moderation tool.
+### MB-028 · **P1** · Personal jokes in production code  *(raised from P2 — it breaks a flow)*
+- **Where:** `movie-boxing-api/src/controllers/userController.ts:224`,
+  `teamControllers.ts:714` (`userId == 7` → 403 "Nick, you have lost … privileges");
+  `utils/helpers.ts:166-175` (comment naming a person). Note the line numbers in the
+  original entry were stale; these are current as of 2026-12-19.
+- **Problem:** this was filed as a tidiness item, and it is not one. The check in
+  `userController.ts` is:
+
+  ```ts
+  if ((userId == 7) && (name || username)) {
+      return res.status(403).send("Nick, you have lost naming privileges.");
+  }
+  ```
+
+  `PUT /user/update` with a username **is the new-user username prompt's save call**. So
+  whoever holds `UserId 7` cannot complete onboarding: they pick a name, and the API
+  refuses it with a stranger's name in the error. They also cannot rename a team.
+- **This is not hypothetical.** Hit on 2026-12-19 on the development database while
+  verifying MB-061/MB-064: the tester was assigned `UserId 7` and the username prompt
+  refused to save. The joke is an **identity-based 403 on a sequence value** - it lands on
+  whoever happens to be seventh, in whichever database, which is a different person in
+  development and in production.
+- **Fix:** remove both checks and the comment. If renaming ever needs restricting, it is a
+  `CanRename` column or an admin tool, not a user id literal.
+- **Check before shipping Apple sign-in to production:** who is `UserId 7` in the
+  production database, and have they ever reported being unable to rename anything.
 
 ### MB-029 · P2 · Schema, migrations and constraints  *(started)*
 - **Where:** The schema is now captured at `movie-boxing-api/migrations/000_baseline_schema.sql`, dumped from production. There is still no migration *runner* — files are applied by hand with `psql`.
@@ -1094,10 +1118,10 @@ Items marked *needs verification* depend on runtime state or the live DB schema,
 - **Why P3:** purely visual, on a TestFlight build with a handful of friends on it. Worth doing
   before any public release, since this is the first thing a new user sees on the home tab.
 
-### MB-061 ◐ · **P0** · No Sign in with Apple, while Google sign-in ships
-**Built 2026-12-19, on `develop` only - not deployed. ◐ not 🟡: the code is done and the
-refusal paths are verified, but a real end-to-end sign-in has not been performed, and two
-steps outside this repository are outstanding. Both are listed at the end.**
+### MB-061 🟡 · **P0** · No Sign in with Apple, while Google sign-in ships
+**Built and confirmed working on a physical iPhone, 2026-12-19. On `develop`, deployed to
+the development API only. It stays a release blocker for exactly one reason, and it is
+not the sign-in: revocation on deletion is unconfigured. See the end of the item.**
 - **Option 1 taken** - Apple added alongside Google, not Google dropped.
 - **API: `POST /api/auth/apple`.** Same response contract as `sync-google`, so the client
   treats the two identically and MB-018's new-user username prompt works for both.
@@ -1145,10 +1169,31 @@ steps outside this repository are outstanding. Both are listed at the end.**
   Account, so the flow stops there; the failure path was improved as a result, because the
   first version said only "Could not finish signing in with Apple" and left the user with
   nothing to act on.
-- **NOT verified, and both need Grant:**
-  1. **A real end-to-end sign-in.** Needs an Apple Account signed in on the simulator or a
-     device. Everything up to Apple's sheet is exercised; nothing past it is.
-  2. **The exchange and revocation have never run.** They need `APPLE_TEAM_ID`,
+- **VERIFIED END TO END on 2026-12-19**, by Grant on a physical iPhone 16 Pro against the
+  development API: a new account was created through Apple, the new-user username prompt
+  appeared (after MB-064, which this test is what found), and the chosen username saved.
+  The two console steps were done the same day - the **Sign in with Apple capability** is
+  enabled on the App ID, and `APPLE_CLIENT_IDS` is set on the Railway **development**
+  service. Production has neither; see MB-062.
+- **Getting it onto a device took two things that are worth knowing.** Ticking the
+  capability in the portal is not enough on its own: there were no cached provisioning
+  profiles and `expo run:ios` does not pass `-allowProvisioningUpdates`, so Xcode had no
+  way to create one and the build failed twice with "profile does not support the Sign In
+  with Apple capability". Calling `xcodebuild` directly with that flag generated it:
+
+  ```bash
+  cd MovieBoxingApp/ios
+  xcodebuild -workspace MovieBoxing.xcworkspace -scheme MovieBoxing -configuration Debug \
+    -destination 'id=<device udid>' -allowProvisioningUpdates build
+  ```
+
+  And `EXPO_PUBLIC_*` values are inlined by **Metro at bundle time**, so a dev-client build
+  serves whatever `.env.local` said when Metro **started**. Metro was running from before
+  that file was pointed at the development API, so the first install on the phone would
+  have talked to `localhost` - which on a phone is the phone. Restart Metro after changing
+  `.env.local`, or the bug looks like it is in the code you just wrote.
+- **STILL NOT verified, and it needs Grant:**
+  1. **The exchange and revocation have never run.** They need `APPLE_TEAM_ID`,
      `APPLE_KEY_ID` and `APPLE_PRIVATE_KEY` (a .p8 from the developer portal). Without
      them sign-in works normally and deletion logs that revocation was skipped - so this
      is latent rather than broken, but it is the half Apple asks for and it is unproven.
@@ -1163,10 +1208,11 @@ steps outside this repository are outstanding. Both are listed at the end.**
      can never work - every retry takes the same branch - and now says that. This is not
      a hypothetical: it is what revocation exists to prevent, and it is reachable today
      by any user who deletes their account.
-- **Also outside this repo:** the **Sign in with Apple capability must be enabled on the
-  App ID** in the Apple developer portal. A simulator Debug build does not enforce the
-  entitlement; a TestFlight build does, and will fail to install or be rejected without
-  it. Same shape as MB-024's AdMob message: the code is ready and the console is not.
+- **Done outside this repo on 2026-12-19:** the Sign in with Apple capability is enabled
+  on the App ID, and `APPLE_CLIENT_IDS` is set on the Railway development service. A
+  simulator Debug build does not enforce the entitlement; a device build and TestFlight
+  do, which is why this only surfaced on the phone. **Production still needs
+  `APPLE_CLIENT_IDS`** - without it the endpoint fails closed with 503, by design.
 - **Deploy order now has two migrations, not one.** MB-062 says apply `004` before merging
   `develop`; it is `004` **and** `005`.
 
@@ -1277,6 +1323,10 @@ reading the code.
   username is saved, when the user backs out of the prompt (they keep the account — they
   are only declining to rename it, and leaving the flag set would strand them in the auth
   group), and on logout.
+- **Confirmed on a physical iPhone, 2026-12-19:** a new Apple account reached the username
+  prompt and saved the chosen name. The save itself then hit **MB-028** - the tester was
+  `UserId 7`, and a hard-coded joke 403s that exact call. Two unrelated defects stacked on
+  one flow, and the second was only reachable once the first was fixed.
 - **Not covered:** force-quitting while the prompt is open. The flag is in memory, so the
   next launch goes to the app with the placeholder name. Accepted rather than fixed —
   persisting it means another stored key and a migration path for it, and the escape

@@ -82,6 +82,27 @@ never is.**
   mv expo-env.d.ts /tmp/ && npx tsc --noEmit; mv /tmp/expo-env.d.ts .
   ```
 
+- **Building onto a physical device needs `-allowProvisioningUpdates`, which
+  `expo run:ios --device` does not pass.** Enabling a capability in the Apple developer
+  portal does not refresh the local profile, and if there are no cached profiles at all
+  Xcode cannot create one from the Expo CLI - the build just fails with "Provisioning
+  Profile ... does not support the X capability". Call xcodebuild directly, then install
+  with `devicectl`:
+
+  ```bash
+  cd MovieBoxingApp/ios
+  xcodebuild -workspace MovieBoxing.xcworkspace -scheme MovieBoxing -configuration Debug \
+    -destination 'id=<udid>' -allowProvisioningUpdates build
+  xcrun devicectl device install app --device <udid> <path to MovieBoxing.app>
+  ```
+
+  Entitlements are **not** enforced by a simulator build, only by a device or TestFlight
+  build, so "it works on the simulator" says nothing about signing.
+- **`EXPO_PUBLIC_*` is inlined by Metro when Metro starts, not when the app loads.** A
+  dev-client build serves whatever `.env.local` said at that moment, so editing the file
+  and reloading the app changes nothing - restart Metro. On a physical device this bites
+  hard: a stale `localhost` points at the *phone*, and the resulting failure looks like a
+  bug in whatever you just wrote. Cost an hour on 2026-12-19.
 - **Read `ios/.../MovieBoxing.app/Info.plist`, not `app.json`, for what iOS actually gets.**
   Expo's prebuild does not pass every key through unchanged. `orientation: "portrait"`
   becomes portrait-only on iPhone but **all four orientations** in
