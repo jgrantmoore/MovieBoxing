@@ -18,10 +18,11 @@ export default function InlineAd() {
   const [nativeAd, setNativeAd] = useState<NativeAd | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // MB-024. This request used to fire unconditionally, which meant a user in
-  // the EEA who was shown the consent form and declined still had an ad
-  // requested for them. The gate is set once per session by the root layout
-  // from what the UMP SDK reported; see src/utils/adsConsent.ts.
+  // MB-024. This request used to fire on mount, which in the EEA meant an ad
+  // was requested while the consent form was still on screen. The gate is set
+  // once per session by the root layout from what the UMP SDK reported, so
+  // the request waits for the consent question to be settled; see
+  // src/utils/adsConsent.ts for what `canRequestAds` does and does not mean.
   const canRequestAds = useCanRequestAds();
 
   useEffect(() => {

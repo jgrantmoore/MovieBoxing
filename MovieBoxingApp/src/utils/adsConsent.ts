@@ -8,10 +8,21 @@
  * is reflected throughout the app."
  *
  * Before this module nothing reflected it. `app/_layout.tsx` logged
- * `canRequestAds` and moved on, and `InlineAd` called `createForAdRequest`
- * unconditionally, so a user in the EEA who was shown the form and declined
- * still had an ad request fired on their behalf. The consent flow was correct
- * and its answer was discarded.
+ * `canRequestAds` and moved on, and both ad surfaces requested an ad as soon
+ * as they mounted. The consent flow was correct and its answer was discarded.
+ *
+ * Be precise about what the flag means, because it is easy to over-read
+ * (measured on a forced-EEA device, 2026-12-18/19): `canRequestAds` is **not**
+ * "the user agreed". Accepting the form and declining every purpose on it both
+ * return `OBTAINED` with `canRequestAds: true`, because a decline still
+ * permits non-personalized ads and the SDK handles that difference itself.
+ * What the flag actually says is whether the consent question has been
+ * *settled* — it is false while consent is required and not yet gathered.
+ *
+ * So this gate is about ordering, and the ordering was the bug: the tab bar
+ * and the dashboard mounted their ads immediately while `gatherConsent` was
+ * still running, so in the EEA an ad was requested before there was any
+ * consent state at all.
  *
  * Two deliberate choices:
  *

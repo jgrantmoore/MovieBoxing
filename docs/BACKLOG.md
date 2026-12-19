@@ -111,6 +111,7 @@
 - **Android app ID left alone, by decision.** Grant: *"I am not focused on Android right now and might never release to it."* `androidAppId` still equals `iosAppId` (`~5384495053`) in `app.json`. AdMob issues one app ID per app per platform, so this is almost certainly wrong - but it cannot be verified without the AdMob account and cannot matter until an Android build ships. **If Android is ever released, this is the first thing to check.** That is why the item is ◐ and not 🟡.
 - **Honest limit on verification:** `tsc`, lint and the 31 mobile tests are clean, and `AdsConsent.gatherConsent` is confirmed present in `react-native-google-mobile-ads` 16.5.0. But **the consent form itself was not displayed** - it needs a native build plus either an EEA IP or a debug-geography test device registered in AdMob. The flow is reviewed, not exercised. Worth running once on a real device before any release that serves ads in Europe.
 - **UPDATE 2026-12-18, and it changes the conclusion: the form was never going to display, for anyone.** It was run with the geography forced to EEA, and AdMob answered `no form(s) configured for the input app ID`. **No consent message is published in the AdMob console**, so there is nothing for any build to show, and UMP's own `canRequestAds` came back **true** - meaning the pre-fix behaviour in the EEA was no form, no consent, ads served. The ad requests are now gated on that flag (two surfaces, not one: `InlineAd` **and** the `BannerAd` in `AppTabBar`), `delayAppMeasurementInit` is on, and the forced-geography affordance is checked in. The remaining step is in the AdMob console, not this repo. Full account in the MB-024 item.
+- **UPDATE 2026-12-19: message published, form verified, blocker cleared.** The form displays on a forced-EEA device and ads hold off until it is answered. One correction worth carrying: `canRequestAds` returns **true whether the user accepts or declines** — it means "the consent question is settled", not "the user agreed", because a decline still permits non-personalized ads. The gate is about not requesting ads *before* the form is answered, which is what was actually broken.
 
 **MB-025 fixed (2026-12-09), on `develop` only - not deployed. In scope under MB-042's "major bugs only" rule.**
 - **The refresh that never happened.** The `jwt` callback compared `token.exp` - which is the **NextAuth session's** expiry, 30 days - against now, and then returned the token unchanged on both branches. So the API access token, which lasts 15 minutes, was never refreshed: after a quarter of an hour every call came back 401 and `SessionGuard` signed the user out. Web users were being logged out roughly four times an hour.
@@ -245,11 +246,12 @@ cleanup and polish. Effort: S ≤ ½ day, M ≈ 1–2 days, L ≥ 3 days.
 > on 2026-12-17 and was in neither backlog, because both are organised around defects and
 > it is a policy gate: nothing is broken, the app is simply not allowed to ship as it is.
 >
-> **MB-024 is the one of those five that cannot be cleared from this repository.** The
-> 2026-12-18 run showed no consent message is published in the AdMob console, so the form
-> cannot display for anyone. The code side is done and gated; the outstanding step is in
-> AdMob → Privacy & messaging. Until it is published, a release that excludes the EEA and
-> UK is the only compliant way to ship with ads on.
+> **MB-024 is cleared as a blocker (2026-12-19).** It was the one of the five that could
+> not be fixed from this repository: the 2026-12-18 run showed no consent message was
+> published in AdMob, so no form could display for anyone. Grant published it, and the
+> re-run shows the form appearing and ads holding off until it is answered. The P0 rating
+> is still on the row below, for Grant to drop. **Four blockers left: MB-056, MB-061,
+> MB-062, UI-008.**
 
 Status markers:
 
@@ -276,7 +278,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-006 ✅ | P0 | Bug | API | Google sign-up: infinite loop and every username set to `"0"` | S |
 | MB-007 ✅ | P0 | Security | Web | TMDB bearer token hard-coded in client pages (rotate) | S |
 | MB-008 ✅ | P0 | Security | API | Public ops/test endpoints (box-office sync, snapshot, profanity) | S |
-| MB-024 ◐ | ~~P1~~ **P0** | Release | Mobile | AdMob consent (UMP/GDPR): run 2026-12-18 - **no consent message is published in AdMob**, so no form can show. Code gated; console step outstanding | M |
+| MB-024 ◐ | ~~P1~~ **P0** (drop?) | Release | Mobile | AdMob consent (UMP/GDPR): form verified working 2026-12-19, ads gated until it is answered. **No longer release-blocking**; ◐ only for the parked Android app ID | M |
 | MB-047 ✅ | P0 | Security | API | Google ID tokens accepted from any OAuth client (account takeover) | S |
 | MB-049 ✅ | ~~P2~~ **P0** | Security | API | `login` resolved email OR username and trusted `rows[0]` (was still exploitable) | S |
 | MB-056 | ~~P2~~ **P0** | Release | Mobile+API | No minimum-version gate. **One-way door**: it only works if it is already in the build being gated | M |
@@ -513,6 +515,15 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 - **`delayAppMeasurementInit` was never set.** Without it the SDK sends user-level event data at app start, before consent — which the SDK's docs call out specifically for EEA users. Now `true` in `app.json`; verified as `GADDelayAppMeasurementInit = <true/>` in the prebuilt `Info.plist` rather than taken on trust, since prebuild does not pass every key through (UI-008).
 - **Verified end to end, both ways.** Forced-EEA native build on an iPad Pro 11-inch (M5) simulator, against the development API. With the gate forced shut: no banner, no inline ad, no stuck spinner, no empty slot — the tab bar reclaims its 65 pt and the dashboard reflows cleanly. Reverted: ads return. So the gate discriminates rather than merely being present. Mobile tests 77 → **85** (8 new, covering the gate's closed default, both transitions, subscribe/unsubscribe and a listener that unsubscribes mid-notification); `tsc` clean, `eslint` 0 errors with no new warnings, and the full Xcode build passes, which is the check `expo export` does not give (see the warning at the top of this file).
 - **What is left, and it is Grant's to do:** publish a GDPR/EEA message in AdMob → Privacy & messaging for app ID `ca-app-pub-1695673969939729~5384495053`, decide whether a US-states message is also wanted, then re-run with `EXPO_PUBLIC_UMP_DEBUG_GEOGRAPHY=EEA` and confirm the form appears and that declining it suppresses ads. **Until that is published, "not releasing to Europe" is not a workaround, it is the only compliant option** — the app cannot ask for consent it has no form to ask with. Excluding EEA and UK territories narrows the exposure to users who travel, since UMP keys on where the device is rather than on the storefront, and it does not touch MB-056, MB-061, MB-062 or UI-008.
+
+**Grant published the message. Re-run 2026-12-19: the form displays, and the release blocker is cleared.**
+- **The form appears.** Forced EEA, same iPad Pro simulator: the Google-rendered TCF form comes up over the dashboard — 211 partners, "Manage options" / "Consent" — where the day before the same build got `no form(s) configured`. So the console side is done; nothing in the app changed between the two runs.
+- **Both answers exercised, and the reset works.** Accept, and `gatherConsent` returns `OBTAINED`. Relaunch (`EXPO_PUBLIC_UMP_RESET=true` clears the stored choice), open "Manage options", leave every consent toggle off and confirm — also `OBTAINED`. The form reappears on each launch while the reset flag is set, so this is repeatable rather than a one-shot.
+- **Correction to the entry above, and it matters for anyone reading this gate later: `canRequestAds` is not a record of whether the user agreed.** It came back **`true` on both paths** — accepting every purpose and declining every purpose. That is Google's design, not a bug: a decline still permits non-personalized ads, and the SDK applies that difference itself. The flag says whether the consent question has been *settled*; it is false while consent is required and not yet gathered. An earlier draft of this item, and the code comments written with it, described the gate as stopping ads for a user who declines. It does not, and should not. The comments have been corrected.
+- **So the defect the gate actually fixes is ordering, and the logs now show it fixed.** Both ad surfaces mounted and requested as soon as the tabs rendered, while `gatherConsent` was still running — in the EEA, an ad requested before any consent state existed, with the form still on screen. The run confirms the new order: consent cleared → EEA forced → `consent status: OBTAINED` → SDK initialized → `[BannerAd] Ad loaded successfully`, in that sequence, and the screen behind the form carries no banner and no inline ad while it is up.
+- **A free extra:** with ads loaded, AdMob's own native-ad validator overlay reports *"No implementation issues found"* for `InlineAd`, which is worth more than our own reading of the layout code.
+- **Not release-blocking any more.** The reason MB-024 was raised to P0 on 2026-12-17 was that the consent path had never been executed. It has now been executed, against a real published message, on both answers. **The P0 rating can come off at Grant's word** — it is left on here because re-rating in this file is his call, not the reviewer's. The item stays ◐ rather than 🟡 for the reason it always was: the parked Android app ID, which cannot matter until an Android build ships.
+- **Still worth deciding, but not a blocker:** whether a US-states message is also published. Without one, UMP shows nothing to a Californian user. That is a revenue-and-policy choice about US state privacy law rather than a defect, so it is not filed as one.
 
 ### MB-025 · P1 · Web session and auth broken
 - **Where:** `movie-boxing/auth.ts:114-130` (jwt callback), `:88` (Google `signIn`).

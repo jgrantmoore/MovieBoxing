@@ -128,8 +128,8 @@ export function AppTabBar({ state, descriptors, navigation }: BottomTabBarProps)
                 MB-024. Mounting BannerAd requests an ad, so it is gated on
                 consent exactly as InlineAd is. This one matters more than it
                 looks: the tab bar is on every logged-in screen, so before the
-                gate this was the app's most frequent ad request and it ran
-                whatever the user told the consent form. */}
+                gate this was the app's most frequent ad request, and it went
+                out while the consent form was still on screen. */}
             {canRequestAds && (
                 <View style={{
                     width: '100%',

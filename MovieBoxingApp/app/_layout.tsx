@@ -118,9 +118,10 @@ function RootLayoutNav() {
         //
         //    This is the half of MB-024 that was missing: the consent flow was
         //    correct and its answer was thrown away. `canRequestAds` now
-        //    reaches InlineAd through src/utils/adsConsent.ts, so declining
-        //    the form means no ad is requested rather than an ad being
-        //    requested anyway and the SDK left to sort it out.
+        //    reaches both ad surfaces through src/utils/adsConsent.ts, so no
+        //    ad is requested until the consent question has been settled.
+        //    It is NOT a record of whether the user agreed — read the note in
+        //    adsConsent.ts before treating it as one.
         setCanRequestAds(canRequestAds);
 
         if (!canRequestAds) {
