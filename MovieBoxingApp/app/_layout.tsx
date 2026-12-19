@@ -10,7 +10,7 @@ import {
   requestTrackingPermissionsAsync,
   PermissionStatus,
 } from 'expo-tracking-transparency';
-import { setCanRequestAds } from '@/src/utils/adsConsent';
+import { setCanRequestAds, setPrivacyOptionsRequired } from '@/src/utils/adsConsent';
 import { UMP_DEBUG_RESET, umpDebugOptions } from '@/src/utils/adsConsentDebug';
 import { DashboardTutorial } from '@/src/components/DashboardTutorial';
 // 1. Swapped out the copilot provider import
@@ -81,8 +81,14 @@ function RootLayoutNav() {
 
           const consentInfo = await AdsConsent.gatherConsent(umpDebugOptions());
           canRequestAds = consentInfo.canRequestAds;
+          // MB-063. Google requires a control that reopens the form when this
+          // is REQUIRED, which it is in the EEA and in regulated US states.
+          // The settings screen reads this; see src/utils/adsConsent.ts.
+          setPrivacyOptionsRequired(consentInfo.privacyOptionsRequirementStatus === 'REQUIRED');
           console.log('[UMP] consent status:', consentInfo.status,
-            '| can request ads:', consentInfo.canRequestAds);
+            '| can request ads:', consentInfo.canRequestAds,
+            '| form available:', consentInfo.isConsentFormAvailable,
+            '| privacy options:', consentInfo.privacyOptionsRequirementStatus);
         } catch (consentErr) {
           // Do NOT give up on the SDK here. A consent failure must not take
           // the whole app's ads down.

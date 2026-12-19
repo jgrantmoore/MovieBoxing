@@ -8,9 +8,11 @@
  */
 import {
   getCanRequestAds,
+  getPrivacyOptionsRequired,
   resetAdsConsentForTests,
   setCanRequestAds,
-  subscribeToCanRequestAds,
+  setPrivacyOptionsRequired,
+  subscribeToAdsConsent,
 } from '../utils/adsConsent';
 
 describe('ads consent gate', () => {
@@ -35,7 +37,7 @@ describe('ads consent gate', () => {
 
   it('notifies subscribers on a change', () => {
     const listener = jest.fn();
-    subscribeToCanRequestAds(listener);
+    subscribeToAdsConsent(listener);
 
     setCanRequestAds(true);
 
@@ -44,7 +46,7 @@ describe('ads consent gate', () => {
 
   it('does not notify when the value is unchanged', () => {
     const listener = jest.fn();
-    subscribeToCanRequestAds(listener);
+    subscribeToAdsConsent(listener);
 
     setCanRequestAds(false);
 
@@ -53,7 +55,7 @@ describe('ads consent gate', () => {
 
   it('stops notifying once unsubscribed', () => {
     const listener = jest.fn();
-    const unsubscribe = subscribeToCanRequestAds(listener);
+    const unsubscribe = subscribeToAdsConsent(listener);
 
     unsubscribe();
     setCanRequestAds(true);
@@ -67,8 +69,8 @@ describe('ads consent gate', () => {
     // than theoretical. Iterating the live set would skip the second listener.
     const second = jest.fn();
     const first = jest.fn(() => unsubscribeFirst());
-    const unsubscribeFirst = subscribeToCanRequestAds(first);
-    subscribeToCanRequestAds(second);
+    const unsubscribeFirst = subscribeToAdsConsent(first);
+    subscribeToAdsConsent(second);
 
     expect(() => setCanRequestAds(true)).not.toThrow();
     expect(second).toHaveBeenCalledTimes(1);
@@ -78,12 +80,79 @@ describe('ads consent gate', () => {
     // The point of the subscription: whoever is woken up reads the new answer,
     // not the one from before the form was shown.
     let seen: boolean | null = null;
-    subscribeToCanRequestAds(() => {
+    subscribeToAdsConsent(() => {
       seen = getCanRequestAds();
     });
 
     setCanRequestAds(true);
 
     expect(seen).toBe(true);
+  });
+});
+
+/**
+ * MB-063. The privacy options control. Google requires one wherever
+ * `privacyOptionsRequirementStatus` is REQUIRED, which is both the EEA and
+ * regulated US states — and asks that it NOT be offered elsewhere, so the
+ * default matters as much as the transition.
+ */
+describe('privacy options requirement', () => {
+  beforeEach(() => {
+    resetAdsConsentForTests();
+  });
+
+  it('is not required until consent has been gathered, so the row stays hidden', () => {
+    expect(getPrivacyOptionsRequired()).toBe(false);
+  });
+
+  it('turns on when UMP says the control is required', () => {
+    setPrivacyOptionsRequired(true);
+    expect(getPrivacyOptionsRequired()).toBe(true);
+  });
+
+  it('turns off again, so a user who no longer needs it loses the row', () => {
+    setPrivacyOptionsRequired(true);
+    setPrivacyOptionsRequired(false);
+    expect(getPrivacyOptionsRequired()).toBe(false);
+  });
+
+  it('notifies on a change', () => {
+    const listener = jest.fn();
+    subscribeToAdsConsent(listener);
+
+    setPrivacyOptionsRequired(true);
+
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not notify when unchanged', () => {
+    const listener = jest.fn();
+    subscribeToAdsConsent(listener);
+
+    setPrivacyOptionsRequired(false);
+
+    expect(listener).not.toHaveBeenCalled();
+  });
+
+  it('is independent of the ad gate', () => {
+    // They move together in the EEA and apart in a regulated US state, where
+    // ads are allowed with no form shown but the opt-out must still be
+    // reachable. One must not imply the other.
+    setPrivacyOptionsRequired(true);
+    expect(getCanRequestAds()).toBe(false);
+
+    setCanRequestAds(true);
+    setPrivacyOptionsRequired(false);
+    expect(getCanRequestAds()).toBe(true);
+  });
+
+  it('wakes one subscription for either value', () => {
+    const listener = jest.fn();
+    subscribeToAdsConsent(listener);
+
+    setCanRequestAds(true);
+    setPrivacyOptionsRequired(true);
+
+    expect(listener).toHaveBeenCalledTimes(2);
   });
 });

@@ -250,8 +250,15 @@ cleanup and polish. Effort: S ≤ ½ day, M ≈ 1–2 days, L ≥ 3 days.
 > not be fixed from this repository: the 2026-12-18 run showed no consent message was
 > published in AdMob, so no form could display for anyone. Grant published it, and the
 > re-run shows the form appearing and ads holding off until it is answered. The P0 rating
-> is still on the row below, for Grant to drop. **Four blockers left: MB-056, MB-061,
-> MB-062, UI-008.**
+> is still on the row below, for Grant to drop.
+>
+> **Verifying MB-024's US-states message on 2026-12-19 turned up MB-063**, filed the same
+> day: UMP reports `privacyOptionsRequirementStatus: REQUIRED` on both the EEA and the
+> US-states path, and the app had no control that reopens the form. **Fixed the same day**
+> and verified in all three geographies, so it is 🟡 rather than open - it needs a deploy
+> like everything else on `develop`, not more work.
+>
+> **Four blockers: MB-056, MB-061, MB-062, UI-008.**
 
 Status markers:
 
@@ -284,6 +291,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-056 | ~~P2~~ **P0** | Release | Mobile+API | No minimum-version gate. **One-way door**: it only works if it is already in the build being gated | M |
 | MB-061 | **P0** | Release | Mobile | No Sign in with Apple, while Google sign-in ships - App Review guideline 4.8 | M |
 | MB-062 | **P0** | Release | API+Infra | The first public build needs `develop` in production, and migration 004 applied **first** | S |
+| MB-063 🟡 | ~~**P0**~~ | Release | Mobile | No way to reopen the consent form - **fixed same day**. "Privacy Options" row on the settings screen, shown only where UMP says REQUIRED | S |
 | MB-009 ✅ | P1 | Data integrity | API | Trade accept didn't re-verify ownership; auto-decline crossed leagues | M |
 | MB-010 ✅ | P1 | Data integrity | API+Mobile | Teams could join or leave mid-draft/season; roster settings editable after draft | M |
 | MB-011 ✅ | P1 | Bug | API | League winner disagreed with the leaderboard; missed cron = league never ended | M |
@@ -523,7 +531,8 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 - **So the defect the gate actually fixes is ordering, and the logs now show it fixed.** Both ad surfaces mounted and requested as soon as the tabs rendered, while `gatherConsent` was still running — in the EEA, an ad requested before any consent state existed, with the form still on screen. The run confirms the new order: consent cleared → EEA forced → `consent status: OBTAINED` → SDK initialized → `[BannerAd] Ad loaded successfully`, in that sequence, and the screen behind the form carries no banner and no inline ad while it is up.
 - **A free extra:** with ads loaded, AdMob's own native-ad validator overlay reports *"No implementation issues found"* for `InlineAd`, which is worth more than our own reading of the layout code.
 - **Not release-blocking any more.** The reason MB-024 was raised to P0 on 2026-12-17 was that the consent path had never been executed. It has now been executed, against a real published message, on both answers. **The P0 rating can come off at Grant's word** — it is left on here because re-rating in this file is his call, not the reviewer's. The item stays ◐ rather than 🟡 for the reason it always was: the parked Android app ID, which cannot matter until an Android build ships.
-- **Still worth deciding, but not a blocker:** whether a US-states message is also published. Without one, UMP shows nothing to a Californian user. That is a revenue-and-policy choice about US state privacy law rather than a defect, so it is not filed as one.
+- **~~Still worth deciding~~ Done: Grant published a US-states message, verified 2026-12-19.** Forced `REGULATED_US_STATE` on the same simulator: `status: NOT_REQUIRED | can request ads: true | form available: true`. All three are the right answers. `form available: true` is the one that proves the message is live — the same call errored outright two days earlier. `NOT_REQUIRED` is correct and not a failure: US state laws are opt-**out**, so nothing is shown at launch, ads load without interruption, and `[BannerAd] Ad loaded successfully` still lands after the consent step rather than before it. The ordering fix holds on this path too.
+- **That run found MB-063**, which is the catch in the US-states message: it is only an opt-out if the user can reach it, and nothing in the app reopens the form. Filed separately, because it is not MB-024's defect — it predates all of this work and applies to the EEA path just as much.
 
 ### MB-025 · P1 · Web session and auth broken
 - **Where:** `movie-boxing/auth.ts:114-130` (jwt callback), `:88` (Google `signIn`).
@@ -1149,3 +1158,57 @@ Items marked *needs verification* depend on runtime state or the live DB schema,
   missing (the page draws no standing rather than a wrong one), so they are not themselves
   blocking - but they are part of what this merge ships, and the app build should be made
   **after** it, not before.
+
+### MB-063 🟡 · ~~**P0**~~ · No way to reopen the consent form, which Google says is required
+**Fixed 2026-12-19, same day it was filed, on `develop` only - not deployed.**
+- **A "Privacy Options" row on the settings screen**, directly under "Privacy Policy", calling `AdsConsent.showPrivacyOptionsForm()`. Verified opening the real Google form from that row, walking "Manage options" → "Confirm choices", and returning to settings with no error.
+- **It appears only where Google asks for it, and that is tested in all three directions** rather than assumed from one run:
+
+  | Forced geography | `privacy options` | Row |
+  |---|---|---|
+  | `EEA` | REQUIRED | shown |
+  | `REGULATED_US_STATE` | REQUIRED | shown |
+  | `OTHER` | NOT_REQUIRED | **hidden** |
+
+  The third row is the one worth having: Google's guidance is not to offer the control where it is not required, so a test that only proved it appears would have missed half the requirement.
+- **`privacyOptionsRequirementStatus` is carried the way `canRequestAds` is**, through `src/utils/adsConsent.ts`, rather than read a second time. One subscription wakes both values. The gate module still imports nothing from the ads SDK, which is what keeps it unit-testable.
+- **The form's answer is written back.** `showPrivacyOptionsForm()` returns a fresh `AdsConsentInfo`, so both values are updated from it instead of going stale until the next launch.
+- **Mobile tests 85 → 92.** Seven new, including that the two values are independent - they move together in the EEA and apart in a regulated US state, where ads are allowed with no form shown but the opt-out must still be reachable - and that the default is *not required*, since showing the row in the wrong place is its own failure.
+- **A judgement call worth recording: the row is labelled "Privacy Options", not "Do Not Sell or Share My Personal Information".** One control serves both regions and that phrasing is wrong in the EEA, where it is a consent-withdrawal route. A business actually covered by CCPA may want the statutory wording, in which case the label needs to vary by region - `AdsConsent.getGdprApplies()` would distinguish them. Not done, because it is a decision about which law applies to this business rather than a defect.
+- **Not verified:** whether the reopened form shows the user's previously stored choices. Reopening it after consenting showed the purpose toggles off, which may be how Google renders it or may mean the choice was not retained; telling the two apart needs `AdsConsent.getUserChoices()`. The control itself works either way, and this is Google's form rather than our code, but it should not be written down as checked when it was not.
+
+### Original report
+- **Where:** `MovieBoxingApp/app/(tabs)/profile/settings.tsx` (the natural home, next to the
+  existing "Privacy Policy" row); `MovieBoxingApp/app/_layout.tsx` is where the status is read.
+- **Found 2026-12-19**, while verifying the US-states message Grant had just published
+  (MB-024). Not a regression and not caused by that work — it has been missing all along,
+  and nothing surfaced it until the consent info was logged in full.
+- **Problem:** UMP reports `privacyOptionsRequirementStatus: REQUIRED`, and the app offers
+  no privacy options entry point. `grep` for `showPrivacyOptionsForm` across `app/` and
+  `src/` returns nothing but the log line that found this. When the status is REQUIRED,
+  Google requires a **persistent, user-reachable control** that reopens the form, and the
+  EEA message itself tells the user one exists: *"Look for a link or button in the app menu
+  to manage or withdraw consent in privacy and cookie settings."* There is no such button,
+  so the form sends people looking for something that is not there.
+- **It is REQUIRED on both paths, measured, not assumed:**
+  - EEA: `status: OBTAINED | can request ads: true | form available: true | privacy options: REQUIRED`
+  - Regulated US state: `status: NOT_REQUIRED | can request ads: true | form available: true | privacy options: REQUIRED`
+- **Why this matters more on the US path than it looks.** A US-states message is an
+  **opt-out**, not a gate: `status` is `NOT_REQUIRED`, nothing is shown at launch, and ads
+  load immediately. The entry point *is* the mechanism — it is the only way a Californian
+  user ever reaches "Do Not Sell or Share My Personal Information". Published without it,
+  the message exists in the AdMob console and is unreachable in the app, which is close to
+  the MB-024 failure in shape: a consent control that cannot be exercised.
+- **On the EEA path it is the withdrawal route.** Consent that cannot be withdrawn as
+  easily as it was given is the part of GDPR this control answers.
+- **Fix:** add a row to the settings screen — labelled for what it does, e.g. "Privacy
+  options" or "Do Not Sell or Share My Personal Information" — calling
+  `AdsConsent.showPrivacyOptionsForm()`. Show it only when
+  `privacyOptionsRequirementStatus === REQUIRED`, which means the status has to be carried
+  out of `_layout.tsx` the way `canRequestAds` now is (`src/utils/adsConsent.ts`), rather
+  than read again. Google's guidance is not to show the control where it is not required.
+- **Effort:** S. One settings row, one field added to the existing gate module.
+- **Rated P0 by the reviewer, not by Grant.** It is release-blocking on the same grounds
+  MB-024 was: regulatory rather than App Review, and it is the control that makes the two
+  published messages mean anything. Drop it to P1 if you disagree — but it should not ship
+  unnoticed, and it is an hour of work.

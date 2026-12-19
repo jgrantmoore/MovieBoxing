@@ -41,7 +41,14 @@ import { useSyncExternalStore } from 'react';
 type Listener = () => void;
 
 let canRequestAds = false;
+let privacyOptionsRequired = false;
 const listeners = new Set<Listener>();
+
+function notify(): void {
+  // Copied before iterating: a listener that unsubscribes while being notified
+  // would otherwise mutate the set mid-loop.
+  for (const listener of [...listeners]) listener();
+}
 
 /**
  * The current gate. Anything about to request an ad must check this first.
@@ -57,16 +64,36 @@ export function getCanRequestAds(): boolean {
 export function setCanRequestAds(next: boolean): void {
   if (next === canRequestAds) return;
   canRequestAds = next;
-  // Copied before iterating: a listener that unsubscribes while being notified
-  // would otherwise mutate the set mid-loop.
-  for (const listener of [...listeners]) listener();
+  notify();
+}
+
+/**
+ * Whether Google requires this app to offer a control that reopens the consent
+ * form (MB-063). Measured as REQUIRED on both the EEA and the regulated-US-state
+ * paths, for different reasons: in the EEA it is how consent is withdrawn, and
+ * under US state law it is the opt-out itself — nothing is shown at launch
+ * there, so this control is the only route to it.
+ *
+ * It is false until consent has been gathered, so the row stays hidden rather
+ * than flickering in; Google's guidance is not to offer the control where it is
+ * not required.
+ */
+export function getPrivacyOptionsRequired(): boolean {
+  return privacyOptionsRequired;
+}
+
+/** Record whether the privacy options control is required this session. */
+export function setPrivacyOptionsRequired(next: boolean): void {
+  if (next === privacyOptionsRequired) return;
+  privacyOptionsRequired = next;
+  notify();
 }
 
 /**
  * Subscribe to changes, in the shape `useSyncExternalStore` wants. Returns the
- * unsubscribe function.
+ * unsubscribe function. One subscription covers both values.
  */
-export function subscribeToCanRequestAds(listener: Listener): () => void {
+export function subscribeToAdsConsent(listener: Listener): () => void {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
@@ -79,7 +106,19 @@ export function subscribeToCanRequestAds(listener: Listener): () => void {
  * answer rather than one per component that happened to remember to ask.
  */
 export function useCanRequestAds(): boolean {
-  return useSyncExternalStore(subscribeToCanRequestAds, getCanRequestAds, getCanRequestAds);
+  return useSyncExternalStore(subscribeToAdsConsent, getCanRequestAds, getCanRequestAds);
+}
+
+/**
+ * Whether to show the privacy options control, for a component. See
+ * `getPrivacyOptionsRequired` for what it means.
+ */
+export function usePrivacyOptionsRequired(): boolean {
+  return useSyncExternalStore(
+    subscribeToAdsConsent,
+    getPrivacyOptionsRequired,
+    getPrivacyOptionsRequired,
+  );
 }
 
 /**
@@ -87,5 +126,6 @@ export function useCanRequestAds(): boolean {
  */
 export function resetAdsConsentForTests(): void {
   canRequestAds = false;
+  privacyOptionsRequired = false;
   listeners.clear();
 }
