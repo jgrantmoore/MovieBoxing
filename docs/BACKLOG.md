@@ -596,7 +596,7 @@ production. Running it needs either
 `railway run -e production --service "<service>" -- npm run seed:reviewer` with
 `REVIEWER_USER_ID=21 APPLY=1`, or production's `DATABASE_URL` in the environment.
 
-### MB-067 ◐ · **P0** · The Sign in with Apple key · ~~does not exist~~ **created and set 2026-12-19**
+### MB-067 ◐ · ~~**P0**~~ · The Sign in with Apple key · ~~does not exist~~ **created, set and verified 2026-12-19**
 
 **Found 2026-12-19 while trying to set `APPLE_TEAM_ID`, `APPLE_KEY_ID` and
 `APPLE_PRIVATE_KEY` on production. They cannot be set, because two of the three values do
@@ -657,13 +657,29 @@ are set on the production **MovieBoxing API** service and production came back h
   `~/Downloads/AuthKey_255BZBG6W6.p8`. It belongs beside the other one in
   `~/Documents/Private Keys/`, and it is **not** in this repository, which is public.
 
-**STILL BLOCKING: `APPLE_CLIENT_IDS` is not set on production.** Now confirmed by reading
-the service's variables rather than inferred - production holds `APPLE_TEAM_ID`,
-`APPLE_KEY_ID` and `APPLE_PRIVATE_KEY` and no `APPLE_CLIENT_IDS`. The three above are
-**inert without it**, because `isAppleServerConfigured()` requires an audience as well -
-and worse, `verifyAppleIdentityToken` checks the audience, so **sign-in itself fails**,
-not merely revocation. Development has it; production needs
-`APPLE_CLIENT_IDS=com.grantmoore.movieboxing`, which is the value just proven to work.
+**~~STILL BLOCKING: `APPLE_CLIENT_IDS` is not set on production.~~ Set 2026-12-19.**
+Production now holds all four: `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` and
+`APPLE_CLIENT_IDS=com.grantmoore.movieboxing`, and the service came back healthy. The
+fourth mattered more than the other three: `isAppleServerConfigured()` requires an
+audience, and `verifyAppleIdentityToken` validates it, so without it **sign-in itself
+fails**, not merely revocation.
+
+**The configuration is done; it is unproven end to end on production, and cannot be
+proven yet** - `/api/auth/apple` does not exist on `main`, so the route 404s until
+MB-062 merges. The moment it does, this says which state it is in:
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" -X POST https://api.movieboxing.com/api/auth/apple \
+  -H 'Content-Type: application/json' -d '{"identityToken":"not-a-jwt"}'
+# 404 = not deployed, 503 = a variable is missing, 401 = configured correctly
+```
+
+**Also settled while checking this:** the production API service reads its database
+through five `DB_*` variables (`DB_HOST`, `DB_NAME`, `DB_PASSWORD`, `DB_PORT`, `DB_USER`),
+not `DATABASE_URL`, and `src/config/db.ts` reads exactly those five. So MB-066's seed runs
+against production as `railway run -e production --service "MovieBoxing API" -- ...` -
+the **API** service, not `Postgres`, because `railway run` injects the named service's
+variables and the connection details live on the API.
 
 
 ### MB-065 · P4 · Prerequisites if Android is ever built
