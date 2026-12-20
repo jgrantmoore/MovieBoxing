@@ -264,9 +264,19 @@ cleanup and polish. Effort: S ≤ ½ day, M ≈ 1–2 days, L ≥ 3 days.
 > open. It ships inert and is armed from a Railway variable later - read the rollout note
 > in the item before setting a floor.
 >
-> **One blocker left: MB-062.** MB-024, MB-056 and UI-008 are done as of 2026-12-19
-> (UI-008 back to P1 at Grant's word), and MB-061 needs only the .p8 credentials. What
-> remains is the merge to `main` itself, with migrations 004 and 005 applied first.
+> **NO BLOCKERS LEFT. MB-062 closed 2026-12-20: `develop` is merged and production is
+> running it.** Merge commit `d25dbcb`, 43 commits. Migrations 004 and 005 had been
+> applied first, on 2026-12-19, because `deleteUser` reads `"AppleRefreshToken"` and
+> code-before-migration would have 500'd account deletion.
+>
+> Checked **before** the push, the order `AGENTS.md` asks for: CI green on `develop`;
+> mobile tsc clean both ways, eslint 73, 120 tests, `expo export` bundles; API tsc clean,
+> 96 unit tests; P0 smoke 185/186. Verified **after** on `https://api.movieboxing.com`:
+> `/api/config` answers 200 with zeros (the version gate is live and inert, as intended),
+> Apple sign-in returns **401** to a forged token rather than 503, Google sign-in rejects
+> one with 400, a bad login is 401, and league search, movies, check-username,
+> forgot-password and reset-password all answer. **The version gate ships armed at zero -
+> read MB-056's rollout note before setting a floor.**
 >
 > ~~**Four blockers: MB-056, MB-061, MB-062, UI-008.**~~ MB-061 works end to end on a device
 > as of 2026-12-19 and is 🟡. It stays on this list for one remaining reason, which is
@@ -304,7 +314,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-049 ✅ | ~~P2~~ **P0** | Security | API | `login` resolved email OR username and trusted `rows[0]` (was still exploitable) | S |
 | MB-056 🟡 | ~~P2~~ **P0** | Release | Mobile+API | Minimum-version gate **built and verified 2026-12-19**, both tiers. Ships INERT (`MIN_SUPPORTED_BUILD=0`); arm it only once a newer build is on the store | M |
 | MB-061 🟡 | **P0** | Release | Mobile+API | Sign in with Apple - **working end to end on a device, 2026-12-19**. Still blocks release for ONE reason: revocation on deletion is unconfigured (needs the .p8) | M |
-| MB-062 ◐ | **P0** | Release | API+Infra | The first public build needs `develop` in production. **Migrations 004 and 005 applied to production 2026-12-19**; what remains is the merge itself | S |
+| MB-062 ✅ | **P0** | Release | API+Infra | The first public build needs `develop` in production. Migrations 004 and 005 applied 2026-12-19; **merged and deployed 2026-12-20** (`d25dbcb`, 43 commits), production verified live | S |
 | MB-063 🟡 | ~~**P0**~~ | Release | Mobile | No way to reopen the consent form - **fixed same day**. "Privacy Options" row on the settings screen, shown only where UMP says REQUIRED | S |
 | MB-064 🟡 | **P1** | Auth | Mobile | The new-user username prompt was never reachable - the root layout redirected over it. MB-018 fixed the plumbing, not this. **Fixed and confirmed on a device 2026-12-19** | S |
 | MB-009 ✅ | P1 | Data integrity | API | Trade accept didn't re-verify ownership; auto-decline crossed leagues | M |
@@ -1531,7 +1541,15 @@ not the sign-in: revocation on deletion is unconfigured. See the end of the item
 - **Do not** ship Google-only-plus-email and hope. That is the exact configuration the
   guideline is written about.
 
-### MB-062 · **P0** · The first public build needs `develop` in production, migration first
+### MB-062 ✅ · **P0** · The first public build needs `develop` in production, migration first
+
+**DONE 2026-12-20.** Merge commit `d25dbcb`, 43 commits, pushed to `main`, which is what
+deploys production. Migrations 004 and 005 went first on 2026-12-19 for the ordering
+reason below. Pre-push checks and post-deploy probes are recorded in the note at the top
+of this file. One smoke assertion did not pass and was not a defect: it searches TMDB for
+`Avengers` and no seeded movie is an Avengers title, so the comparison had nothing to
+compare - the property it guards was verified separately against seven overlapping
+titles, zero mismatches.
 
 - **Filed 2026-12-17.** Not a defect - a release step with an ordering trap, filed so it
   cannot be forgotten at the moment it matters.
