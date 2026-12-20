@@ -242,7 +242,8 @@ cleanup and polish. Effort: S ≤ ½ day, M ≈ 1–2 days, L ≥ 3 days.
 > blockers were re-rated and two new ones filed. **The release gate is: every P0 clear.**
 >
 > The P0 items standing between here and submission are **MB-024**, **MB-056**, **MB-061**,
-> **MB-062** and, in the other file, **UI-008** ([UI-BACKLOG.md](UI-BACKLOG.md)). MB-061 was found
+> **MB-062** and, in the other file, **UI-008** ([UI-BACKLOG.md](UI-BACKLOG.md)). *(UI-008
+> went back to P1 on 2026-12-19; MB-024 and MB-056 are done. See the running count below.)* MB-061 was found
 > on 2026-12-17 and was in neither backlog, because both are organised around defects and
 > it is a policy gate: nothing is broken, the app is simply not allowed to ship as it is.
 >
@@ -263,7 +264,11 @@ cleanup and polish. Effort: S ≤ ½ day, M ≈ 1–2 days, L ≥ 3 days.
 > open. It ships inert and is armed from a Railway variable later - read the rollout note
 > in the item before setting a floor.
 >
-> **Four blockers: MB-056, MB-061, MB-062, UI-008.** MB-061 works end to end on a device
+> **One blocker left: MB-062.** MB-024, MB-056 and UI-008 are done as of 2026-12-19
+> (UI-008 back to P1 at Grant's word), and MB-061 needs only the .p8 credentials. What
+> remains is the merge to `main` itself, with migrations 004 and 005 applied first.
+>
+> ~~**Four blockers: MB-056, MB-061, MB-062, UI-008.**~~ MB-061 works end to end on a device
 > as of 2026-12-19 and is 🟡. It stays on this list for one remaining reason, which is
 > not the sign-in: **Apple requires an app offering Sign in with Apple to revoke the token
 > when the account is deleted**, and that is implemented but unconfigured - it needs the

@@ -208,7 +208,7 @@ export default function ProfileView({ userId }: { userId: string | number }) {
 
                     {loading ? (
                         <ActivityIndicator color="#dc2626" />
-                    ) : (userInfo?.RecenetLeagues?.length > 0) ? (
+                    ) : ((userInfo?.RecentLeagues?.length ?? 0) > 0) ? (
                         <View className="gap-y-4">
                             {userInfo?.RecentLeagues?.map((league: any) => (
                                 <TouchableOpacity

@@ -5,7 +5,7 @@ buries the other. **`BACKLOG.md` remains the single source of truth for correctn
 bugs, security, data integrity, release blockers. This file holds how the product looks,
 reads and behaves.
 
-> **One exception, from 2026-12-17: UI-008 (below) is now P0 and does block the release.** This file used to say that nothing in it blocked
+> **~~One exception, from 2026-12-17: UI-008 (below) is now P0 and does block the release.~~ Back to P1 on 2026-12-19**, once width containment shipped and the rotation worry turned out to be a screenshot artifact rather than a defect - so nothing in this file blocks the release again. This file used to say that nothing in it blocked
 > a release on its own, which was true until the question was asked directly. `app.json`
 > sets `ios.supportsTablet: true`, so **Apple reviews the app on an iPad**, and iPad is
 > where this file's work is least finished. A design item became a release gate because of
@@ -30,7 +30,8 @@ the first diagnosis was wrong - see UI-004 and UI-016.
 
 | ID | P | Kind | Area | Summary | Size |
 |---|---|---|---|---|---|
-| UI-008 ◐ | ~~P1~~ **P0** | Adaptivity | Mobile | **Apple reviews on iPad** (`supportsTablet: true`): landscape and Split View unhandled, and rotation may not lay out at all | M |
+| UI-012 🟡 | P1 | Correctness | Mobile | Profile's league list never rendered - `RecenetLeagues` typo meant the empty state always won, beside a count that read the real field. **Fixed 2026-12-19** |  S |
+| UI-008 ◐ | ~~**P0**~~ **P1** | Adaptivity | Mobile | **Apple reviews on iPad** (`supportsTablet: true`). Width containment done 2026-12-19; landscape and Split View handled, and rotation was never broken. What is left is design depth, not a blocker | M |
 | UI-001 🟡 | P1 | Information | Mobile+API | Rank, league size and gap per league; also fixed a total that counted the bench | M |
 | UI-002 🟡 | P1 | Clarity | Mobile | Was FOUR formatters, now one. Millions stays the unit by decision; sub-$1M still rounds away | S |
 | UI-003 | P1 | State | Mobile | A finished league looks identical to a live one; `IsActive` is never drawn | S |
@@ -223,7 +224,7 @@ as neighbours - both are about ads and cards reading as the same kind of object.
   render light until the app declares its appearance. That declaration landed in 7a56a0c
   (`userInterfaceStyle: "dark"`), so this is now unblocked.
 
-### UI-008 ◐ · ~~P1~~ **P0** · iPad gets a stretched phone, and it rotates
+### UI-008 ◐ · ~~P1~~ ~~**P0**~~ · **P1** · iPad gets a stretched phone, and it rotates
 - **Audit A6.** `app.json` sets `ios.supportsTablet: true`, so the app installs on iPad as
   a first-class target, and the layout had no idea: a 24pt gutter and one narrow column
   down the middle of the screen.
@@ -345,12 +346,41 @@ fixed at the end.**
   phone cards; there is still no multi-column league list. The honest description is now
   "a well-presented phone layout" rather than "a stretched phone", which is a real
   improvement and is not the same as iPad-native.
-- **The P0 can come off at Grant's word.** It was raised because a reviewer opening this
-  on an iPad would find landscape and Split View unhandled. Both are handled now - content
-  is contained and centred at any width, which is what Split View needs. What remains is
-  design depth, which is a P1/P2 shape of problem, not a submission blocker. Re-rating is
-  his call, as it was for MB-024.
+- **DROPPED TO P1 by Grant, 2026-12-19.** It was raised to P0 because a reviewer opening
+  this on an iPad would find landscape and Split View unhandled. Both are handled now -
+  content is contained and centred at any width, which is what Split View needs - and the
+  rotation worry was an artifact. What remains is design depth, which does not block a
+  submission. **UI-008 no longer blocks the release.**
 
+
+### UI-012 🟡 · P1 · The profile's league list never rendered, because of a typo
+
+**Fixed 2026-12-19.** Spotted while verifying UI-008 on iPad: the profile read
+**"CURRENT ARENAS · 5 ACTIVE"** directly above **"No active leagues found."**
+
+- **Cause**, `src/components/ProfileView.tsx`, two lines apart:
+
+  ```tsx
+  {userInfo?.RecentLeagues?.length || 0} Active        // the count: correct
+  ) : (userInfo?.RecenetLeagues?.length > 0) ? (       // the list: "Recenet"
+  ```
+
+  The count read the real field. The condition read a misspelt one, which is always
+  `undefined`, and `undefined > 0` is `false` - so the empty state won **every time, for
+  every user**. The `.map` below it used the correct spelling, so the moment the condition
+  was fixed the list rendered.
+- **It is not a display inconsistency, it is a dead feature.** Nobody has ever seen their
+  leagues on the profile screen. The count sitting beside it is what made it look like a
+  cosmetic mismatch rather than the whole section being broken.
+- **Nothing caught it.** `tsc` cannot: `userInfo` is `useState<any>(null)`, so a
+  misspelt property on it is `any`, and comparing `any > 0` is legal. There is no test
+  that renders this screen (MB-030). A typed response shape would have caught it at the
+  keystroke, which is the general argument for MB-046's direction.
+- **Verified** on an iPhone 15 simulator against the development API: five leagues render
+  with their ranks, matching the "5 ACTIVE" count that had been accusing them of not
+  existing.
+- **Fix also hardened the comparison** to `(userInfo?.RecentLeagues?.length ?? 0) > 0`,
+  so the undefined case is explicit rather than relying on how `undefined` compares.
 
 ### UI-009 · P2 · No SF Symbols
 - **Audit A5.** Icons come from `lucide-react-native`, a web icon set that neither aligns
