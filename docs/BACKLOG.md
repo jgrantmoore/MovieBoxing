@@ -550,6 +550,89 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 - **~~Still worth deciding~~ Done: Grant published a US-states message, verified 2026-12-19.** Forced `REGULATED_US_STATE` on the same simulator: `status: NOT_REQUIRED | can request ads: true | form available: true`. All three are the right answers. `form available: true` is the one that proves the message is live — the same call errored outright two days earlier. `NOT_REQUIRED` is correct and not a failure: US state laws are opt-**out**, so nothing is shown at launch, ads load without interruption, and `[BannerAd] Ad loaded successfully` still lands after the consent step rather than before it. The ordering fix holds on this path too.
 - **That run found MB-063**, which is the catch in the US-states message: it is only an opt-out if the user can reach it, and nothing in the app reopens the form. Filed separately, because it is not MB-024's defect — it predates all of this work and applies to the EEA path just as much.
 
+### MB-066 · P1 · Demo data for the App Store reviewer account
+
+**Script written and proven 2026-12-19; NOT run against production** - see the blocker
+at the end.
+
+Apple reject under Guideline 2.1 when an app looks empty, and App Store Connect has a
+field for demo credentials precisely because reviewers need a working account. The
+reviewer account on production is **UserId 21**.
+
+- **`scripts/seed-reviewer.ts`** (`npm run seed:reviewer`). It is the opposite shape to
+  `seed-dev.ts` **because it is meant to run against production**, and the difference is
+  the whole point of a second script:
+  - never truncates; never deletes a row it did not create
+  - does not create the reviewer's account - that one is real and registered through the
+    app; this only gives it something to look at
+  - everything it creates is marked (`[Demo]` league names, `@reviewer.invalid`
+    opponents), so a later run finds its own rows and nobody else's
+  - writes nothing without `APPLY=1`; the default prints the plan and exits
+  - `RESET=1` replaces its own data, `REMOVE_ONLY=1` takes it away and adds nothing
+- **Opponents are fake, deliberately.** Dropping the reviewer into real users' leagues is
+  worse in both directions: real users get a stranger in their league, and an outside
+  reviewer sees real people's display names. `@reviewer.invalid` is RFC 2606 reserved, so
+  no real person can ever be mailed at one and no real signup can collide.
+- **Deletion is explicit and ordered**, not left to cascades, because MB-029 records that
+  nothing references `"Teams"` by foreign key - dropping a league would otherwise strand
+  its `"TeamMovies"` rows.
+- **Proven against the development database**, then dev was restored with `seed:dev`:
+  all three guards refuse (no id, bad id, unknown user); the dry run writes nothing;
+  apply creates 2 leagues, 3 opponents and 16 picks; a second run refuses; `RESET=1`
+  replaces cleanly; **zero orphans** on all three orphan checks; the four real seed users
+  survive untouched.
+- **`REMOVE_ONLY` exists because running the script found the need.** `seed-dev.ts`
+  refuses while any user sits outside its email domain - which the demo opponents do - so
+  without it a development database could not be restored after testing.
+- **Reviewers test account deletion**, because Apple requires the app to offer it. If
+  they delete the account this data goes with it and the account is gone: re-register and
+  re-run. Worse, with Sign in with Apple, deleting without revoking locks that Apple ID
+  out entirely (MB-061) - which is what the missing `.p8` below is for.
+
+**BLOCKED, and it needs Grant.** There is no route from this machine to the production
+database: the local `.env` holds development credentials, and the Railway CLI is linked
+to the project but not to a service, so `railway variables`/`railway run` cannot resolve
+production. Running it needs either
+`railway run -e production --service "<service>" -- npm run seed:reviewer` with
+`REVIEWER_USER_ID=21 APPLY=1`, or production's `DATABASE_URL` in the environment.
+
+### MB-067 · **P0** · The Sign in with Apple key does not exist
+
+**Found 2026-12-19 while trying to set `APPLE_TEAM_ID`, `APPLE_KEY_ID` and
+`APPLE_PRIVATE_KEY` on production. They cannot be set, because two of the three values do
+not exist anywhere yet.**
+
+- The only `.p8` on Grant's Mac is `~/Documents/Private Keys/AuthKey_W62VRVXWU7.p8`, and
+  it is the **App Store Connect API key** for uploading builds (BACKLOG line ~854). That
+  is a **different kind of key** from the one Sign in with Apple needs. Using it would
+  fail at Apple with `invalid_client`: App Store Connect keys authenticate to App Store
+  Connect's API, while Sign in with Apple needs a key enabled for that service to sign the
+  `client_secret` JWT sent to `appleid.apple.com`.
+- `APPLE_TEAM_ID` is known - **`Z69ML3B3XS`** - but on its own it buys nothing:
+  `isAppleServerConfigured()` requires team id, key id, private key **and** at least one
+  audience, all four.
+- **What Grant has to do**, and nobody else can, since it needs his Apple Developer
+  account and the file downloads exactly once:
+  1. developer.apple.com → Certificates, Identifiers & Profiles → **Keys** → **+**
+  2. tick **Sign in with Apple**, configure it against the primary App ID
+     `com.grantmoore.movieboxing`, and register
+  3. download the `.p8` **once** and keep it beside the other one; note the **Key ID**
+  4. then the three Railway production variables are `APPLE_TEAM_ID=Z69ML3B3XS`,
+     `APPLE_KEY_ID=<the new key id>`, `APPLE_PRIVATE_KEY=<the .p8 contents>`
+- **`APPLE_CLIENT_IDS` is the separate, more urgent one.** It is set on development and
+  **not** on production. Without it the API still boots and serves everything - verified
+  by running the new code with no Apple variables at all: health 200, `/api/config` 200,
+  login 200, `version_gate=off`, and `/api/auth/apple` degrading to **503**. But a
+  reviewer who taps "Sign in with Apple" against a production API without it gets that
+  503, which is a rejection. It cannot be confirmed from outside until the merge lands,
+  because the route 404s on `main` today; after deploying, this says which state it is in:
+
+  ```bash
+  curl -s -o /dev/null -w "%{http_code}\n" -X POST https://api.movieboxing.com/api/auth/apple \
+    -H 'Content-Type: application/json' -d '{"identityToken":"not-a-jwt"}'
+  # 404 = not deployed, 503 = APPLE_CLIENT_IDS missing, 401 = configured correctly
+  ```
+
 ### MB-065 · P4 · Prerequisites if Android is ever built
 
 **Split from MB-024 on 2026-12-19, when Grant confirmed Android is not planned for the

@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit",
     "smoke:sockets": "node scripts/smoke-sockets.mjs",
     "test": "node --import tsx --test src/__tests__/*.test.ts",
-    "verify:push": "tsx scripts/verify-push.ts"
+    "verify:push": "tsx scripts/verify-push.ts",
+    "seed:reviewer": "tsx scripts/seed-reviewer.ts"
   },
   "keywords": [],
   "author": "",
