@@ -552,8 +552,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 
 ### MB-066 · P1 · Demo data for the App Store reviewer account
 
-**Script written and proven 2026-12-19; NOT run against production** - see the blocker
-at the end.
+**Script written, proven, and run against production 2026-12-19.**
 
 Apple reject under Guideline 2.1 when an app looks empty, and App Store Connect has a
 field for demo credentials precisely because reviewers need a working account. The
@@ -589,12 +588,43 @@ reviewer account on production is **UserId 21**.
   re-run. Worse, with Sign in with Apple, deleting without revoking locks that Apple ID
   out entirely (MB-061) - which is what the missing `.p8` below is for.
 
-**BLOCKED, and it needs Grant.** There is no route from this machine to the production
-database: the local `.env` holds development credentials, and the Railway CLI is linked
-to the project but not to a service, so `railway variables`/`railway run` cannot resolve
-production. Running it needs either
-`railway run -e production --service "<service>" -- npm run seed:reviewer` with
-`REVIEWER_USER_ID=21 APPLY=1`, or production's `DATABASE_URL` in the environment.
+**~~BLOCKED~~ RUN AGAINST PRODUCTION 2026-12-19, at Grant's word.**
+
+```bash
+cd movie-boxing-api
+REVIEWER_USER_ID=21 APPLY=1 railway run -e production --service "MovieBoxing API" -- npm run seed:reviewer
+```
+
+The service is **MovieBoxing API**, not `Postgres`: `railway run` injects the named
+service's variables, and the connection details live on the API, which reads five `DB_*`
+variables rather than a `DATABASE_URL`.
+
+- **The dry run is what made this safe to do**, and it earned its place: it named the
+  target before anything was written - `UserId 21 — Apple (@apple,
+  appstorereviewer@gmail.com)` - which is the confirmation that a demo league was not
+  about to be attached to a real person's account.
+- **Result:** LeagueId **34** (`[Demo] Awards Season`, drafted) and **35**
+  (`[Demo] Summer Blockbusters`, open), the reviewer owning "My Team" in both, with real
+  box office on the starters (Spider-Man: Brand New Day $2.53B, The Odyssey $1.81B,
+  Toy Story 5 $1.15B) so standings show figures rather than zeroes.
+- **Blast radius, checked rather than assumed:** 3 demo opponents, 29 users total, the
+  **7 non-demo leagues untouched**, and zero orphaned `Teams` or `TeamMovies`.
+
+**A hole found by reading the join path AFTER the run, and closed.** League search is
+`WHERE "LeagueName" ILIKE '%query%'` over **every** league, and `createTeam` skips the
+password check entirely when `"JoinPasswordHash"` is NULL - which is what the script set.
+The drafted league was protected by MB-010's phase gate, which refuses a join once a
+league is past `open`, but **`[Demo] Summer Blockbusters` was joinable by any real user
+who searched "summer"**, and they would then have appeared in the reviewer's league
+mid-review. Both production leagues were given a `JoinPasswordHash` nobody holds, by
+`UPDATE` rather than a delete-and-recreate so there was never a moment with the data
+gone, and the script now does this for every league it creates. The reviewer is given
+their team directly and never needs to join.
+
+**Worth noting for the submission build:** without UI-012's fix the profile screen would
+have shown "2 ACTIVE" above "No active leagues found" - this seed data would have been
+invisible exactly where a reviewer looks for it. That fix must be in the build that
+ships.
 
 ### MB-067 ◐ · ~~**P0**~~ · The Sign in with Apple key · ~~does not exist~~ **created, set and verified 2026-12-19**
 

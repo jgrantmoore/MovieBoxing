@@ -191,6 +191,22 @@ async function createOpponents(client: any) {
 
 const asDate = (d: Date) => d.toISOString().slice(0, 10);
 
+/**
+ * A password no one holds, so the demo leagues cannot be joined.
+ *
+ * Found by reading the join path after the first production run: league
+ * search is `WHERE "LeagueName" ILIKE '%query%'` across EVERY league, and
+ * `createTeam` skips the password check entirely when "JoinPasswordHash" is
+ * NULL. A drafted league is protected by the phase gate (MB-010), but an
+ * undrafted one is open - so any real user searching "summer" could have
+ * joined the reviewer's league and appeared in it mid-review. The reviewer
+ * never needs to join: they are given their team directly.
+ */
+async function unjoinablePasswordHash() {
+    const secret = `${Date.now()}-${Math.random()}-${Math.random()}`;
+    return bcrypt.hash(secret, 10);
+}
+
 async function createLeague(client: any, opts: {
     name: string; adminUserId: number; memberIds: number[];
     startDate: string; endDate: string; drafted: boolean;
@@ -201,10 +217,11 @@ async function createLeague(client: any, opts: {
             ("LeagueName", "AdminUserId", "StartDate", "EndDate", "StartingNumber", "BenchNumber",
              "JoinPasswordHash", "PreferredReleaseDate", "FreeAgentsAllowed", "HasDrafted",
              "IsDrafting", "DraftUsersTurn")
-         VALUES ($1, $2, $3, $4, $5, $6, NULL, 'us', TRUE, $7, FALSE, $8)
+         VALUES ($1, $2, $3, $4, $5, $6, $9, 'us', TRUE, $7, FALSE, $8)
          RETURNING "LeagueId"`,
         [opts.name, opts.adminUserId, opts.startDate, opts.endDate,
-         STARTING_SLOTS, BENCH_SLOTS, opts.drafted, opts.drafted ? 0 : 1]
+         STARTING_SLOTS, BENCH_SLOTS, opts.drafted, opts.drafted ? 0 : 1,
+         await unjoinablePasswordHash()]
     );
     const leagueId = leagueRows[0].LeagueId;
 
