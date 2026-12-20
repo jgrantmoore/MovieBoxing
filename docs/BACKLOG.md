@@ -259,6 +259,10 @@ cleanup and polish. Effort: S ≤ ½ day, M ≈ 1–2 days, L ≥ 3 days.
 > and verified in all three geographies, so it is 🟡 rather than open - it needs a deploy
 > like everything else on `develop`, not more work.
 >
+> **MB-056 is built as of 2026-12-19** and verified in all four states, including fail
+> open. It ships inert and is armed from a Railway variable later - read the rollout note
+> in the item before setting a floor.
+>
 > **Four blockers: MB-056, MB-061, MB-062, UI-008.** MB-061 works end to end on a device
 > as of 2026-12-19 and is 🟡. It stays on this list for one remaining reason, which is
 > not the sign-in: **Apple requires an app offering Sign in with Apple to revoke the token
@@ -293,12 +297,12 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-024 🟡 | ~~P1~~ ~~**P0**~~ | Release | Mobile | AdMob consent (UMP/GDPR): form verified working on all three geographies 2026-12-19, ads gated until it is answered. **Closed** - the Android app ID left with MB-065 | M |
 | MB-047 ✅ | P0 | Security | API | Google ID tokens accepted from any OAuth client (account takeover) | S |
 | MB-049 ✅ | ~~P2~~ **P0** | Security | API | `login` resolved email OR username and trusted `rows[0]` (was still exploitable) | S |
-| MB-056 | ~~P2~~ **P0** | Release | Mobile+API | No minimum-version gate. **One-way door**: it only works if it is already in the build being gated | M |
+| MB-056 🟡 | ~~P2~~ **P0** | Release | Mobile+API | Minimum-version gate **built and verified 2026-12-19**, both tiers. Ships INERT (`MIN_SUPPORTED_BUILD=0`); arm it only once a newer build is on the store | M |
 | MB-061 🟡 | **P0** | Release | Mobile+API | Sign in with Apple - **working end to end on a device, 2026-12-19**. Still blocks release for ONE reason: revocation on deletion is unconfigured (needs the .p8) | M |
 | MB-062 | **P0** | Release | API+Infra | The first public build needs `develop` in production, and migration 004 applied **first** | S |
 | MB-063 🟡 | ~~**P0**~~ | Release | Mobile | No way to reopen the consent form - **fixed same day**. "Privacy Options" row on the settings screen, shown only where UMP says REQUIRED | S |
 | MB-064 🟡 | **P1** | Auth | Mobile | The new-user username prompt was never reachable - the root layout redirected over it. MB-018 fixed the plumbing, not this. **Fixed and confirmed on a device 2026-12-19** | S |
-| MB-065 | P4 | Release | Mobile | If Android is ever built: the AdMob `androidAppId` is the iOS one, and push needs FCM. Split from MB-024. **Nothing to do while Android is parked** | S |
+
 | MB-009 ✅ | P1 | Data integrity | API | Trade accept didn't re-verify ownership; auto-decline crossed leagues | M |
 | MB-010 ✅ | P1 | Data integrity | API+Mobile | Teams could join or leave mid-draft/season; roster settings editable after draft | M |
 | MB-011 ✅ | P1 | Bug | API | League winner disagreed with the leaderboard; missed cron = league never ended | M |
@@ -347,6 +351,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-060 | P3 | Design | Mobile | The ads look out of place: fixed-size banner, capped-width card, styled as app UI | M |
 | MB-054 | P4 | Chore | Web | Deferred web work: parity with mobile, verify flow, shared types, lint backlog | L |
 | MB-058 ✅ | ~~P4~~ | Infra | All | `www.movieboxing.com` had no DNS record - fixed 2026-12-13, redirects to the apex | S |
+| MB-065 | P4 | Release | Mobile | If Android is ever built: the AdMob `androidAppId` is the iOS one, and push needs FCM. Split from MB-024. **Nothing to do while Android is parked** | S |
 
 ## 3. Item details
 
@@ -1101,7 +1106,7 @@ Items marked *needs verification* depend on runtime state or the live DB schema,
 - **Also worth deciding here:** whether a fully anonymized account should eventually be purged (a `DELETE` after N days with no league still running), and what happens to leagues where *every* member has left.
 - **Why it is P3 and not higher:** the store requirement and the user's own privacy ask are met by MB-023. These are correctness and fairness problems for the *other* players in a league, and they only bite when someone actually leaves mid-season.
 
-### MB-056 · ~~P2~~ **P0** · No minimum-version gate, and no way to reach an old build
+### MB-056 🟡 · ~~P2~~ **P0** · No minimum-version gate, and no way to reach an old build
 - **Context:** filed 2026-12-09 at Grant's request, out of MB-014. That item needed the app build shipped before the API could tighten password changes, and there was no mechanism to require it - the only options were to wait for voluntary adoption or break the stragglers. This item is that missing mechanism.
 - **Problem:** nothing in the app reports its version to the API, nothing asks whether it is still supported, and there is no blocking update prompt. Confirmed by search: no `minSupported`/`forceUpdate`/`minBuild` anywhere in `MovieBoxingApp`, no version header sent by `src/api/client.ts`, and nothing server-side reading one. **`expo-updates` is not installed either** and `app.json` has no `updates` key, so a published build cannot be changed over the air. An installed build is therefore unreachable by any means short of the user choosing to update from the App Store.
 - **Why this is a one-way door, and the reason to do it before release:** a version gate only works if it is already in the build that needs gating. It cannot be added retroactively to copies already installed. Whatever ships as the first public build is the oldest version that can ever be told to update - every build older than the gate is permanently beyond reach.
@@ -1116,6 +1121,73 @@ Items marked *needs verification* depend on runtime state or the live DB schema,
   - **Cache the answer** so the check is not on the critical path of every cold start.
 - **Related, deliberately not filed:** installing `expo-updates` would solve the other half of this - pushing JS-only fixes to installed builds without a store release, which would have made MB-014's ordering problem vanish. Different work, and Grant has not asked for it; noted here so the connection is not lost.
 - **~~Why P2 and not P1:~~ raised to P0 on 2026-12-17, release-blocking.** The original reasoning was sound and has simply expired: nothing is broken today, and the app is on TestFlight with a few friends who can absorb a few days of breakage. That held while there was no public build. The moment one exists the item's own argument takes over - *"a version gate only works if it is already in the build that needs gating"* - and this stops being deferrable work and becomes a **one-way door**. Whatever ships as 1.0 is the oldest build that can ever be told to update. Skipping it does not postpone the cost; it permanently strands every 1.0 install beyond reach. This is the one P0 on the list that is not about what Apple will say.
+
+**BUILT 2026-12-19, 🟡 on `develop`. Both tiers, verified in all four states on the
+simulator against a live API. It ships INERT - see the rollout note at the end, which is
+the part that can still go wrong.**
+- **Three things in the item above were wrong or stale**, found before writing anything:
+  - **`app.json` has no `ios.buildNumber`.** The item says `"1.2.0"`. `eas.json` sets
+    `appVersionSource: "remote"`, so EAS owns the build number and app.json never sees
+    it - `Constants.expoConfig?.ios?.buildNumber` is `undefined`. The running build's real
+    value is `CFBundleVersion`, currently `1`.
+  - **`expo-constants` deprecates its native version fields** in favour of
+    `expo-application`, which was not installed. Added; checked for the MB-027 nesting
+    trap (root `react-native` still 0.81.5, no second copy) and verified with a full
+    native build, since `expo export` would not have caught a codegen break.
+  - **`/health` could not safely carry this.** It is root-level, returns the plain string
+    `Movie Boxing API is Live!`, and is what the platform healthcheck probes - turning it
+    into JSON risks deploys being marked unhealthy. The config went in **`GET
+    /api/config`** instead, which also sits under the `/api` prefix the app already uses
+    and inherits `generalLimiter`.
+- **The floor is a Railway environment variable**, matching `ADMIN_USER_IDS` and the rate
+  limits. Raising it is a variable change plus a restart: no app release (which would be
+  circular), no API deploy, and **no migration - MB-062's queue stays at 004 and 005**.
+- **Every failure opens the gate.** Unset, a word, a decimal, a negative, a 502 HTML page
+  where JSON was expected, a timeout, an unreadable local build number: all of them mean
+  'ok'. This is the deliberate opposite of `parseAppleAudiences`, which fails *closed* -
+  that one guards an auth boundary, where being wrong lets a stranger in. This one guards
+  app startup, where being wrong means **every install refuses to open and the mechanism
+  that would have reached them is the one that locked them out**.
+- **The build number is compared as an integer, never as a version string.** Under string
+  comparison `"1.10.0" < "1.9.0"`, which would block the newer build and admit the older
+  one - the precise inversion of the point.
+- **`X-App-Version` on every request**, via one shared header builder in
+  `src/api/client.ts`. There were three copies of that header object (the refresh call and
+  both `apiRequest` and `putRequest`); MB-019 is on record for what happened last time
+  those two drifted. **It is telemetry and migration tooling, never a security control** -
+  self-reported and trivially spoofed.
+- **Verified on the simulator, all four states**, driven by restarting the API with
+  different variables rather than by editing code:
+  1. `version_gate=off` -> login screen, no gate, no prompt.
+  2. `MIN_SUPPORTED_BUILD=2` against build 1 -> blocking screen. A left-edge back swipe
+     changed nothing and the accessibility tree held **4 elements, all of them the gate** -
+     which is the evidence that rendering it *in place of* the navigator rather than over
+     it actually works.
+  3. `RECOMMENDED_BUILD=2` -> dismissable prompt over a usable login screen; "Not Now"
+     dismissed it for the session. **This launch also started from a cached *blocked*
+     config and recovered**, which is the question that matters most: an app that has
+     once been blocked can be un-blocked by changing the server alone.
+  4. **Fail open**: simulator erased so no cache existed, API stopped, app launched - and
+     went straight to Register. No gate, no hang. (Worth knowing: an app *uninstall* does
+     not clear this, because SecureStore lives in the keychain and survives it. The device
+     had to be erased to test the true first-launch case.)
+- **Found and fixed in passing:** `ConfirmModal` declared `movie?: any` as optional and
+  then read `movie.title` unguarded, so it crashed for any caller that did not pass a
+  movie - which is every caller that is not the trade flow. Discovered by being the first
+  such caller. Also removed a stray `console.log(movie)` that ran on every render.
+- **Tests:** API 82 -> **96**, mobile 92 -> **110**, smoke 165 -> **170**. The unit tests
+  are mostly one question asked of many bad inputs - *does this open the gate or close
+  it?* - because that asymmetry is the whole design. One of them caught a wrong assertion
+  of mine: at the floor with a higher recommended build the honest answer is
+  'recommended', not 'ok'.
+- **ROLLOUT, AND THIS IS THE DANGEROUS PART. Ship 1.0 with `MIN_SUPPORTED_BUILD` unset or
+  0.** The gate goes out present but inert, and is armed later. Setting a floor at or
+  above the build people are running blocks every one of them on next launch, with no way
+  to reach them - the exact failure this item exists to prevent, and the one it is now
+  capable of causing. Arming it is: confirm a newer build is on the store, set the
+  variable, restart, verify against an older build.
+- **Still true, and still not filed:** `expo-updates` would solve the other half - pushing
+  JS fixes to installed builds without a store release. Not asked for.
 
 ### MB-060 · P3 · Design · The ads look out of place
 - **Filed 2026-12-14 at Grant's request:** *"redesign the ads to look less weird."* Cosmetic, not

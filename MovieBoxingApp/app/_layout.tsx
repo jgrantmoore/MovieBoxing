@@ -3,7 +3,7 @@ import { AuthProvider, useAuth } from '../src/context/AuthContext';
 import { storage } from '../src/utils/storage';
 import { useEffect, useState } from 'react';
 import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
-import { useColorScheme, Platform } from 'react-native';
+import { useColorScheme, Platform, Linking } from 'react-native';
 import mobileAds, { AdsConsent } from 'react-native-google-mobile-ads';
 import {
   getTrackingPermissionsAsync,
@@ -20,8 +20,17 @@ import { tutorialScrollBridge } from '@/src/utils/tutorialScrollBridge';
 import "../global.css";
 import { FirstLaunchProvider, useFirstLaunch } from '@/src/context/FirstLaunchContext';
 
+import { useVersionGate } from '@/src/hooks/useVersionGate';
+import { UpdateRequiredScreen } from '@/src/components/UpdateRequiredScreen';
+import { ConfirmModal } from '@/src/components/ConfirmModal';
+
 function RootLayoutNav() {
   const { session, loading, usernameSetupPending } = useAuth();
+
+  // MB-056. Asked once at launch; 'ok' until an answer says otherwise, so a
+  // slow or absent API cannot keep anyone out.
+  const { verdict, storeUrl } = useVersionGate();
+  const [updatePromptDismissed, setUpdatePromptDismissed] = useState(false);
   const { isFirstLaunch } = useFirstLaunch();
   const [routedToRegister, setRoutedToRegister] = useState(false);
   const segments = useSegments();
@@ -160,6 +169,9 @@ function RootLayoutNav() {
   useEffect(() => {
     // Wait for both Auth and First Launch check to finish
     if (loading || isFirstLaunch === null) return;
+    // MB-056: while the gate is up the navigator is not rendered, so there is
+    // nothing to route.
+    if (verdict === 'blocked') return;
 
     const inAuthGroup = segments[0] === '(auth)';
 
@@ -176,7 +188,7 @@ function RootLayoutNav() {
       // be seen, which is why MB-018's fix never showed in practice.
       router.replace('/(tabs)');
     }
-  }, [session, loading, isFirstLaunch, segments, usernameSetupPending]);
+  }, [session, loading, isFirstLaunch, segments, usernameSetupPending, verdict]);
 
   const colorScheme = useColorScheme();
 
@@ -193,6 +205,16 @@ function RootLayoutNav() {
     },
   };
 
+
+  // MB-056. Returned before the navigator exists, not layered over it, so no
+  // route is reachable by gesture, deep link or notification tap.
+  if (verdict === 'blocked') {
+    return (
+      <ThemeProvider value={CustomTheme}>
+        <UpdateRequiredScreen storeUrl={storeUrl} />
+      </ThemeProvider>
+    );
+  }
 
   return (
     <ThemeProvider value={CustomTheme}>
@@ -229,6 +251,24 @@ function RootLayoutNav() {
       </TourGuideProvider>
       {/* Tutorial Component */}
       <DashboardTutorial page={segments} />
+
+      {/* MB-056, the soft tier. Dismissable, and dismissal lasts the session -
+          a prompt that returns on every screen change is an advert. */}
+      <ConfirmModal
+        visible={verdict === 'recommended' && !updatePromptDismissed && !!storeUrl}
+        onClose={() => setUpdatePromptDismissed(true)}
+        config={{
+          title: 'Update Available',
+          message:
+            'A newer version of MovieBoxing is ready. Updating keeps everything working the way it should.',
+          confirmText: 'Update',
+          cancelText: 'Not Now',
+          onConfirm: () => {
+            setUpdatePromptDismissed(true);
+            if (storeUrl) Linking.openURL(storeUrl).catch(() => {});
+          },
+        }}
+      />
     </ThemeProvider>
   );
 }

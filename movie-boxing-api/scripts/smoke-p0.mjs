@@ -314,6 +314,24 @@ const main = async () => {
     r = await req('/auth/apple', { method: 'POST', body: { identityToken: wrongAudience } });
     check('Apple token for another bundle id is rejected', r.status === 401, `${r.status} ${r.text.slice(0, 60)}`);
 
+    console.log('\n--- MB-056 version gate config ---');
+    // The gate has to work for a build too old to log in, so this endpoint
+    // must answer with no token at all.
+    r = await req('/config');
+    check('config endpoint answers unauthenticated', r.status === 200, `${r.status}`);
+    check('config returns an integer floor', Number.isInteger(r.json?.minSupportedBuild),
+        `minSupportedBuild=${JSON.stringify(r.json?.minSupportedBuild)}`);
+    check('config returns an integer recommended build', Number.isInteger(r.json?.recommendedBuild),
+        `recommendedBuild=${JSON.stringify(r.json?.recommendedBuild)}`);
+    // A blocking screen whose button goes nowhere is a dead end.
+    check('config returns an http(s) store url', /^https?:\/\//.test(r.json?.storeUrl ?? ''),
+        `${r.json?.storeUrl}`);
+    // The floor can never be below zero, whatever is in the environment - that
+    // is the fail-open contract, and it is the half that cannot be checked by
+    // reading the code on a running deploy.
+    check('config floor is never negative', (r.json?.minSupportedBuild ?? -1) >= 0,
+        `${r.json?.minSupportedBuild}`);
+
     console.log('\n--- MB-008 admin-only endpoints ---');
     r = await req('/movies/test-profane?text=hello');
     check('admin endpoint rejects anonymous', r.status === 401, `${r.status}`);

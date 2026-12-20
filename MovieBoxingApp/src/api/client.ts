@@ -1,8 +1,40 @@
 import { storage } from '@/src/utils/storage';
 import { API_BASE } from '@/src/config';
 import { emitSessionExpired } from '@/src/utils/authEvents';
+import * as Application from 'expo-application';
 
 const BASE_URL = API_BASE;
+
+/**
+ * MB-056. The build number, sent on every request as `X-App-Version`.
+ *
+ * NOT A SECURITY CONTROL, and it must never become one. It is self-reported
+ * by the client and trivially spoofed by anyone who can send an HTTP request,
+ * so it is only good for two things: seeing what the installed base is
+ * actually running, and making server-side behaviour conditional during a
+ * migration. Adoption numbers are what tell you when it is safe to raise the
+ * floor or tighten an endpoint - which is the problem MB-014 had and this
+ * header exists to answer.
+ *
+ * Read once at module load. `nativeBuildVersion` cannot change while the
+ * process is alive - a new build is a new process.
+ */
+const APP_BUILD_VERSION: string | null = Application.nativeBuildVersion ?? null;
+
+/**
+ * The headers every request shares.
+ *
+ * There were three copies of this object: the refresh call and both
+ * apiRequest and putRequest. MB-019 is on record for what happens when those
+ * two drift apart - each had its own refresh logic and they raced each other.
+ * One builder, so a fourth caller cannot start a fourth variant.
+ */
+const buildHeaders = (token: string | null, extra?: HeadersInit): HeadersInit => ({
+  'Content-Type': 'application/json',
+  ...(APP_BUILD_VERSION ? { 'X-App-Version': APP_BUILD_VERSION } : {}),
+  ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  ...(extra || {}),
+});
 
 /**
  * Read a response body once, whatever shape the server sent it in.
@@ -74,7 +106,7 @@ const refreshAccessToken = async (): Promise<string | null> => {
     try {
       response = await fetch(`${BASE_URL}/auth/refresh`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: buildHeaders(null),
         body: JSON.stringify({ refreshToken }),
       });
     } catch (err) {
@@ -118,11 +150,7 @@ export const apiRequest = async <T = any>(
   // 1. Use the updated key name 'accessToken'
   let token = await storage.getItemAsync('accessToken');
 
-  const headers: HeadersInit = {
-    'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    ...(options.headers || {}),
-  };
+  const headers: HeadersInit = buildHeaders(token, options.headers);
 
   let response = await fetch(`${BASE_URL}${endpoint}`, {
     ...options,
@@ -174,11 +202,7 @@ export const putRequest = async <T = any>(
   // 1. Use the updated key name 'accessToken'
   let token = await storage.getItemAsync('accessToken');
 
-  const headers: HeadersInit = {
-    'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    ...(options.headers || {}),
-  };
+  const headers: HeadersInit = buildHeaders(token, options.headers);
 
   // Convert the body object to a JSON string if provided
   const requestBody = body ? JSON.stringify(body) : undefined;
