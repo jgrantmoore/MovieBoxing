@@ -24,6 +24,7 @@ import {
     searchLimiter,
     generalLimiter,
 } from './middleware/rateLimit.js';
+import { readAppConfig, describeAppConfig } from './utils/appConfig.js';
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -64,7 +65,16 @@ app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
 app.use('/api/auth/verify-email', authLimiter);
 app.use('/api/auth/sync-google', authLimiter);
+app.use('/api/auth/apple', authLimiter);
 app.use('/api/auth/resend-code', emailLimiter);
+// MB-059. forgot-password sends mail, so it takes the email budget - and it is
+// the one unauthenticated endpoint that will send to an address the caller
+// merely typed, which is the definition of what emailLimiter is for.
+// reset-password sends nothing but accepts a guessable code, so it takes the
+// auth budget, which counts failures only: a user getting their own code right
+// spends nothing, while someone working through the code space pays per miss.
+app.use('/api/auth/forgot-password', emailLimiter);
+app.use('/api/auth/reset-password', authLimiter);
 app.use('/api/auth/check-username', usernameCheckLimiter);
 app.use('/api/contact/create', emailLimiter);
 app.use('/api/movies/search', searchLimiter);
@@ -147,6 +157,23 @@ if (process.env.ENABLE_CRON === 'false') {
 
 app.get('/health', (req, res) => res.send('Movie Boxing API is Live!'));
 
+/**
+ * MB-056. What the app asks at launch to find out whether it is still
+ * supported. Unauthenticated on purpose - a build old enough to be blocked may
+ * well be too old to log in, and the gate has to work before any session
+ * exists. Covered by generalLimiter via the `/api` mount above.
+ *
+ * NOT folded into /health, though the item suggested it: /health is
+ * root-level, returns a plain string, and is what the platform healthcheck
+ * probes. Turning it into JSON risks deploys being marked unhealthy for the
+ * sake of saving one route.
+ *
+ * Read per request rather than cached at boot, so changing the variable and
+ * restarting is the whole procedure - and so a running process never serves a
+ * floor that someone has already changed.
+ */
+app.get('/api/config', (req, res) => res.json(readAppConfig()));
+
 httpServer.listen(port, () => {
     // Log which environment and database this process is bound to, so a
     // misconfigured deploy is obvious in the first lines of the log.
@@ -166,7 +193,11 @@ httpServer.listen(port, () => {
         // - and in both cases users simply never hear anything. Say it at boot.
         `push=${process.env.PUSH_DRY_RUN === 'true' ? 'DRY-RUN (sends nothing)' : 'live'} ` +
         `expo_access_token=${process.env.EXPO_ACCESS_TOKEN ? 'set' : 'unset'} ` +
-        `reminder_hour=${process.env.PUSH_REMINDER_HOUR ?? '9'}`
+        `reminder_hour=${process.env.PUSH_REMINDER_HOUR ?? '9'} ` +
+        // MB-056: a floor set too high blocks every install, and a floor left
+        // unset silently gates nothing. Both are invisible until someone
+        // notices, so say which one this process is running.
+        `${describeAppConfig(readAppConfig())}`
     );
     console.log(`Server & Sockets running on port ${port}`);
 });

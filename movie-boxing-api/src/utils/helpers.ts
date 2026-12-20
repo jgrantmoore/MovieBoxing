@@ -270,6 +270,54 @@ export function validateEmail(raw: unknown): IdentityCheck {
     return { ok: true, value };
 }
 
+export const PASSWORD_MIN_LENGTH = 8;
+export const PASSWORD_MAX_LENGTH = 200;
+
+/**
+ * MB-059. What a password may be.
+ *
+ * Note what this does NOT yet apply to. `register` and `updateUser` have never
+ * enforced any password rule at all - register checks only that the field is
+ * non-empty, and updateUser only that it has length - so every existing
+ * account was allowed to choose anything, and some may have. Adding a rule
+ * there is a change to two endpoints the mobile app already talks to, which is
+ * its own piece of work; this validator is used by the reset endpoint only,
+ * where there is no existing client behaviour to break.
+ *
+ * That asymmetry is deliberate but temporary: an account can currently be
+ * registered with a password it could not reset to. Worth closing, and filed
+ * with MB-059 rather than fixed here.
+ *
+ * The maximum is not cosmetic. bcrypt truncates at 72 BYTES, so anything past
+ * that is silently ignored rather than making the password stronger, and a
+ * megabyte-long one is free CPU for an attacker to spend. 200 is well clear of
+ * any real passphrase while keeping the hash call bounded.
+ *
+ * No character-class rule on purpose: it pushes people toward `Password1!` and
+ * away from length, which is the thing that actually helps.
+ */
+export function validatePassword(raw: unknown): IdentityCheck {
+    const value = typeof raw === 'string' ? raw : '';
+
+    if (!value) {
+        return { ok: false, message: "Password is required." };
+    }
+    if (value.length < PASSWORD_MIN_LENGTH) {
+        return {
+            ok: false,
+            message: `Password must be at least ${PASSWORD_MIN_LENGTH} characters.`,
+        };
+    }
+    if (value.length > PASSWORD_MAX_LENGTH) {
+        return {
+            ok: false,
+            message: `Password must be ${PASSWORD_MAX_LENGTH} characters or fewer.`,
+        };
+    }
+
+    return { ok: true, value };
+}
+
 export type IdentityConflict = 'username' | 'email' | null;
 
 /**

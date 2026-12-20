@@ -13,6 +13,7 @@ import {
 import { apiRequest } from '@/src/api/client';
 import { useAuth } from '@/src/context/AuthContext';
 import { API_ORIGIN } from '@/src/config';
+import { useContentWidth } from '@/src/hooks/useContentWidth';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -26,6 +27,8 @@ function useDebounce(value: string, delay: number) {
 }
 
 export default function DraftArena() {
+    // UI-008: centred, width-capped column on iPad and in Split View.
+    const { columnBounds } = useContentWidth();
     const { id } = useLocalSearchParams();
 
     // MB-050. While this screen is open the board updates live over the socket,
@@ -300,7 +303,7 @@ export default function DraftArena() {
             </View>
 
             {/* SINGLE SCROLLVIEW WRAPPER */}
-            <ScrollView contentContainerStyle={{ paddingBottom: 60 }}
+            <ScrollView contentContainerStyle={[{ paddingBottom: 60 }, columnBounds]}
                 keyboardDismissMode="on-drag"
                 keyboardShouldPersistTaps="handled"
             >

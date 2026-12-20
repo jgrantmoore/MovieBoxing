@@ -44,12 +44,15 @@ import LeagueRules from "@/src/components/leagueRules";
 import { formatCurrency } from "@/src/utils/formatCurrency";
 import { updateTeamPickNotifications } from "@/src/utils/teamNotificationScheduler";
 import InlineAd from "@/src/components/InlineAd";
+import { useContentWidth } from '@/src/hooks/useContentWidth';
 
 const formatCommaCurrency = (rev: number) => {
   return `$${rev.toLocaleString()}`;
 };
 
 export default function LeagueDetails() {
+    // UI-008: centred, width-capped column on iPad and in Split View.
+    const { columnBounds } = useContentWidth();
   const { id } = useLocalSearchParams();
   const router = useRouter();
   const { session, loading: authLoading } = useAuth();
@@ -372,14 +375,44 @@ export default function LeagueDetails() {
     <View className="flex-1 bg-slate-950">
       <Stack.Screen options={{ headerShown: false }} />
 
+      {/*
+        removeClippedSubviews is deliberately NOT set on this list. It used to
+        be true. Three reasons to leave it off, in decreasing order of how sure
+        I am of them:
+
+        1. React Native documents it as an Android optimisation and warns it is
+           bug-prone on iOS. This app is iOS-only.
+        2. There is no benefit to weigh against that here. The list is one row
+           per team, and dropping the flag does not disable virtualisation -
+           FlatList still windows rows via windowSize/maxToRenderPerBatch. The
+           flag only detaches already-rendered offscreen rows.
+        3. UNPROVEN, but the reason this was looked at: these rows carry
+           <InlineAd />. A native ad registers its headline, body, media and
+           call-to-action views with the SDK by pointer, once on mount, and
+           NativeAsset never un-registers them - it has no effect cleanup. So a
+           detached row would leave the SDK holding asset views that are no
+           longer inside the GADNativeAdView, which is the shape of the
+           "assets outside the native ad view" complaint AdMob's native ad
+           validator sometimes raised.
+
+        Be clear about (3): it was NOT reproduced. With the flag on and three
+        teams, the validator still reported "No implementation issues found",
+        most likely because a list that short never clips anything. So this is
+        a plausible mechanism removed on the strength of (1) and (2), not a
+        diagnosis confirmed. If the complaint comes back, it is still open.
+
+        Worth knowing either way: react-native-google-mobile-ads sets
+        removeClippedSubviews={false} on NativeAdView itself, so the library
+        does treat this as a real hazard - but that only guards the ad view's
+        own children, not an ancestor list detaching the whole row.
+      */}
       <FlatList
         ref={parentFlatListRef}
         data={activeTab === "teams" ? sortedTeams : []}
         keyExtractor={(item) => item.TeamId.toString()}
         showsVerticalScrollIndicator={true}
-        contentContainerStyle={{ paddingBottom: 100 }}
+        contentContainerStyle={[{ paddingBottom: 100 }, columnBounds]}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#dc2626" />}
-        removeClippedSubviews={true}
         ListHeaderComponent={
           <View className="px-6 pt-8">
             <View className={`flex-row justify-between items-start ${leagueInfo.WinnerId ? "mb-0" : "mb-3"}`}>

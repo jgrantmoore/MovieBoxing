@@ -4,8 +4,12 @@ import { useAuth } from '../../../src/context/AuthContext';
 import { useRouter } from 'expo-router';
 import { Check, X, ArrowRightLeft, Clock, ShieldAlert } from 'lucide-react-native';
 import { apiRequest } from '@/src/api/client';
+import { formatCurrency } from '@/src/utils/formatCurrency';
+import { useContentWidth } from '@/src/hooks/useContentWidth';
 
 export default function TradeCenter() {
+    // UI-008: centred, width-capped column on iPad and in Split View.
+    const { columnStyle } = useContentWidth();
     const { session, loading: authLoading } = useAuth();
     const router = useRouter();
 
@@ -25,11 +29,6 @@ export default function TradeCenter() {
             setLoading(false);
             setRefreshing(false);
         }
-    };
-
-    const formatCurrency = (rev: number) => {
-        if (rev >= 1000000000) return `$${(rev / 1000000000).toFixed(3)}B`;
-        return `$${(rev / 1000000).toFixed(1)}M`;
     };
 
     // Pull-to-refresh handler
@@ -83,7 +82,8 @@ export default function TradeCenter() {
             </View>
 
             <ScrollView
-                className="flex-1 px-6 pt-6"
+                className="flex-1"
+                contentContainerStyle={[{ paddingTop: 24 }, columnStyle]}
                 showsVerticalScrollIndicator={false}
                 refreshControl={
                     <RefreshControl

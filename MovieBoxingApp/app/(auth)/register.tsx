@@ -13,9 +13,12 @@ import {
 } from 'react-native';
 import { useRouter, Stack, useLocalSearchParams } from 'expo-router';
 import { ChevronRight, AlertCircle, Check, Eye, EyeOff, User, Mail, Lock, ShieldCheck, RefreshCw } from 'lucide-react-native';
+import * as AppleAuthentication from 'expo-apple-authentication';
 import { useAuth } from '../../src/context/AuthContext';
 import { putRequest, readBody } from '../../src/api/client';
 import { API_BASE } from '../../src/config';
+import { SOCIAL_BUTTON_HEIGHT } from '../../src/theme/tokens';
+import { useContentWidth } from '@/src/hooks/useContentWidth';
 
 const BoxingGloveL = require('../../assets/images/boxingloveL.png');
 const BoxingGloveR = require('../../assets/images/boxingloveR.png');
@@ -31,8 +34,10 @@ export const HeaderLogo = () => (
 );
 
 export default function Register() {
+    // UI-008: centred, width-capped column on iPad and in Split View.
+    const { columnStyle } = useContentWidth();
     const router = useRouter();
-    const { login, loginWithGoogle } = useAuth();
+    const { login, loginWithGoogle, loginWithApple, appleAuthAvailable, finishUsernameSetup } = useAuth();
 
     // MB-016. Login sends unverified accounts here with ?verifyUserId=<id>.
     // Without it this screen's verify step was reachable only in the moments
@@ -69,6 +74,7 @@ export default function Register() {
 
     const [loading, setLoading] = useState(false);
     const [isGoogleSubmitting, setIsGoogleSubmitting] = useState(false);
+    const [isAppleSubmitting, setIsAppleSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [ageVerified, setAgeVerified] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
@@ -246,6 +252,38 @@ export default function Register() {
         }
     };
 
+    // MB-061. The Apple twin of handleGoogleLogin. It reuses
+    // needsGoogleUsername rather than adding a second flag: the prompt is
+    // about a placeholder username from a social sign-up, and both paths
+    // produce exactly that.
+    const handleAppleLogin = async () => {
+        setIsAppleSubmitting(true);
+        setError(null);
+        try {
+            const result = await loginWithApple();
+
+            if (result.cancelled) return;
+
+            if (result.isNewUser) {
+                if (result.username) {
+                    setFormData(prev => ({ ...prev, username: result.username as string }));
+                }
+                setNeedsGoogleUsername(true);
+            }
+        } catch {
+            // The provider has already logged the detail. The commonest real
+            // cause is a device with no Apple Account signed in, which the
+            // system reports as a generic failure, so the message says so
+            // rather than leaving the user with nothing to act on.
+            Alert.alert(
+                "Apple Sign-In Failed",
+                "Could not finish signing in with Apple. If this device is not signed in to an Apple Account, add one in Settings and try again.",
+            );
+        } finally {
+            setIsAppleSubmitting(false);
+        }
+    };
+
     const handleUpdateUsername = async () => {
         setError(null);
         if (usernameStatus.available === false) {
@@ -265,6 +303,10 @@ export default function Register() {
             });
 
             // 2. If putRequest encounters a non-200 status, it throws an error.
+            // MB-064: lift the hold before navigating. The layout is what
+            // normally moves a signed-in user out of this group, and it has
+            // been standing down while the prompt was open.
+            finishUsernameSetup();
             Alert.alert("Success!", "Your profile is set up.");
             router.replace('/(tabs)'); 
 
@@ -281,7 +323,7 @@ export default function Register() {
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} className="flex-1 bg-slate-950">
             <Stack.Screen options={{ headerShown: false }} />
 
-            <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 24 }} keyboardShouldPersistTaps="handled">
+            <ScrollView contentContainerStyle={[{ flexGrow: 1, justifyContent: 'center', paddingVertical: 24 }, columnStyle]} keyboardShouldPersistTaps="handled">
                 <View className="mb-10 items-center">
                     <HeaderLogo />
                     <Text className="text-5xl font-black uppercase italic tracking-tighter text-white">
@@ -497,10 +539,34 @@ export default function Register() {
                                 <View className="flex-1 h-[1px] bg-neutral-800" />
                             </View>
 
+                            {/* MB-061. Apple above Google: guideline 4.8
+                                wants the privacy-preserving option at least
+                                as prominent. Apple's own button component,
+                                because they specify the mark and wording and
+                                a lookalike is itself a rejection. */}
+                            {appleAuthAvailable && (
+                                <View className="mb-3">
+                                    {isAppleSubmitting ? (
+                                        <View className="bg-black border border-neutral-800 rounded-2xl items-center justify-center" style={{ height: SOCIAL_BUTTON_HEIGHT }}>
+                                            <ActivityIndicator color="white" />
+                                        </View>
+                                    ) : (
+                                        <AppleAuthentication.AppleAuthenticationButton
+                                            buttonType={AppleAuthentication.AppleAuthenticationButtonType.SIGN_UP}
+                                            buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
+                                            cornerRadius={16}
+                                            style={{ width: '100%', height: SOCIAL_BUTTON_HEIGHT }}
+                                            onPress={handleAppleLogin}
+                                        />
+                                    )}
+                                </View>
+                            )}
+
                             <TouchableOpacity
                                 onPress={handleGoogleLogin}
-                                disabled={loading || isGoogleSubmitting}
-                                className="bg-black border border-neutral-800 py-4 rounded-2xl flex-row items-center justify-center"
+                                disabled={loading || isGoogleSubmitting || isAppleSubmitting}
+                                className="bg-black border border-neutral-800 rounded-2xl flex-row items-center justify-center"
+                                style={{ height: SOCIAL_BUTTON_HEIGHT }}
                             >
                                 {isGoogleSubmitting ? <ActivityIndicator color="white" /> : (
                                     <>
@@ -521,6 +587,11 @@ export default function Register() {
                     onPress={() => {
                         // Arrived from login to verify: there is no half-filled
                         // register form behind this, so go back to login.
+                        // MB-064: backing out of the username prompt keeps the
+                        // account that was just created - it only declines to
+                        // rename it - so the hold has to come off either way,
+                        // otherwise the user is stranded on the auth group.
+                        if (arrivedToName || needsGoogleUsername) finishUsernameSetup();
                         if (arrivedToVerify || arrivedToName) router.replace('/login');
                         else if (needsVerification) setNeedsVerification(false);
                         else if (needsGoogleUsername) setNeedsGoogleUsername(false);

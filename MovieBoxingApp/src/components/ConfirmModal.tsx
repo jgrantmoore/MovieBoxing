@@ -32,8 +32,6 @@ export const ConfirmModal = ({ visible, config, onClose, isLoading = false }: Co
     movie,
   } = config;
 
-  console.log(movie);
-
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View className="flex-1 bg-black/80 items-center justify-center p-6">
@@ -53,7 +51,7 @@ export const ConfirmModal = ({ visible, config, onClose, isLoading = false }: Co
             {message}
           </Text>
 
-          {movie.title && (
+          {movie?.title && (
             <View className="flex-row items-center bg-neutral-950/50 p-3 rounded-2xl border border-neutral-800/60 mb-4">
               <Image
                 source={{ uri: `https://image.tmdb.org/t/p/w200${movie.poster_path}` }}

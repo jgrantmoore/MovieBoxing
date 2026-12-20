@@ -8,8 +8,11 @@ import { Save, Calendar, ShieldCheck, X } from 'lucide-react-native';
 import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { apiRequest } from '../../../../src/api/client';
 import { RefreshContext } from '@/src/context/RefreshContext';
+import { useContentWidth } from '@/src/hooks/useContentWidth';
 
 export default function LeagueSettings() {
+    // UI-008: centred, width-capped column on iPad and in Split View.
+    const { columnStyle } = useContentWidth();
     const { id } = useLocalSearchParams();
     const router = useRouter();
 
@@ -158,7 +161,7 @@ export default function LeagueSettings() {
         <View className="flex-1 bg-slate-950">
             <Stack.Screen options={{ title: "ARENA SETTINGS" }} />
 
-            <ScrollView className="p-6"
+            <ScrollView contentContainerStyle={[{ paddingVertical: 24 }, columnStyle]}
                 keyboardDismissMode="on-drag"
                 keyboardShouldPersistTaps="handled"
             >

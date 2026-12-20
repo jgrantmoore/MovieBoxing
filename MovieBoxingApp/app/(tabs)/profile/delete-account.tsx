@@ -4,6 +4,7 @@ import { useRouter, Stack } from 'expo-router';
 import { useAuth } from '@/src/context/AuthContext';
 import { apiRequest } from '@/src/api/client';
 import { AlertTriangle } from 'lucide-react-native';
+import { useContentWidth } from '@/src/hooks/useContentWidth';
 
 /**
  * MB-023. In-app account deletion, required by App Store guideline 5.1.1(v).
@@ -14,6 +15,8 @@ import { AlertTriangle } from 'lucide-react-native';
  * iOS.
  */
 export default function DeleteAccount() {
+    // UI-008: centred, width-capped column on iPad and in Split View.
+    const { columnStyle } = useContentWidth();
     const { logout } = useAuth();
     const router = useRouter();
     const [currentPassword, setCurrentPassword] = useState('');
@@ -55,7 +58,7 @@ export default function DeleteAccount() {
                 headerTitleStyle: { fontWeight: '900' },
             }} />
 
-            <ScrollView className="p-6" keyboardShouldPersistTaps="handled">
+            <ScrollView contentContainerStyle={[{ paddingVertical: 24 }, columnStyle]} keyboardShouldPersistTaps="handled">
                 <View className="flex-row items-center gap-x-3 mb-5">
                     <AlertTriangle size={22} color="#dc2626" strokeWidth={3} />
                     <Text className="text-white font-black uppercase italic text-lg">This cannot be undone</Text>

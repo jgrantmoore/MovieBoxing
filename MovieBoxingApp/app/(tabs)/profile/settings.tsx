@@ -3,13 +3,23 @@ import { View, Text, ScrollView, TouchableOpacity, Alert } from 'react-native';
 import { useRouter, Stack } from 'expo-router';
 import { useAuth } from '@/src/context/AuthContext';
 import { storage } from '@/src/utils/storage';
-import { LogOut, ChevronRight, Shield, User, Mail, HandHelping, Trash2 } from 'lucide-react-native';
+import { LogOut, ChevronRight, Shield, User, Mail, HandHelping, Trash2, SlidersHorizontal } from 'lucide-react-native';
+import { AdsConsent } from 'react-native-google-mobile-ads';
+import {
+    setCanRequestAds,
+    setPrivacyOptionsRequired,
+    usePrivacyOptionsRequired,
+} from '@/src/utils/adsConsent';
+import { useContentWidth } from '@/src/hooks/useContentWidth';
 
 const TUTORIAL_DISMISSED_KEY = 'movieboxing_tutorial_dismissed';
 
 export default function AccountSettings() {
+    // UI-008: centred, width-capped column on iPad and in Split View.
+    const { columnStyle } = useContentWidth();
     const { logout, session } = useAuth();
     const router = useRouter();
+    const privacyOptionsRequired = usePrivacyOptionsRequired();
 
     const handleLogout = () => {
         Alert.alert(
@@ -27,6 +37,24 @@ export default function AccountSettings() {
                 }
             ]
         );
+    };
+
+    // MB-063. Reopening the form can change the answer, so both values are
+    // written back from what it returns rather than left stale until the next
+    // launch — a user who withdraws consent here should stop seeing ads now,
+    // and one who turns the control off should lose the row.
+    const handlePrivacyOptions = async () => {
+        try {
+            const info = await AdsConsent.showPrivacyOptionsForm();
+            setCanRequestAds(info.canRequestAds);
+            setPrivacyOptionsRequired(info.privacyOptionsRequirementStatus === 'REQUIRED');
+        } catch (err) {
+            console.warn('[UMP] privacy options form failed to open:', err);
+            Alert.alert(
+                'Privacy options unavailable',
+                'We could not open your privacy settings just now. Please check your connection and try again.',
+            );
+        }
     };
 
     const handleViewTutorial = async () => {
@@ -56,7 +84,7 @@ export default function AccountSettings() {
                 headerTitleStyle: { fontWeight: '900' }
             }} />
 
-            <ScrollView className="p-6">
+            <ScrollView contentContainerStyle={[{ paddingVertical: 24 }, columnStyle]}>
 
                 <Text className="text-[10px] font-black text-neutral-500 uppercase tracking-widest mb-4">Account</Text>
                 <View className="bg-neutral-900/30 border border-neutral-800 rounded-[2rem] px-6 mb-8">
@@ -85,6 +113,22 @@ export default function AccountSettings() {
                         label="Privacy Policy"
                         onPress={() => router.push('/privacy')}
                     />
+                    {/* MB-063. Google reports privacyOptionsRequirementStatus
+                        REQUIRED in the EEA and in regulated US states, and
+                        requires a persistent control that reopens the form.
+                        It carries different weight in each: in the EEA it is
+                        how consent is withdrawn, while under US state law
+                        nothing is shown at launch, so this row IS the
+                        opt-out. Hidden where it is not required, as Google
+                        asks. */}
+                    {privacyOptionsRequired && (
+                        <SettingItem
+                            icon={<SlidersHorizontal size={18} color="#dc2626" />}
+                            label="Privacy Options"
+                            sublabel="Manage consent and ad personalisation"
+                            onPress={handlePrivacyOptions}
+                        />
+                    )}
                     <SettingItem
                         icon={<Mail size={18} color="#dc2626" />}
                         label="Contact Us"

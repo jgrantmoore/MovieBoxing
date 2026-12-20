@@ -2,13 +2,16 @@ import React from 'react';
 import { View, Text, ScrollView, TouchableOpacity } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Stack, useRouter } from 'expo-router';
+import { useContentWidth } from '@/src/hooks/useContentWidth';
 
 export default function Privacy() {
+    // UI-008: centred, width-capped column on iPad and in Split View.
+    const { columnStyle } = useContentWidth();
     const router = useRouter();
 
     return (
         <SafeAreaView className="flex-1 bg-slate-950" edges={['top']}>
-            <ScrollView className="flex-1 bg-slate-950 px-6 mt-12">
+            <ScrollView className="flex-1 bg-slate-950 mt-12" contentContainerStyle={columnStyle}>
 
                 <View className="py-12 pb-24">
                     {/* Header */}

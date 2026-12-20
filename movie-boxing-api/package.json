@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit",
     "smoke:sockets": "node scripts/smoke-sockets.mjs",
     "test": "node --import tsx --test src/__tests__/*.test.ts",
-    "verify:push": "tsx scripts/verify-push.ts"
+    "verify:push": "tsx scripts/verify-push.ts",
+    "seed:reviewer": "tsx scripts/seed-reviewer.ts"
   },
   "keywords": [],
   "author": "",
@@ -26,6 +27,7 @@
     "express-rate-limit": "^8.7.5",
     "glin-profanity": "^3.3.0",
     "google-auth-library": "^10.6.2",
+    "jose": "^6.3.1",
     "jsonwebtoken": "^9.0.3",
     "node-cron": "^4.2.1",
     "pg": "^8.20.0",

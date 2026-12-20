@@ -19,11 +19,18 @@
  *
  * RUN THE API WITH A RAISED AUTH LIMIT (MB-026):
  *
- *   PORT=7071 ENABLE_CRON=false RATE_LIMIT_AUTH_MAX=200 PUSH_DRY_RUN=true npm run dev
+ *   PORT=7071 ENABLE_CRON=false RATE_LIMIT_AUTH_MAX=200 PUSH_DRY_RUN=true \
+ *   PASSWORD_RESET_ECHO=true npm run dev
  *
  * PUSH_DRY_RUN matters (MB-050): making a draft pick and proposing a trade now
  * fire push notifications, and without it this suite tries to reach Expo for
  * real on every one.
+ *
+ * PASSWORD_RESET_ECHO matters (MB-059): a reset code exists only in an inbox,
+ * so without it the MB-059 section can test the refusals but not a reset that
+ * works, and it says so and skips those assertions. The flag is ignored unless
+ * the caller is on loopback and NODE_ENV is not production - see
+ * resetEchoAllowed in authController.ts. Never set it in a deployment.
  *
  * The auth limiter counts FAILED attempts, and this suite deliberately
  * produces dozens of them (taken names, malformed input, bad Google tokens),
@@ -265,6 +272,65 @@ const main = async () => {
     r = await req('/auth/sync-google', { method: 'POST', body: { token: forged } });
     check('forged token claiming a seeded user is rejected', r.status === 401, `${r.status} ${r.text.slice(0, 60)}`);
     check('forged token did NOT return a session', !r.json?.accessToken, r.json?.accessToken ? 'TOKEN ISSUED' : 'no token issued');
+
+    // MB-061. The Apple endpoint has the same shape of hazard as the Google
+    // one and therefore gets the same probes. A correctly signed Apple token
+    // proves Apple issued it, not that Apple issued it to THIS app, so the
+    // forged-token case below is the one that matters: it is structurally a
+    // real Apple token, claiming a seeded user, and it must not buy a session.
+    console.log('\n--- MB-061 Apple token verification ---');
+    r = await req('/auth/apple', { method: 'POST', body: {} });
+    check('missing Apple identity token is rejected', r.status === 400, `${r.status} ${r.text.slice(0, 60)}`);
+
+    r = await req('/auth/apple', { method: 'POST', body: { identityToken: 'not-a-jwt' } });
+    check('malformed Apple token is rejected with 401', r.status === 401, `${r.status} ${r.text.slice(0, 60)}`);
+
+    const forgedApple = [
+        b64({ alg: 'RS256', kid: 'nope', typ: 'JWT' }),
+        b64({
+            iss: 'https://appleid.apple.com',
+            aud: 'com.someone.else',
+            sub: '001234.forged.0001', email: 'admin@seed.test', email_verified: 'true',
+            exp: Math.floor(Date.now() / 1000) + 3600,
+        }),
+        'ZmFrZXNpZ25hdHVyZQ',
+    ].join('.');
+    r = await req('/auth/apple', { method: 'POST', body: { identityToken: forgedApple } });
+    check('forged Apple token claiming a seeded user is rejected', r.status === 401, `${r.status} ${r.text.slice(0, 60)}`);
+    check('forged Apple token did NOT return a session', !r.json?.accessToken, r.json?.accessToken ? 'TOKEN ISSUED' : 'no token issued');
+
+    // The audience is the boundary (MB-047). A token with the right issuer but
+    // another app's bundle id must fail even before the signature is weighed.
+    const wrongAudience = [
+        b64({ alg: 'RS256', kid: 'nope', typ: 'JWT' }),
+        b64({
+            iss: 'https://appleid.apple.com',
+            aud: 'com.grantmoore.someotherapp',
+            sub: '001234.forged.0002',
+            exp: Math.floor(Date.now() / 1000) + 3600,
+        }),
+        'ZmFrZXNpZ25hdHVyZQ',
+    ].join('.');
+    r = await req('/auth/apple', { method: 'POST', body: { identityToken: wrongAudience } });
+    check('Apple token for another bundle id is rejected', r.status === 401, `${r.status} ${r.text.slice(0, 60)}`);
+
+    console.log('\n--- MB-056 version gate config ---');
+    // The gate has to work for a build too old to log in, so this endpoint
+    // must answer with no token at all.
+    r = await req('/config');
+    check('config endpoint answers unauthenticated', r.status === 200, `${r.status}`);
+    check('config returns an integer floor', Number.isInteger(r.json?.minSupportedBuild),
+        `minSupportedBuild=${JSON.stringify(r.json?.minSupportedBuild)}`);
+    check('config returns an integer recommended build', Number.isInteger(r.json?.recommendedBuild),
+        `recommendedBuild=${JSON.stringify(r.json?.recommendedBuild)}`);
+    // A blocking screen whose button goes nowhere is a dead end.
+    check('config returns an http(s) store url', /^https?:\/\//.test(r.json?.storeUrl ?? ''),
+        `${r.json?.storeUrl}`);
+    // The floor can never be below zero, whatever is in the environment - that
+    // is the fail-open contract, and it is the half that cannot be checked by
+    // reading the code on a running deploy.
+    check('config floor is never negative', (r.json?.minSupportedBuild ?? -1) >= 0,
+        `${r.json?.minSupportedBuild}`);
 
     console.log('\n--- MB-008 admin-only endpoints ---');
     r = await req('/movies/test-profane?text=hello');
@@ -590,8 +656,8 @@ const main = async () => {
     const board = await req(`/leagues/leaderboard?id=${finished.LeagueId}`);
     check('its leaderboard loads', board.status === 200 && Array.isArray(board.json), `${board.status}`);
     const leader = board.json[0];
-    check('the leaderboard ranks on STARTERS only (admin 300, not rival 770)',
-        Number(leader.TotalRevenue) === 300 && String(leader.OwnerUserId) === String(admin.userId),
+    check('the leaderboard ranks on STARTERS only (admin $300.0M, not rival $770.0M)',
+        Number(leader.TotalRevenue) === 300_000_000 && String(leader.OwnerUserId) === String(admin.userId),
         `leader=${leader.OwnerName} total=${leader.TotalRevenue} owner=${leader.OwnerUserId}`);
 
     const beforeSettle = await req(`/leagues?id=${finished.LeagueId}`, { token: admin.accessToken });
@@ -627,7 +693,7 @@ const main = async () => {
     const boardAfter = await req(`/leagues/leaderboard?id=${finished.LeagueId}`);
     check('the leaderboard is unchanged by freezing',
         String(boardAfter.json[0]?.OwnerUserId) === String(leader.OwnerUserId)
-        && Number(boardAfter.json[0]?.TotalRevenue) === 300,
+        && Number(boardAfter.json[0]?.TotalRevenue) === 300_000_000,
         `${boardAfter.json[0]?.OwnerUserId} / ${boardAfter.json[0]?.TotalRevenue}`);
 
 
@@ -831,6 +897,172 @@ const main = async () => {
     });
     check('unregistering an unknown token is not an error', pt.status === 200 && pt.json?.removed === 0,
         `${pt.status} removed=${pt.json?.removed}`);
+
+    console.log('\n--- MB-059 password reset ---');
+
+    // Uses `drifter`, which belongs to no league and is touched only by the
+    // MB-010 section above, and `rival` for the attempt cap (that test never
+    // redeems a code, so rival's password is unchanged by it). drifter's
+    // password is put back at the end through /user/update - the same trick the
+    // MB-014 section uses - because a second reset code would have to wait out
+    // the 60-second per-account cooldown.
+    //
+    // NOTE on budgets. forgot-password shares ONE emailLimiter bucket with
+    // resend-code and contact/create (10 per 15 minutes per IP by default), and
+    // this section spends 2 of it. reset-password is on the auth limiter, which
+    // counts failures, and the attempt-cap test below spends 6.
+    //
+    // THE CODE-DEPENDENT HALF ONLY RUNS LOCALLY. forgot-password returns the
+    // code as `devCode` only when PASSWORD_RESET_ECHO=true, NODE_ENV is not
+    // production, and the caller is on loopback - there is no other way for an
+    // HTTP-only suite to learn a code that exists solely in an inbox. Against
+    // the deployed development API those assertions are skipped and the total
+    // is lower; the refusal paths below still run everywhere.
+    //
+    //   PORT=7071 ENABLE_CRON=false RATE_LIMIT_AUTH_MAX=200 PUSH_DRY_RUN=true \
+    //   PASSWORD_RESET_ECHO=true npm run dev
+
+    const DRIFTER_NEW_PW = 'DrifterResetPassword123!';
+
+    r = await req('/auth/forgot-password', { method: 'POST', body: {} });
+    check('forgot-password with no email is refused', r.status === 400, `${r.status} ${r.text.slice(0, 60)}`);
+
+    r = await req('/auth/forgot-password', { method: 'POST', body: { email: 'not-an-email' } });
+    check('forgot-password with a malformed email is refused', r.status === 400, `${r.status} ${r.text.slice(0, 60)}`);
+
+    // Account enumeration. These two answers must be indistinguishable, or the
+    // endpoint becomes an oracle for "does this address have an account".
+    const unknownAsk = await req('/auth/forgot-password', {
+        method: 'POST', body: { email: 'definitely-nobody@seed.test' },
+    });
+    check('forgot-password for an unknown address answers 200', unknownAsk.status === 200, `${unknownAsk.status}`);
+
+    const knownAsk = await req('/auth/forgot-password', {
+        method: 'POST', body: { email: 'drifter@seed.test' },
+    });
+    check('forgot-password for a real address answers 200', knownAsk.status === 200, `${knownAsk.status}`);
+    check('...with the same message as the unknown address',
+        knownAsk.json?.message === unknownAsk.json?.message,
+        `known=${JSON.stringify(knownAsk.json?.message)} unknown=${JSON.stringify(unknownAsk.json?.message)}`);
+    check('...and the unknown address is told nothing extra',
+        unknownAsk.json?.devCode === undefined,
+        `devCode=${unknownAsk.json?.devCode}`);
+
+    r = await req('/auth/reset-password', {
+        method: 'POST', body: { email: 'drifter@seed.test', code: 'nope', password: DRIFTER_NEW_PW },
+    });
+    check('reset-password refuses a code of the wrong shape', r.status === 400, `${r.status} ${r.text.slice(0, 60)}`);
+
+    r = await req('/auth/reset-password', {
+        method: 'POST', body: { email: 'not-an-email', code: 'ABCD2345', password: DRIFTER_NEW_PW },
+    });
+    check('reset-password refuses a malformed email', r.status === 400, `${r.status} ${r.text.slice(0, 60)}`);
+
+    r = await req('/auth/reset-password', {
+        method: 'POST', body: { email: 'drifter@seed.test', code: 'ABCD2345', password: 'short' },
+    });
+    check('reset-password refuses a password under the minimum', r.status === 400, `${r.status} ${r.text.slice(0, 60)}`);
+
+    const driftCode = knownAsk.json?.devCode;
+
+    if (!driftCode) {
+        console.log('  SKIP  the code-dependent assertions (no devCode: set PASSWORD_RESET_ECHO=true and run against localhost)');
+    } else {
+        // A well-formed code that is simply not the right one.
+        const wrongCode = driftCode === 'AAAA2222' ? 'BBBB3333' : 'AAAA2222';
+        r = await req('/auth/reset-password', {
+            method: 'POST', body: { email: 'drifter@seed.test', code: wrongCode, password: DRIFTER_NEW_PW },
+        });
+        check('a well-formed but wrong code is refused', r.status === 400, `${r.status} ${r.text.slice(0, 60)}`);
+
+        // The right code against the wrong account. The lookup is scoped by
+        // user as well as by code, so this must not resolve.
+        r = await req('/auth/reset-password', {
+            method: 'POST', body: { email: 'admin@seed.test', code: driftCode, password: DRIFTER_NEW_PW },
+        });
+        check("a valid code does not work on someone else's account", r.status === 400, `${r.status} ${r.text.slice(0, 60)}`);
+
+        // A refused password must not have consumed the code.
+        r = await req('/auth/reset-password', {
+            method: 'POST', body: { email: 'drifter@seed.test', code: driftCode, password: 'tiny' },
+        });
+        check('a password the rules refuse does not burn the code', r.status === 400, `${r.status}`);
+
+        const drifterBefore = await req('/auth/login', {
+            method: 'POST', body: { username: 'drifter', password: PW },
+        });
+        const drifterOldRefresh = drifterBefore.json?.refreshToken;
+
+        r = await req('/auth/reset-password', {
+            method: 'POST', body: { email: 'drifter@seed.test', code: driftCode, password: DRIFTER_NEW_PW },
+        });
+        check('the correct code resets the password', r.status === 200, `${r.status} ${r.text.slice(0, 80)}`);
+        check('...answering in JSON with a message', typeof r.json?.message === 'string', `${r.text.slice(0, 60)}`);
+        check('...and issuing no session of its own, since the caller proved nothing but the inbox',
+            r.json?.accessToken === undefined && r.json?.refreshToken === undefined,
+            `accessToken=${r.json?.accessToken} refreshToken=${r.json?.refreshToken}`);
+
+        // Single use.
+        r = await req('/auth/reset-password', {
+            method: 'POST', body: { email: 'drifter@seed.test', code: driftCode, password: DRIFTER_NEW_PW },
+        });
+        check('the same code cannot be redeemed twice', r.status === 400, `${r.status} ${r.text.slice(0, 60)}`);
+
+        r = await req('/auth/login', { method: 'POST', body: { username: 'drifter', password: PW } });
+        check('the old password no longer logs in', r.status === 401, `${r.status}`);
+
+        r = await req('/auth/login', { method: 'POST', body: { username: 'drifter', password: DRIFTER_NEW_PW } });
+        check('the new password logs in', r.status === 200, `${r.status} ${r.text.slice(0, 60)}`);
+        const drifterAfter = r.json;
+
+        // MB-014 revokes every session on a password change; a reset must do
+        // the same, or whoever forced the reset keeps their session.
+        r = await req('/auth/refresh', { method: 'POST', body: { refreshToken: drifterOldRefresh } });
+        check('every refresh token from before the reset is revoked', r.status !== 200, `${r.status}`);
+
+        // Put it back, so this section can run again without re-seeding. Goes
+        // through /user/update rather than a second code: the per-account
+        // cooldown on forgot-password is 60 seconds.
+        r = await req('/user/update', {
+            method: 'PUT', token: drifterAfter.accessToken,
+            body: { password: PW, currentPassword: DRIFTER_NEW_PW },
+        });
+        check('the seeded password is restored for re-runs', r.status === 200, `${r.status} ${r.text.slice(0, 80)}`);
+
+        // The attempt cap, on `rival`. Nothing here redeems a code, so rival's
+        // password is untouched and the sections after this are unaffected.
+        const rivalAsk = await req('/auth/forgot-password', {
+            method: 'POST', body: { email: 'rival@seed.test' },
+        });
+        const rivalCode = rivalAsk.json?.devCode;
+
+        if (!rivalCode) {
+            console.log('  SKIP  the attempt cap (no devCode for rival)');
+        } else {
+            let capStatuses = [];
+            for (let i = 0; i < 5; i++) {
+                const guess = `ZZZZ${String(2345 + i)}`;
+                const attempt = await req('/auth/reset-password', {
+                    method: 'POST', body: { email: 'rival@seed.test', code: guess, password: DRIFTER_NEW_PW },
+                });
+                capStatuses.push(attempt.status);
+            }
+            check('the first four wrong codes are refused with 400',
+                capStatuses.slice(0, 4).every(st => st === 400), capStatuses.join(','));
+            check('the fifth trips the attempt cap with 429',
+                capStatuses[4] === 429, capStatuses.join(','));
+
+            // And the cap burns the code, so the real one is dead too.
+            const afterCap = await req('/auth/reset-password', {
+                method: 'POST', body: { email: 'rival@seed.test', code: rivalCode, password: DRIFTER_NEW_PW },
+            });
+            check('the correct code is dead once the cap is hit', afterCap.status === 400, `${afterCap.status}`);
+
+            // Which must not have changed rival's password.
+            r = await req('/auth/login', { method: 'POST', body: { username: 'rival', password: PW } });
+            check('a capped-out reset leaves the account working', r.status === 200, `${r.status}`);
+        }
+    }
 
     // MB-023. Closing an account. THIS SECTION MUST STAY LAST: it
     // consumes the `bench` account, so nothing after it can log in as

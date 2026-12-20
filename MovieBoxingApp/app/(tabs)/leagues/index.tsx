@@ -5,12 +5,15 @@ import {
     Text,
     TouchableOpacity,
     ActivityIndicator,
-    RefreshControl
+    RefreshControl,
 } from 'react-native';
 import Animated, {
     LinearTransition,
     FadeInLeft,
-    FadeOutRight
+    FadeOutRight,
+    FadeIn,
+    FadeOut,
+    useReducedMotion
 } from 'react-native-reanimated';
 import { Link, router } from 'expo-router';
 import { MovieCard } from '../../../src/components/MovieCard';
@@ -22,13 +25,34 @@ import { TourGuideZone, useTourGuideController } from "rn-tourguide";
 import { tutorialScrollBridge } from '@/src/utils/tutorialScrollBridge';
 import { useFocusEffect } from '@react-navigation/native';
 import '../../../global.css';
-import { isReanimatedV2 } from 'react-native-draggable-flatlist/lib/typescript/constants';
 import { formatCurrency } from '@/src/utils/formatCurrency';
+import { text as color, fontScale } from '@/src/theme/tokens';
+import { useContentWidth } from '@/src/hooks/useContentWidth';
 
 type SortOption =
     | 'START_ASC' | 'START_DESC'
     | 'END_ASC' | 'END_DESC'
     | 'BOX_ASC' | 'BOX_DESC';
+
+/**
+ * iPad and Split View. UI-008: the width logic that started here now lives in
+ * `src/hooks/useContentWidth.ts` and is applied across the app; what follows
+ * is the account of why it exists.
+ *
+ * `app.json` sets `ios.supportsTablet: true`, so this ships to iPad as a
+ * first-class target, and until now the layout had no idea: a 24pt gutter and
+ * one narrow column down the middle of a 1024pt screen.
+ *
+ * This is the bounded version of the fix: a wider gutter and a centred,
+ * max-width column, which reads as deliberate on a tablet. A genuine
+ * multi-column league grid is a larger change and is not attempted here.
+ */
+/** 1 -> "1st", 2 -> "2nd", 11 -> "11th", 22 -> "22nd". */
+const ordinal = (n: number) => {
+    const suffixes = ['th', 'st', 'nd', 'rd'];
+    const v = n % 100;
+    return `${n}${suffixes[(v - 20) % 10] ?? suffixes[v] ?? suffixes[0]}`;
+};
 
 const DUMMY_TEAMS: Team[] = [
     {
@@ -176,20 +200,32 @@ export default function Leagues() {
     const scrollRefs = useRef<{ [key: number]: ScrollView | null }>({});
     const scrollOffsets = useRef<{ [key: number]: number }>({});
 
-    const STARTING_SLOTS = 5;
-
     const { getCurrentStep } = useTourGuideController();
     const tourAdvanced = useRef(false); // prevent double-firing
 
+    /**
+     * Reduce Motion.
+     *
+     * Every roster card entered on a 50ms stagger - an eight-slot roster is a
+     * 400ms cascade of lateral movement, repeated per league and again on every
+     * bench toggle. That is the motion class Reduce Motion exists to suppress,
+     * and nothing in this app checked for it. Horizontal slides become
+     * crossfades; the layout transition is dropped entirely.
+     */
+    const reduceMotion = useReducedMotion();
+
+    // iPad / Split View. UI-008: this screen had the only copy of this logic;
+    // it is now shared, so every screen gets the same column.
+    const { gutter, maxWidth } = useContentWidth();
+
     useEffect(() => {
-        console.log("tsb val changed: " + tutorialScrollBridge.isTourRunning)
         if (tutorialScrollBridge.isTourRunning) {
             setDisplayTeams(DUMMY_TEAMS);
         } else {
             setDisplayTeams(teams)
         }
 
-    }, [tutorialScrollBridge.isTourRunning]);
+    }, [tutorialScrollBridge.isTourRunning, teams]);
 
     //Auto advance the tutorial tooltip when active.
     useFocusEffect(
@@ -219,7 +255,6 @@ export default function Leagues() {
         try {
             const data = await apiRequest<Team[]>('/teams/my-teams');
             setTeams(data || []);
-            console.log(data[1].Picks)
         } catch (err) {
             console.error("Leagues fetch error:", err);
         } finally {
@@ -237,11 +272,41 @@ export default function Leagues() {
         fetchLeagues(false);
     };
 
-    // Helper to calculate total box office for a specific team row
-    const getTeamTotalBoxOffice = (team: Team) => {
-        return team.Picks.reduce((sum, p) =>
-            p.OrderDrafted <= STARTING_SLOTS ? sum + (p.BoxOffice || 0) : sum, 0
-        );
+    /**
+     * The team's score, as the server computed it.
+     *
+     * This used to be summed here, from `OrderDrafted <= STARTING_SLOTS` with
+     * STARTING_SLOTS hard-coded to 5. Two things were wrong with that. Leagues
+     * carry their own `StartingNumber` - every seeded one is 3 - so the 5 was
+     * simply a guess. And draft order is not the same question as whether a
+     * pick starts: with 3 starters and 1 bench, the bench pick is drafted
+     * 4th, 4 <= 5, so THE BENCH COUNTED TOWARD THE TOTAL. MB-011 exists
+     * because exactly that disagreement once let the crowned winner differ
+     * from the leader shown all season; it had been fixed on the server and
+     * was still live here.
+     */
+    const getTeamTotalBoxOffice = (team: Team) => team.TotalRevenue ?? 0;
+
+    /**
+     * Where this team stands, or null when there is nothing to say yet.
+     *
+     * Returns null while the league's leader is on nothing, because before any
+     * film has opened every team is tied on zero and a position would be
+     * noise - or worse, three teams ranked 1st, 2nd and 3rd in a season that
+     * has not started.
+     */
+    const describeStanding = (team: Team) => {
+        const { Rank, TiedCount, TeamCount, TotalRevenue, LeaderRevenue } = team;
+        if (!Rank || !TeamCount || !LeaderRevenue) return null;
+
+        const isTied = (TiedCount ?? 1) > 1;
+        const place = `${isTied ? 'Tied ' : ''}${ordinal(Rank)} of ${TeamCount}`;
+
+        if (Rank === 1) {
+            return { label: isTied ? place : `${place} \u00b7 Leading`, leading: !isTied };
+        }
+        const gap = Math.max(0, LeaderRevenue - (TotalRevenue ?? 0));
+        return { label: `${place} \u00b7 ${formatCurrency(gap)} behind`, leading: false };
     };
 
     // Client-side sorting logic computed dynamically
@@ -257,8 +322,8 @@ export default function Leagues() {
                 case 'START_DESC': return startDateB - startDateA;
                 case 'END_ASC': return endA - endB;
                 case 'END_DESC': return endB - endA;
-                case 'BOX_ASC': return getTeamTotalBoxOffice(a) - getTeamTotalBoxOffice(b);
-                case 'BOX_DESC': return getTeamTotalBoxOffice(b) - getTeamTotalBoxOffice(a);
+                case 'BOX_ASC': return (a.TotalRevenue ?? 0) - (b.TotalRevenue ?? 0);
+                case 'BOX_DESC': return (b.TotalRevenue ?? 0) - (a.TotalRevenue ?? 0);
                 default: return 0;
             }
         });
@@ -297,32 +362,63 @@ export default function Leagues() {
     if (loading) {
         return (
             <View className="flex-1 bg-slate-950 items-center justify-center">
-                <ActivityIndicator color="#dc2626" size="large" />
+                <ActivityIndicator
+                    color={color.accent}
+                    size="large"
+                    accessibilityLabel="Loading your leagues"
+                />
             </View>
         );
     }
 
     return (
+        // A14, settled by measurement rather than assumption.
+        //
+        // The audit flagged this screen for having no safe-area wrapper, unlike
+        // contact.tsx and PrivacyView.tsx. Running it showed the tab navigator's
+        // header DOES render here and already provides the top inset, so there
+        // is no live defect. Wrapping this in `SafeAreaView edges={['top']}`
+        // was tried and reverted: react-navigation does not mark that inset as
+        // consumed for this nested screen, so the wrapper added a second one
+        // and pushed the title ~80pt down the page.
+        //
+        // What remains is a dependency, not a bug: this screen is safe because
+        // of a header it does not own. If `headerShown` is ever turned off for
+        // the leagues tab, add the inset here in the same commit.
         <ScrollView
             className="flex-1 bg-slate-950"
             refreshControl={
                 <RefreshControl
                     refreshing={refreshing}
                     onRefresh={onRefresh}
-                    tintColor="#dc2626"
+                    tintColor={color.accent}
                 />
             }
         >
-            <View className="px-6 py-8">
+            <View
+                className="py-8 w-full self-center"
+                style={{ paddingHorizontal: gutter, maxWidth }}
+            >
 
                 {/* Header Section */}
                 <TourGuideZone zone={6} text="This is your leagues page!" shape="rectangle">
                     <View className="flex-row justify-between items-end mb-8">
                         <View>
-                            <Text className="text-5xl font-black uppercase italic tracking-tighter text-white">
+                            {/* The one element with its own cap, for a measured
+                                reason: at 1.6 this broke mid-word into
+                                "YOUR / LEAG / UES". See fontScale.display. */}
+                            <Text
+                                className="text-5xl font-black uppercase italic tracking-tighter text-white"
+                                maxFontSizeMultiplier={fontScale.display}
+                                accessibilityRole="header"
+                            >
                                 YOUR <Text className="text-red-600">LEAGUES</Text>
                             </Text>
-                            <Text className="text-neutral-500 font-mono uppercase tracking-widest text-[10px] mt-2">
+                            <Text
+                                className="font-mono uppercase tracking-widest text-[11px] mt-2"
+                                style={{ color: color.muted }}
+                                maxFontSizeMultiplier={fontScale.content}
+                            >
                                 Manage your rosters
                             </Text>
                         </View>
@@ -336,12 +432,27 @@ export default function Leagues() {
                             onPress={() => setShowSortDropdown(!showSortDropdown)}
                             activeOpacity={0.8}
                             className="bg-neutral-900 border border-neutral-800 rounded-xl p-4 flex-row justify-between items-center"
+                            accessibilityRole="button"
+                            accessibilityLabel={`Sort leagues by ${getSortLabel(currentSort)}`}
+                            accessibilityHint="Opens the list of sort options"
+                            accessibilityState={{ expanded: showSortDropdown }}
                         >
-                            <View>
-                                <Text className="text-neutral-500 font-mono uppercase text-[9px] tracking-widest mb-0.5">Sort Leagues By</Text>
-                                <Text className="text-white font-bold text-xs uppercase italic">{getSortLabel(currentSort)}</Text>
+                            <View className="flex-1 mr-2">
+                                <Text
+                                    className="font-mono uppercase text-[11px] tracking-widest mb-0.5"
+                                    style={{ color: color.muted }}
+                                    maxFontSizeMultiplier={fontScale.content}
+                                >
+                                    Sort Leagues By
+                                </Text>
+                                <Text
+                                    className="text-white font-bold text-xs uppercase italic"
+                                    maxFontSizeMultiplier={fontScale.content}
+                                >
+                                    {getSortLabel(currentSort)}
+                                </Text>
                             </View>
-                            <ChevronDown size={16} color="#525252" />
+                            <ChevronDown size={16} color={color.muted} />
                         </TouchableOpacity>
 
                         {showSortDropdown && (
@@ -354,8 +465,15 @@ export default function Leagues() {
                                             setShowSortDropdown(false);
                                         }}
                                         className={`p-4 border-t border-neutral-800/50 ${currentSort === opt ? 'bg-neutral-800/40' : ''}`}
+                                        accessibilityRole="button"
+                                        accessibilityLabel={getSortLabel(opt)}
+                                        accessibilityState={{ selected: currentSort === opt }}
                                     >
-                                        <Text className={`text-xs font-black uppercase italic ${currentSort === opt ? 'text-red-600' : 'text-neutral-400'}`}>
+                                        <Text
+                                            className="text-xs font-black uppercase italic"
+                                            style={{ color: currentSort === opt ? color.accentReadable : color.secondary }}
+                                            maxFontSizeMultiplier={fontScale.content}
+                                        >
                                             {getSortLabel(opt)}
                                         </Text>
                                     </TouchableOpacity>
@@ -368,15 +486,33 @@ export default function Leagues() {
                     {/* Quick Actions */}
                     <View className="flex-row gap-3 mb-12">
                         <Link href="/leagues/search" asChild>
-                            <TouchableOpacity className="flex-1 bg-neutral-900 border border-neutral-800 p-4 rounded-2xl flex-row items-center justify-center">
-                                <Search size={18} color="#dc2626" />
-                                <Text className="text-white font-black uppercase italic ml-2 text-xs">Search</Text>
+                            <TouchableOpacity
+                                className="flex-1 bg-neutral-900 border border-neutral-800 p-4 rounded-2xl flex-row items-center justify-center"
+                                accessibilityRole="button"
+                                accessibilityLabel="Search for a league to join"
+                            >
+                                <Search size={18} color={color.accent} />
+                                <Text
+                                    className="text-white font-black uppercase italic ml-2 text-xs"
+                                    maxFontSizeMultiplier={fontScale.content}
+                                >
+                                    Search
+                                </Text>
                             </TouchableOpacity>
                         </Link>
                         <Link href="/leagues/create" asChild>
-                            <TouchableOpacity className="flex-1 bg-red-600 p-4 rounded-2xl flex-row items-center justify-center">
+                            <TouchableOpacity
+                                className="flex-1 bg-red-600 p-4 rounded-2xl flex-row items-center justify-center"
+                                accessibilityRole="button"
+                                accessibilityLabel="Create a new league"
+                            >
                                 <Plus size={18} color="white" />
-                                <Text className="text-white font-black uppercase italic ml-2 text-xs">Create</Text>
+                                <Text
+                                    className="text-white font-black uppercase italic ml-2 text-xs"
+                                    maxFontSizeMultiplier={fontScale.content}
+                                >
+                                    Create
+                                </Text>
                             </TouchableOpacity>
                         </Link>
                     </View>
@@ -387,6 +523,7 @@ export default function Leagues() {
                     {sortedTeams.length > 0 ? (
                         sortedTeams.map((team) => {
                             const totalBoxOffice = getTeamTotalBoxOffice(team);
+                            const standing = describeStanding(team);
 
                             const isBenchOpen = openBench.has(team.TeamId);
                             const displaySlots = isBenchOpen
@@ -400,28 +537,88 @@ export default function Leagues() {
                                             pathname: "/(tabs)/leagues/[id]",
                                             params: { id: team.LeagueId }
                                         })}
+                                        accessibilityRole="button"
+                                        accessibilityLabel={[
+                                            team.LeagueName,
+                                            `your team ${team.TeamName}`,
+                                            `team total ${formatCurrency(totalBoxOffice)}`,
+                                            standing?.label.replace('\u00b7', ','),
+                                        ].filter(Boolean).join(', ')}
+                                        accessibilityHint="Opens this league"
                                     >
-                                        <View className="flex-row justify-between items-center mb-4">
-                                            <View className="flex-1">
-                                                <Text className="text-2xl font-black uppercase italic text-white">
+                                        <View className="mb-4">
+                                            {/* Identity left, figure right, aligned at the TOP so
+                                                the league name and the total share one edge.
+                                                `items-center` put two lines against three and
+                                                guaranteed no shared edge at all. */}
+                                            <View className="flex-row justify-between items-start">
+                                                <Text
+                                                    className="flex-1 pr-3 text-2xl font-black uppercase italic text-white"
+                                                    maxFontSizeMultiplier={fontScale.content}
+                                                >
                                                     {team.LeagueName}
                                                 </Text>
-                                                <Text className="text-white font-bold text-[10px] mt-1 uppercase italic tracking-widest">
-                                                    {team.TeamName}
-                                                </Text>
+
+                                                {/* The figure and its label, and nothing else.
+                                                    The standing line used to sit here too, and
+                                                    being the widest line in the column it set the
+                                                    column's width and squeezed the league name
+                                                    into two lines - a caption pushing the title
+                                                    around. Keep this column short. */}
+                                                <View className="items-end">
+                                                    {/* text-xl font-black is >=18.66px bold, so the
+                                                        brand red clears AA here as large text. */}
+                                                    <Text
+                                                        className="text-xl font-mono font-black text-red-600"
+                                                        maxFontSizeMultiplier={fontScale.content}
+                                                    >
+                                                        {formatCurrency(totalBoxOffice)}
+                                                    </Text>
+                                                    <Text
+                                                        className="text-[11px] uppercase font-bold tracking-widest"
+                                                        style={{ color: color.muted }}
+                                                        maxFontSizeMultiplier={fontScale.content}
+                                                    >
+                                                        Team Total
+                                                    </Text>
+                                                </View>
                                             </View>
 
-                                            <View className="items-end">
-                                                <Text className="text-xl font-mono font-black text-red-600">
-                                                    {formatCurrency(totalBoxOffice)}
+                                            {/* The sub-line: who you are on the left, where you
+                                                stand on the right. Both are the same 11px label
+                                                type, so they read as one line spanning the card
+                                                and give the header a bottom edge. On its own row
+                                                beneath the figure it just floated in whatever gap
+                                                the taller left column left behind.
+
+                                                UI-001. The total was the most prominent figure on
+                                                the page with nothing to compare it against, so the
+                                                only way to learn whether you were winning was to
+                                                open each league. */}
+                                            <View className="flex-row justify-between items-center mt-1">
+                                                <Text
+                                                    className="text-white font-bold text-[11px] uppercase italic tracking-widest"
+                                                    maxFontSizeMultiplier={fontScale.content}
+                                                >
+                                                    {team.TeamName}
                                                 </Text>
-                                                <Text className="text-[8px] text-neutral-600 uppercase font-bold tracking-widest">Team Total</Text>
+                                                {standing && (
+                                                    <Text
+                                                        className="flex-1 ml-3 text-right text-[11px] uppercase font-bold tracking-widest"
+                                                        style={{ color: standing.leading ? color.accentReadable : color.secondary }}
+                                                        maxFontSizeMultiplier={fontScale.content}
+                                                    >
+                                                        {standing.label}
+                                                    </Text>
+                                                )}
                                             </View>
                                         </View>
                                     </TouchableOpacity>
 
-                                    {/* Horizontal Swipeable Roster */}
-                                    <View className="mx-[-24px]">
+                                    {/* Horizontal Swipeable Roster. The negative margin
+                                        bleeds the row to the screen edge and must track
+                                        the responsive gutter, so both come from `gutter`. */}
+                                    <View style={{ marginHorizontal: -gutter }}>
                                         <ScrollView
                                             horizontal
                                             showsHorizontalScrollIndicator={false}
@@ -431,7 +628,7 @@ export default function Leagues() {
                                             }}
                                             scrollEventThrottle={16}
                                         >
-                                            <View className="flex-row px-6">
+                                            <View className="flex-row" style={{ paddingHorizontal: gutter }}>
                                                 {Array.from({ length: displaySlots }).map((_, idx) => {
                                                     const slotNumber = idx + 1;
                                                     const pick = team.Picks.find(p => p.OrderDrafted === slotNumber);
@@ -439,9 +636,13 @@ export default function Leagues() {
                                                     return (
                                                         <Animated.View
                                                             key={`${team.TeamId}-slot-${slotNumber}`}
-                                                            layout={LinearTransition.damping(15)}
-                                                            entering={FadeInLeft.damping(15).delay(idx * 50)}
-                                                            exiting={FadeOutRight.duration(200)}
+                                                            layout={reduceMotion ? undefined : LinearTransition.damping(15)}
+                                                            entering={reduceMotion
+                                                                ? FadeIn.duration(150)
+                                                                : FadeInLeft.damping(15).delay(idx * 50)}
+                                                            exiting={reduceMotion
+                                                                ? FadeOut.duration(150)
+                                                                : FadeOutRight.duration(200)}
                                                             style={{ marginRight: 12 }}
                                                         >
                                                             <MovieCard
@@ -450,7 +651,7 @@ export default function Leagues() {
                                                                 posterUrl={pick?.PosterUrl || null}
                                                                 boxOffice={pick?.BoxOffice || 0}
                                                                 releaseDate={pick?.ReleaseDate || null}
-                                                                isBench={slotNumber > STARTING_SLOTS}
+                                                                isBench={slotNumber > team.StartingNumber}
                                                             />
                                                         </Animated.View>
                                                     );
@@ -468,8 +669,14 @@ export default function Leagues() {
                                             })}
                                             activeOpacity={0.7}
                                             className="flex-1 py-4 bg-neutral-800/50 border border-neutral-800 rounded-2xl items-center justify-center"
+                                            accessibilityRole="button"
+                                            accessibilityLabel={`View ${team.LeagueName}`}
                                         >
-                                            <Text className="text-neutral-400 text-[10px] font-black uppercase tracking-widest">
+                                            <Text
+                                                className="text-[11px] font-black uppercase tracking-widest"
+                                                style={{ color: color.secondary }}
+                                                maxFontSizeMultiplier={fontScale.content}
+                                            >
                                                 View League
                                             </Text>
                                         </TouchableOpacity>
@@ -478,8 +685,17 @@ export default function Leagues() {
                                             onPress={() => toggleBench(team.TeamId)}
                                             activeOpacity={0.7}
                                             className="flex-1 py-4 bg-neutral-800/50 border border-neutral-700/50 rounded-2xl items-center justify-center"
+                                            accessibilityRole="button"
+                                            accessibilityLabel={isBenchOpen
+                                                ? `Hide the bench for ${team.TeamName}`
+                                                : `Show the bench for ${team.TeamName}`}
+                                            accessibilityState={{ expanded: isBenchOpen }}
                                         >
-                                            <Text className="text-neutral-400 text-[10px] font-black uppercase tracking-widest">
+                                            <Text
+                                                className="text-[11px] font-black uppercase tracking-widest"
+                                                style={{ color: color.secondary }}
+                                                maxFontSizeMultiplier={fontScale.content}
+                                            >
                                                 {isBenchOpen ? '← Hide Bench' : '→ View Bench'}
                                             </Text>
                                         </TouchableOpacity>
@@ -489,10 +705,25 @@ export default function Leagues() {
                         })
                     ) : (
                         <View className="bg-neutral-900/50 rounded-3xl border-2 border-dashed border-neutral-800 p-12 items-center">
-                            <Text className="text-neutral-500 italic mb-4">No leagues found.</Text>
+                            <Text
+                                className="italic mb-4"
+                                style={{ color: color.muted }}
+                                maxFontSizeMultiplier={fontScale.content}
+                            >
+                                No leagues found.
+                            </Text>
                             <Link href="/leagues/search" asChild>
-                                <TouchableOpacity>
-                                    <Text className="text-red-600 font-black uppercase italic">Find a league →</Text>
+                                <TouchableOpacity
+                                    accessibilityRole="button"
+                                    accessibilityLabel="Find a league to join"
+                                >
+                                    <Text
+                                        className="font-black uppercase italic"
+                                        style={{ color: color.accentReadable }}
+                                        maxFontSizeMultiplier={fontScale.content}
+                                    >
+                                        Find a league →
+                                    </Text>
                                 </TouchableOpacity>
                             </Link>
                         </View>

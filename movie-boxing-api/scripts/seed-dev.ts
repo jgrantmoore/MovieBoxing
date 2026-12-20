@@ -368,16 +368,57 @@ async function main() {
         movieIds: endedMovies,
     });
 
+    // Box office, in DOLLARS.
+    //
+    // These were 100, 90 and 500 - arithmetic small enough to read, but the
+    // app renders box office in millions (UI-002), so every figure in the
+    // development database displayed as "$0.0M" and no screen that shows money
+    // could be judged against it. They are the same numbers scaled by a
+    // million, so the relationships the fixtures depend on are untouched and
+    // the figures now look like box office.
+    const M = 1_000_000;
+
     // seedLeague fills slots in order, so team 1 (admin) took endedMovies[0..3]
     // and team 2 (rival) took [4..7], with slots 1..3 starting and 4 on the bench.
+    //
+    // The 500M on rival's BENCH is the MB-011 regression fixture: counted
+    // correctly, admin wins 300M to 270M; counted wrongly, with the bench
+    // included, rival wins 770M and the crowned winner stops matching the
+    // leaderboard. Do not flatten it.
     const boxOffice: [number, number][] = [
-        [endedMovies[0], 100], [endedMovies[1], 100], [endedMovies[2], 100], [endedMovies[3], 0],
-        [endedMovies[4], 90],  [endedMovies[5], 90],  [endedMovies[6], 90],  [endedMovies[7], 500],
+        [endedMovies[0], 100 * M], [endedMovies[1], 100 * M], [endedMovies[2], 100 * M], [endedMovies[3], 0],
+        [endedMovies[4], 90 * M],  [endedMovies[5], 90 * M],  [endedMovies[6], 90 * M],  [endedMovies[7], 500 * M],
     ];
-    for (const [movieId, amount] of boxOffice) {
+
+    // The mid-season leagues had no money at all, so "Your Leagues" could show
+    // a standing for a finished season and nothing for a live one - the case
+    // anyone actually looks at. These are movieIds[0..11], which "Summer
+    // Season" and both Crossover leagues all draft, so the three leagues show
+    // the same ranking.
+    //
+    // Pitched so admin is SECOND and can see a gap, rather than leading every
+    // league, and so each team's bench pick is its biggest film: if the bench
+    // were ever counted again, admin would jump to first and the error would
+    // be obvious on the leagues page rather than silent.
+    //
+    //   admin  (movieIds[0..2])  180.4 + 95.2 + 61.5  = 337.1M   2nd
+    //   rival  (movieIds[4..6])  412.3 + 188.9 + 74.6 = 675.8M   1st
+    //   bench  (movieIds[8..10]) 240.0 + 31.2 + 12.8  = 284.0M   3rd
+    const liveBoxOffice: [number, number][] = [
+        [movieIds[0], 180_400_000], [movieIds[1], 95_200_000], [movieIds[2], 61_500_000],
+        [movieIds[3], 900_000_000],   // admin's bench - must never score
+        [movieIds[4], 412_300_000], [movieIds[5], 188_900_000], [movieIds[6], 74_600_000],
+        [movieIds[7], 850_000_000],   // rival's bench
+        [movieIds[8], 240_000_000], [movieIds[9], 31_200_000], [movieIds[10], 12_800_000],
+        [movieIds[11], 700_000_000],  // bench user's bench
+    ];
+
+    for (const [movieId, amount] of [...boxOffice, ...liveBoxOffice]) {
+        if (movieId === undefined) continue;   // fewer movies than slots
         await pool.query('UPDATE "Movies" SET "BoxOffice" = $2 WHERE "MovieId" = $1', [movieId, amount]);
     }
-    log(`league ${ended.leagueId} rigged: admin 300 on starters, rival 270 on starters / 770 with bench`);
+    log(`league ${ended.leagueId} rigged: admin $300.0M on starters, rival $270.0M on starters / $770.0M with bench`);
+    log('mid-season leagues rigged: rival 1st $675.8M, admin 2nd $337.1M, bench 3rd $284.0M');
 
     log('done. Credentials are in seed/README.md');
     await pool.end();

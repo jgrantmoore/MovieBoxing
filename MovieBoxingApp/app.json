@@ -8,7 +8,7 @@
     "orientation": "portrait",
     "icon": "./assets/images/Icon-iOS-Default-1024x1024@1x.png",
     "scheme": "movieboxingapp",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "jsEngine": "hermes",
     "ios": {
@@ -17,6 +17,7 @@
       },
       "supportsTablet": true,
       "jsEngine": "hermes",
+      "usesAppleSignIn": true,
       "bundleIdentifier": "com.grantmoore.movieboxing",
       "associatedDomains": [
         "applinks:movieboxing.com"
@@ -77,6 +78,7 @@
         {
           "iosAppId": "ca-app-pub-1695673969939729~5384495053",
           "androidAppId": "ca-app-pub-1695673969939729~5384495053",
+          "delayAppMeasurementInit": true,
           "userTrackingUsageDescription": "This identifier will be used to deliver personalized ads and content relevant to you.",
           "skAdNetworkItems": [
             "cstr6suwn9.skadnetwork",
