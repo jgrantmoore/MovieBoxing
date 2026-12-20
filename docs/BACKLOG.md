@@ -101,7 +101,7 @@
 - **MB-018:** `loginWithGoogle` returned `void`, so `result.isNewUser` was always `undefined` and the prompt never appeared - a new Google user was stuck with the placeholder username built from their email prefix. It returns `{ isNewUser, username, cancelled }` now (the API has always sent `isNewUser`; the client threw it away). The prompt also works from the **login** screen, which creates accounts just as readily as register did and had no prompt at all, and it pre-fills the API's placeholder so the suggestion is already known to be free.
 - **Verified, with an honest limit.** 110 assertions pass (up from 105), but all of them are server-side: four new ones pin the contract MB-019 now rests on - a garbage refresh token gives 403, a missing one 401, a logged-out one 403, and none of them 5xx. **The client behaviour itself is reviewed, not exercised.** The mobile package has no test runner at all (no jest, no test script, no tests), so there is nowhere to assert that a 500 keeps the session or that four concurrent 401s produce one refresh. That is MB-030, and these two items are a good argument for it.
 
-**MB-024 mostly done (2026-12-09), on `develop` only - not deployed. Android half parked by decision.**
+**MB-024 done and closed (2026-12-19), on `develop` only - not deployed. The Android half is now MB-065 (P4), parked by decision.**
 - **UMP consent now runs before anything else**, via `AdsConsent.gatherConsent()`, which requests a fresh info update and shows the form only where one is required - so it is a no-op outside the EEA and UK. A consent failure is caught and does **not** stop the SDK initializing: losing personalization is better than losing ads entirely.
 - **The order is consent, then ATT, then initialize**, which is Google's own guidance and was not what the code did.
 - **Both prompts moved off first launch.** The ATT prompt and the ads SDK now wait for a session, so they arrive after someone has signed in and seen the app rather than on a cold start. Nothing visible is delayed: ads only render inside the logged-in tabs.
@@ -246,11 +246,12 @@ cleanup and polish. Effort: S ≤ ½ day, M ≈ 1–2 days, L ≥ 3 days.
 > on 2026-12-17 and was in neither backlog, because both are organised around defects and
 > it is a policy gate: nothing is broken, the app is simply not allowed to ship as it is.
 >
-> **MB-024 is cleared as a blocker (2026-12-19).** It was the one of the five that could
-> not be fixed from this repository: the 2026-12-18 run showed no consent message was
-> published in AdMob, so no form could display for anyone. Grant published it, and the
-> re-run shows the form appearing and ads holding off until it is answered. The P0 rating
-> is still on the row below, for Grant to drop.
+> **MB-024 is closed (2026-12-19).** It was the one of the five that could not be fixed
+> from this repository: the 2026-12-18 run showed no consent message was published in
+> AdMob, so no form could display for anyone. Grant published it, and the re-run shows the
+> form appearing and ads holding off until it is answered. Grant dropped the P0 rating the
+> same day, and the Android app ID that had kept the item part-done moved to **MB-065**
+> (P4) once he confirmed Android is not planned - so this is 🟡 and done, not ◐.
 >
 > **Verifying MB-024's US-states message on 2026-12-19 turned up MB-063**, filed the same
 > day: UMP reports `privacyOptionsRequirementStatus: REQUIRED` on both the EEA and the
@@ -289,7 +290,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-006 ✅ | P0 | Bug | API | Google sign-up: infinite loop and every username set to `"0"` | S |
 | MB-007 ✅ | P0 | Security | Web | TMDB bearer token hard-coded in client pages (rotate) | S |
 | MB-008 ✅ | P0 | Security | API | Public ops/test endpoints (box-office sync, snapshot, profanity) | S |
-| MB-024 ◐ | ~~P1~~ **P0** (drop?) | Release | Mobile | AdMob consent (UMP/GDPR): form verified working 2026-12-19, ads gated until it is answered. **No longer release-blocking**; ◐ only for the parked Android app ID | M |
+| MB-024 🟡 | ~~P1~~ ~~**P0**~~ | Release | Mobile | AdMob consent (UMP/GDPR): form verified working on all three geographies 2026-12-19, ads gated until it is answered. **Closed** - the Android app ID left with MB-065 | M |
 | MB-047 ✅ | P0 | Security | API | Google ID tokens accepted from any OAuth client (account takeover) | S |
 | MB-049 ✅ | ~~P2~~ **P0** | Security | API | `login` resolved email OR username and trusted `rows[0]` (was still exploitable) | S |
 | MB-056 | ~~P2~~ **P0** | Release | Mobile+API | No minimum-version gate. **One-way door**: it only works if it is already in the build being gated | M |
@@ -297,6 +298,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-062 | **P0** | Release | API+Infra | The first public build needs `develop` in production, and migration 004 applied **first** | S |
 | MB-063 🟡 | ~~**P0**~~ | Release | Mobile | No way to reopen the consent form - **fixed same day**. "Privacy Options" row on the settings screen, shown only where UMP says REQUIRED | S |
 | MB-064 🟡 | **P1** | Auth | Mobile | The new-user username prompt was never reachable - the root layout redirected over it. MB-018 fixed the plumbing, not this. **Fixed and confirmed on a device 2026-12-19** | S |
+| MB-065 | P4 | Release | Mobile | If Android is ever built: the AdMob `androidAppId` is the iOS one, and push needs FCM. Split from MB-024. **Nothing to do while Android is parked** | S |
 | MB-009 ✅ | P1 | Data integrity | API | Trade accept didn't re-verify ownership; auto-decline crossed leagues | M |
 | MB-010 ✅ | P1 | Data integrity | API+Mobile | Teams could join or leave mid-draft/season; roster settings editable after draft | M |
 | MB-011 ✅ | P1 | Bug | API | League winner disagreed with the leaderboard; missed cron = league never ended | M |
@@ -508,12 +510,12 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 - **Both privacy policies updated.** The web page had been promising deletion on request with no way to do it.
 - **The league-shaped consequences are MB-055**, not done here: admin handover, films back to the pool, and deletion during a live draft.
 
-### MB-024 · ~~P1~~ **P0** · Ads, consent and permissions
+### MB-024 🟡 · ~~P1~~ ~~**P0**~~ · Ads, consent and permissions
 - **Where:** `MovieBoxingApp/app/_layout.tsx:36-85`; `app.json` (`react-native-google-mobile-ads` plugin); `src/components/InlineAd.tsx`; `src/utils/notifications.ts:20`.
 - **Problem:** There's no Google UMP consent flow, which is required to serve ads in the EEA and UK. `androidAppId` equals `iosAppId` (`~5384495053`); AdMob normally issues a separate ID per platform (*needs verification*). The ATT and push permission prompts both fire at first launch, before login and without context. `alert()` fires on every simulator launch.
 - **Fix:** Integrate UMP (`AdsConsent`) before `mobileAds().initialize()`. Confirm the Android app ID in AdMob. Defer the push prompt until the user joins a league. Gate the simulator alert behind `__DEV__` or remove it.
 - **Done on `develop` (2026-12-09):** UMP via `AdsConsent.gatherConsent()` ahead of ATT and ahead of `initialize()`; the ATT prompt and ads SDK deferred until there is a session; the notification prompt moved to joining or creating a league. The simulator `alert()` was already removed by MB-015.
-- **Parked, by decision:** the Android app ID. Android may never ship, so a mismatched ID is not a blocker - but it stays listed here as the **first thing to check if Android is ever released**, since AdMob issues one ID per platform.
+- **The Android app ID is no longer part of this item.** It was the one thing keeping MB-024 open, and it is not iOS work at all - **split out as MB-065 (P4)** on 2026-12-19, when Grant confirmed Android is not planned for the foreseeable future. Keeping a finished iOS item open for a dependency of a platform nobody is building made the list read as though the consent work were unfinished, which it is not.
 - **~~Not exercised~~ EXERCISED 2026-12-18, and the form does not exist.** See the run below. The consent flow is correct; there is nothing in the AdMob account for it to show.
 - **Why the notification timing matters more than it looks:** iOS shows that prompt exactly once per install. Asking at first launch spent it before the user had any reason to agree, so a "no" there was permanent and silent.
 - **Raised to P0 on 2026-12-17**, release-blocking. Not because the code is wrong - it reads correctly and it is on `develop` - but because **it has never been executed**. "Reviewed, not seen working" is not a state to take to a public release that serves ads in the EEA and UK, where the exposure is regulatory as well as App Review. It needs a native build and either an EEA IP or a device registered with a debug geography, run **once**, before submission. If that run is not going to happen, the honest alternative is to disable ads for 1.0 rather than ship an unexercised consent path.
@@ -535,9 +537,49 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 - **Correction to the entry above, and it matters for anyone reading this gate later: `canRequestAds` is not a record of whether the user agreed.** It came back **`true` on both paths** — accepting every purpose and declining every purpose. That is Google's design, not a bug: a decline still permits non-personalized ads, and the SDK applies that difference itself. The flag says whether the consent question has been *settled*; it is false while consent is required and not yet gathered. An earlier draft of this item, and the code comments written with it, described the gate as stopping ads for a user who declines. It does not, and should not. The comments have been corrected.
 - **So the defect the gate actually fixes is ordering, and the logs now show it fixed.** Both ad surfaces mounted and requested as soon as the tabs rendered, while `gatherConsent` was still running — in the EEA, an ad requested before any consent state existed, with the form still on screen. The run confirms the new order: consent cleared → EEA forced → `consent status: OBTAINED` → SDK initialized → `[BannerAd] Ad loaded successfully`, in that sequence, and the screen behind the form carries no banner and no inline ad while it is up.
 - **A free extra:** with ads loaded, AdMob's own native-ad validator overlay reports *"No implementation issues found"* for `InlineAd`, which is worth more than our own reading of the layout code.
-- **Not release-blocking any more.** The reason MB-024 was raised to P0 on 2026-12-17 was that the consent path had never been executed. It has now been executed, against a real published message, on both answers. **The P0 rating can come off at Grant's word** — it is left on here because re-rating in this file is his call, not the reviewer's. The item stays ◐ rather than 🟡 for the reason it always was: the parked Android app ID, which cannot matter until an Android build ships.
+- **CLOSED 2026-12-19, 🟡 on `develop`.** The reason MB-024 was raised to P0 on 2026-12-17 was that the consent path had never been executed. It has been executed since, against a real published message, on both answers and on all three geographies. Grant dropped the P0 rating and the Android app ID left with MB-065, so nothing remains: the item is fixed, not part-done. It is 🟡 rather than ✅ only because `develop` has not been merged to `main` - see MB-062.
 - **~~Still worth deciding~~ Done: Grant published a US-states message, verified 2026-12-19.** Forced `REGULATED_US_STATE` on the same simulator: `status: NOT_REQUIRED | can request ads: true | form available: true`. All three are the right answers. `form available: true` is the one that proves the message is live — the same call errored outright two days earlier. `NOT_REQUIRED` is correct and not a failure: US state laws are opt-**out**, so nothing is shown at launch, ads load without interruption, and `[BannerAd] Ad loaded successfully` still lands after the consent step rather than before it. The ordering fix holds on this path too.
 - **That run found MB-063**, which is the catch in the US-states message: it is only an opt-out if the user can reach it, and nothing in the app reopens the form. Filed separately, because it is not MB-024's defect — it predates all of this work and applies to the EEA path just as much.
+
+### MB-065 · P4 · Prerequisites if Android is ever built
+
+**Split from MB-024 on 2026-12-19, when Grant confirmed Android is not planned for the
+foreseeable future. P4 means parked by decision, as MB-054 does - not "small and
+forgotten". There is nothing to do here until an Android build is actually wanted.**
+
+Why it exists: MB-024 was finished iOS work being held open by a dependency belonging to
+a platform nobody is building. That made a completed consent implementation read as
+part-done. The Android pieces are real, but they are conditional, and they belong
+together rather than scattered through items about other things.
+
+- **The AdMob app ID is wrong, and verified wrong.** `MovieBoxingApp/app.json`:
+
+  ```json
+  "iosAppId":     "ca-app-pub-1695673969939729~5384495053",
+  "androidAppId": "ca-app-pub-1695673969939729~5384495053",
+  ```
+
+  Byte-for-byte the same string. AdMob issues **one app ID per platform**, so this is the
+  iOS ID in the Android slot. It is **completely inert today** - an iOS build never reads
+  `androidAppId` - which is exactly why it can sit here safely, and also why it would not
+  announce itself: the first Android build would simply fail to serve ads, or serve them
+  against the wrong app's configuration, with nothing in the iOS work to suggest a cause.
+  **Register the Android app in AdMob and use its own ID.**
+- **The consent work does carry over.** UMP is cross-platform, so the gate in
+  `src/utils/adsConsent.ts`, the ordering fix and the privacy-options control (MB-063) all
+  apply to Android as they stand. The published AdMob messages, though, are configured per
+  app ID - so a new Android app ID starts with **no messages published**, which is the
+  state MB-024's 2026-12-18 run found and diagnosed. Expect it, rather than rediscovering
+  it: see MB-024 for what that failure looks like.
+- **Push needs FCM.** Android push *is* FCM, and only an APNs key has been set up (see
+  MB-050). That is the other hard Android prerequisite and it is not small.
+- **Nothing declares this project iOS-only.** `app.json` has no `platforms` key, so the
+  Expo default stands and an `android` block is present. No build currently targets
+  Android, but nothing stops one either - worth knowing before someone runs
+  `expo run:android` and trusts what they see.
+- **Not doing:** setting `platforms: ["ios"]` to make the parking explicit. It would be
+  honest, but it is a change to shipping config for a documentation benefit, and this item
+  is where that decision is now recorded instead.
 
 ### MB-025 · P1 · Web session and auth broken
 - **Where:** `movie-boxing/auth.ts:114-130` (jwt callback), `:88` (Google `signIn`).
@@ -782,7 +824,7 @@ problem, not this one.
 - **Verified** (`npm run verify:push`, 22 assertions, `PUSH_DRY_RUN=true`): a film releasing tomorrow produces one reminder however many leagues it spans; a second run the same morning sends nothing; **a moved release date produces a second, corrected reminder**; nothing is sent at 3 AM local; a user with no device gets nothing; and over real HTTP, the *target* of a trade is notified while the proposer is not, and the *next* drafter is put on the clock. Plus 32 API unit tests (timezone arithmetic across DST, ticket-to-token mapping, chunking at 100) and 4 new mobile tests for the handoff. The smoke suite is 140 → **152**.
 - **Discrimination checked:** dropping the date from the dedupe key, mis-mapping the ticket index, and swapping UTC calendar arithmetic for local-clock arithmetic each turn exactly one test red — the last only in a DST timezone, the same way MB-022's day-early bug hid on a UTC server.
 - **NEEDS WORK ONLY GRANT CAN DO, and nothing is delivered until it is done:**
-  1. ~~**An APNs key must be uploaded to Expo**~~ - **DONE 2026-12-13.** A `.p8` push key was generated and assigned to `com.grantmoore.movieboxing` under team `Z69ML3B3XS`. Expo now holds it, so the relay can authenticate to Apple. **FCM is not needed** while Android is parked (MB-024) - Android push *is* FCM, so that becomes required only if Android ships.
+  1. ~~**An APNs key must be uploaded to Expo**~~ - **DONE 2026-12-13.** A `.p8` push key was generated and assigned to `com.grantmoore.movieboxing` under team `Z69ML3B3XS`. Expo now holds it, so the relay can authenticate to Apple. **FCM is not needed** while Android is parked (MB-065, which now holds the Android prerequisites) - Android push *is* FCM, so that becomes required only if Android ships.
      - **Two traps worth knowing, both hit on the way:** `eas-cli` 18.7.0 failed Apple login with "iTunes service key is empty", a stale-fastlane symptom; `npx -y eas-cli@latest` got straight through, so run the current CLI for anything touching Apple auth. Then key creation failed with "agree to the latest Program License Agreement" until that was accepted in the Apple Developer account - it blocks all credential creation and is unrelated to the tooling.
      - A `.p8` auth key is valid for **both** sandbox and production APNs and is stored once per project, so this one key covers development and release builds alike. What still differs per build is `aps-environment`, which decides which environment a given device token belongs to.
 
