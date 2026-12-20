@@ -596,7 +596,7 @@ production. Running it needs either
 `railway run -e production --service "<service>" -- npm run seed:reviewer` with
 `REVIEWER_USER_ID=21 APPLY=1`, or production's `DATABASE_URL` in the environment.
 
-### MB-067 · **P0** · The Sign in with Apple key does not exist
+### MB-067 ◐ · **P0** · The Sign in with Apple key · ~~does not exist~~ **created and set 2026-12-19**
 
 **Found 2026-12-19 while trying to set `APPLE_TEAM_ID`, `APPLE_KEY_ID` and
 `APPLE_PRIVATE_KEY` on production. They cannot be set, because two of the three values do
@@ -632,6 +632,39 @@ not exist anywhere yet.**
     -H 'Content-Type: application/json' -d '{"identityToken":"not-a-jwt"}'
   # 404 = not deployed, 503 = APPLE_CLIENT_IDS missing, 401 = configured correctly
   ```
+
+**RESOLVED for the server half, 2026-12-19.** Grant created the key; the three variables
+are set on the production **MovieBoxing API** service and production came back healthy.
+
+- **Key ID `255BZBG6W6`**, team `Z69ML3B3XS`, P-256, and confirmed to be a *different*
+  file from the App Store Connect key - which was the trap this item was filed about.
+- **Verified against Apple rather than assumed**, which matters because a Sign in with
+  Apple key and an App Store Connect key are indistinguishable on disk: both are
+  `AuthKey_<id>.p8` holding a PKCS#8 P-256 key. The only way to tell them apart is to
+  make Apple judge one. Signing a `client_secret` with it and exchanging a deliberately
+  bogus code returned:
+
+  ```
+  {"error":"invalid_grant","error_description":"The code has expired or has been revoked."}
+  ```
+
+  `invalid_grant` is the proof: Apple **accepted the client assertion** and rejected only
+  the fake code. `invalid_client` would have meant the wrong key, a wrong key id or a
+  wrong team id. This is the check to re-run if revocation ever starts failing.
+- **The private key never passed through a terminal echo or a log**: it was piped from the
+  file straight into `railway variables --set`.
+- The `.p8` downloads exactly once and is currently at
+  `~/Downloads/AuthKey_255BZBG6W6.p8`. It belongs beside the other one in
+  `~/Documents/Private Keys/`, and it is **not** in this repository, which is public.
+
+**STILL BLOCKING: `APPLE_CLIENT_IDS` is not set on production.** Now confirmed by reading
+the service's variables rather than inferred - production holds `APPLE_TEAM_ID`,
+`APPLE_KEY_ID` and `APPLE_PRIVATE_KEY` and no `APPLE_CLIENT_IDS`. The three above are
+**inert without it**, because `isAppleServerConfigured()` requires an audience as well -
+and worse, `verifyAppleIdentityToken` checks the audience, so **sign-in itself fails**,
+not merely revocation. Development has it; production needs
+`APPLE_CLIENT_IDS=com.grantmoore.movieboxing`, which is the value just proven to work.
+
 
 ### MB-065 · P4 · Prerequisites if Android is ever built
 
