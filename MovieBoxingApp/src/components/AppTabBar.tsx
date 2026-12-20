@@ -6,6 +6,7 @@ import { Trophy, Home, User, ArrowRightLeft } from 'lucide-react-native';
 import { TourGuideZone } from 'rn-tourguide';
 import { tutorialScrollBridge } from '../utils/tutorialScrollBridge';
 import { BannerAd, BannerAdSize, TestIds } from 'react-native-google-mobile-ads';
+import { reportAdFailure } from '@/src/utils/adFailure';
 import { useCanRequestAds } from '../utils/adsConsent';
 import { text as tokenText, fontScale } from '../theme/tokens';
 
@@ -136,15 +137,17 @@ export function AppTabBar({ state, descriptors, navigation }: BottomTabBarProps)
                     alignItems: 'center',
                     paddingBottom: 10,
                 }}>
+                    {/* ANCHORED_ADAPTIVE_BANNER, not BANNER. BANNER is a
+                        fixed 320x50, so it left a gap either side on every
+                        iPhone and looked lost on an iPad; the adaptive size
+                        fills the width it is given and picks a sensible
+                        height for the device. The test id beside it has said
+                        ADAPTIVE_BANNER the whole time - the size was simply
+                        not kept in step with it. */}
                     <BannerAd
                         unitId={adUnitId}
-                        size={BannerAdSize.BANNER}
-                        onAdLoaded={() => {
-                            console.log('[BannerAd] Ad loaded successfully');
-                        }}
-                        onAdFailedToLoad={(error) => {
-                            console.warn('[BannerAd] Ad failed to load:', (error as any)?.code, error.message);
-                        }}
+                        size={BannerAdSize.ANCHORED_ADAPTIVE_BANNER}
+                        onAdFailedToLoad={(error) => reportAdFailure('BannerAd', error)}
                     />
                 </View>
             )}

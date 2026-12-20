@@ -30,6 +30,7 @@ the first diagnosis was wrong - see UI-004 and UI-016.
 
 | ID | P | Kind | Area | Summary | Size |
 |---|---|---|---|---|---|
+| UI-013 🟡 | P1 | Ads | Mobile | A network blip was reported with `console.error`, so testers got a red LogBox banner; the banner ad was a fixed 320×50 and the native card pinned to 380pt. **Fixed 2026-12-20** | M |
 | UI-012 🟡 | P1 | Correctness | Mobile | Profile's league list never rendered - `RecenetLeagues` typo meant the empty state always won, beside a count that read the real field. **Fixed 2026-12-19** |  S |
 | UI-008 ◐ | ~~**P0**~~ **P1** | Adaptivity | Mobile | **Apple reviews on iPad** (`supportsTablet: true`). Width containment done 2026-12-19; landscape and Split View handled, and rotation was never broken. What is left is design depth, not a blocker | M |
 | UI-001 🟡 | P1 | Information | Mobile+API | Rank, league size and gap per league; also fixed a total that counted the bench | M |
@@ -381,6 +382,72 @@ fixed at the end.**
   existing.
 - **Fix also hardened the comparison** to `(userInfo?.RecentLeagues?.length ?? 0) > 0`,
   so the undefined case is explicit rather than relying on how `undefined` compares.
+
+### UI-013 🟡 · P1 · Ads threw a red error banner, and sat wrong on every screen
+
+**Fixed 2026-12-20.** Two complaints, one about the error testers kept seeing and one
+about how the ads looked.
+
+**THE ERROR.** Reproduced on an iPhone 15 simulator - a red LogBox banner reading
+`Failed to load inline ad: Error: Error Domai...`, twice. Metro had the whole thing:
+
+```
+Error Domain=com.google.admob Code=2 "The network connection was lost."
+```
+
+- **AdMob code 2 is a network blip.** `InlineAd` reported it with `console.error`, which
+  is what raises the **red** LogBox banner. A transient network failure was being
+  presented as a crash.
+- **`console.warn` is not the fix it looks like.** LogBox shows warnings too, in yellow,
+  and there is no `LogBox.ignoreLogs` anywhere in this app - so the obvious change just
+  recolours the banner. Quieting it properly means keeping an ordinary outcome out of
+  LogBox entirely while staying loud about failures that mean something is broken.
+- **`src/utils/adFailure.ts`** now decides which is which, by iOS `GADErrorCode`: no fill
+  (1), network (2), server (3) and timeout (5) are routine and go to `console.log`;
+  anything else - notably **invalid request (0)**, which means a wrong ad unit id and
+  will never fix itself - keeps a `console.warn`. **10 unit tests**, built around the
+  real message as Metro logged it.
+- **A test caught a real bug in that code.** `summarizeAdError` took the first line to
+  drop AdMob's `gad_response_info` dump, and that does not work: the dump starts on the
+  **same** line, after `UserInfo={`. The cut had to be at the marker, not the newline.
+- **One retry**, 4s apart. Without it a single blip meant no ad on that screen for the
+  whole session, because the effect only re-runs when `canRequestAds` changes, which is
+  roughly never.
+- **Note for anyone re-reading this in a panic:** LogBox exists only in development. No
+  App Store user has ever seen these banners. This was about the people testing the app.
+
+**THE APPEARANCE.**
+- **The banner was `BannerAdSize.BANNER`, a fixed 320×50**, leaving a gap either side of
+  every iPhone and looking lost on an iPad. Now `ANCHORED_ADAPTIVE_BANNER`, which fills
+  the width it is given. The test id beside it had said `ADAPTIVE_BANNER` the whole time;
+  the size was simply never kept in step.
+- **The native card was pinned to 380pt.** Since UI-008 every screen draws into a centred
+  column capped at 760, so on an iPad the ad sat visibly narrower than the cards above
+  and below and read as something that had failed to lay out.
+- **Getting the width right took three goes, and the middle one is worth recording.**
+  Letting the card fill the column fixed the stranded look and overshot: 16:9 of the full
+  width made the ad **41% of an iPad's screen** and pushed "Active Teams" off the bottom.
+  Capping the media's *height* instead was worse again - `NativeMediaView` keeps the
+  creative's own aspect ratio, so a short wide box drew the media against the left edge
+  with a slab of dead card beside it. The answer was to cap the **card's** width at 560,
+  which keeps the media box a true 16:9 so the media fills it.
+- **The icon asset is now drawn** when the creative offers one. App-install ads carry one
+  and content ads do not, so it is conditional; without it those cards looked bare beside
+  the app's own movie cards, which all lead with artwork.
+- **Removed the `[BannerAd] Ad loaded successfully` log.** The tab bar is on every
+  logged-in screen, so it fired on every mount - 25 identical lines in one session, which
+  is how a real message gets missed.
+
+**NOT fixed, and not claimed:** an **"AdMob native ad validator - 1 implementation issue
+found"** notice was seen once on the iPad earlier in the same session. It did not appear
+again after these changes, and **that is not evidence it is gone** - it was never
+reproduced on demand, and its "See issues" detail was never read. Drawing the icon is a
+plausible fix, since an offered-but-undrawn asset is a common finding, but nobody has
+confirmed it. If it reappears, tap **See issues** and record what it actually says.
+
+**Verified:** iPhone 15 and iPad Pro 11-inch, both in the running app. tsc clean both
+ways, eslint at the 74 baseline, 120 tests, and `expo export` bundles. The iPhone's
+layout is unchanged by the 560 cap, which cannot bind on a 393pt screen.
 
 ### UI-009 · P2 · No SF Symbols
 - **Audit A5.** Icons come from `lucide-react-native`, a web icon set that neither aligns
