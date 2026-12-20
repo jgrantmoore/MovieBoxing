@@ -430,6 +430,17 @@ Error Domain=com.google.admob Code=2 "The network connection was lost."
     `insets.left/right` plus a 12pt margin. That fixes the clipping structurally, so
     shrinking the ad is no longer load-bearing. (`eslint` warnings 74 → 73: `insets` had
     been sitting there unused.)
+  - **Then that padding was itself too much, and Grant said so.** Padding by the *whole*
+    `insets.bottom` - 34 on a modern iPhone - pushed the nav row 22pt up the screen, on
+    a bar already taking 16% of it. The home indicator only occupies the last ~20pt, and
+    the complaint being fixed was the banner meeting the corners **sideways**, which the
+    horizontal margin is what actually solves. Now a flat 12pt where there is an inset
+    at all. Measured: the nav row went from **136pt off the bottom back to 114**, within
+    2pt of where it sat before any of this.
+  - **The corners still clear at 12pt, by geometry rather than hope.** iPhone 15's corner
+    radius is ~55pt, so 12pt above the bottom edge the curve reaches
+    `55 - sqrt(55² - 43²) ≈ 21pt` in from the side. The banner's edge is at 36.5pt
+    (320 centred in 393 with the 12pt margin), clearing it by ~16pt.
   - **Then the height.** Narrowing an anchored adaptive banner does **not** make it
     shorter: on iOS the slot takes its height from the device, not from the `width` prop.
     Passing `width={600}` on the iPad left it just as tall - measured against the

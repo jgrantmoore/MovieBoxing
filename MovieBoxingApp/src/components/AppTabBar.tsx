@@ -26,6 +26,8 @@ const LABELS: Record<string, string> = {
 
 /** Clears the display's corner radius at the sides. */
 const BANNER_EDGE_MARGIN = 12;
+/** Enough to sit off the home indicator without spending the whole inset. */
+const BANNER_BOTTOM_GAP = 12;
 /** iOS regular width class, the same boundary useContentWidth uses. */
 const REGULAR_WIDTH = 768;
 
@@ -156,11 +158,15 @@ export function AppTabBar({ state, descriptors, navigation }: BottomTabBarProps)
                 <View style={{
                     width: '100%',
                     alignItems: 'center',
-                    // `insets` was read on line 28 and then never used, so the
-                    // banner sat in the home-indicator strip and ran into the
-                    // display's rounded corners. That is the actual cause of
-                    // the overlap, and shrinking the ad was working around it.
-                    paddingBottom: Math.max(insets.bottom, 10),
+                    // Clearance for the home indicator - but NOT the whole
+                    // inset. `insets.bottom` is 34 on a modern iPhone, and
+                    // padding by all of it pushed the nav row 24pt up the
+                    // screen, which is a lot to spend on a bar that already
+                    // takes 16% of it. The indicator itself only occupies the
+                    // last ~20pt, and the complaint this was fixing was the
+                    // banner meeting the corners SIDEWAYS, which the
+                    // horizontal margin below is what actually solves.
+                    paddingBottom: insets.bottom > 0 ? BANNER_BOTTOM_GAP : 10,
                     paddingLeft: insets.left + BANNER_EDGE_MARGIN,
                     paddingRight: insets.right + BANNER_EDGE_MARGIN,
                 }}>
