@@ -15,8 +15,11 @@ import { apiRequest } from '../../../src/api/client';
 import { storage } from '../../../src/utils/storage';
 import { useAuth } from '../../../src/context/AuthContext';
 import { Eye, EyeOff } from 'lucide-react-native';
+import { useContentWidth } from '@/src/hooks/useContentWidth';
 
 export default function EditProfile() {
+    // UI-008: centred, width-capped column on iPad and in Split View.
+    const { columnStyle } = useContentWidth();
     const { session } = useAuth();
     const router = useRouter();
     const [showPassword, setShowPassword] = useState(false);
@@ -130,7 +133,7 @@ export default function EditProfile() {
         >
             <Stack.Screen options={{ title: 'EDIT PROFILE', headerShown: true }} />
 
-            <ScrollView className="flex-1 px-6">
+            <ScrollView className="flex-1" contentContainerStyle={columnStyle}>
                 <View className="py-10 pb-20">
                     <TouchableOpacity
                         onPress={() => router.back()}

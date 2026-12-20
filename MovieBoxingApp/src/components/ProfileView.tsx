@@ -7,8 +7,11 @@ import { useAuth } from '../../src/context/AuthContext';
 import { TopPerformer } from '../types/league';
 import { MovieCard } from './MovieCard';
 import { formatCurrency } from '@/src/utils/formatCurrency';
+import { useContentWidth } from '@/src/hooks/useContentWidth';
 
 export default function ProfileView({ userId }: { userId: string | number }) {
+    // UI-008: centred, width-capped column on iPad and in Split View.
+    const { columnStyle } = useContentWidth();
     const [loading, setLoading] = useState(true);
     const [userInfo, setUserInfo] = useState<any>(null);
     const [topMovies, setTopMovies] = useState<TopPerformer[]>([]);
@@ -102,6 +105,7 @@ export default function ProfileView({ userId }: { userId: string | number }) {
     return (
         <ScrollView
             className="flex-1 bg-slate-950"
+            contentContainerStyle={columnStyle}
             refreshControl={
                 <RefreshControl
                     refreshing={refreshing}

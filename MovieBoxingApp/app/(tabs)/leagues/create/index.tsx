@@ -9,8 +9,11 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import { ensureNotificationPermissionAsync } from '@/src/utils/notifications';
 import { apiRequest } from '../../../../src/api/client';
 import { RefreshContext } from '@/src/context/RefreshContext';
+import { useContentWidth } from '@/src/hooks/useContentWidth';
 
 export default function CreateLeague() {
+    // UI-008: centred, width-capped column on iPad and in Split View.
+    const { columnStyle } = useContentWidth();
     const router = useRouter();
     const [loading, setLoading] = useState(false);
     const [step, setStep] = useState(1);
@@ -199,10 +202,10 @@ export default function CreateLeague() {
             </View>
 
             <ScrollView
-                className="flex-1 px-6 pt-8"
+                className="flex-1"
+                contentContainerStyle={[{ flexGrow: 1, paddingTop: 32 }, columnStyle]}
                 keyboardDismissMode="on-drag"
                 keyboardShouldPersistTaps="handled"
-                contentContainerStyle={{ flexGrow: 1 }}
             >
                 <View className="flex-1 justify-center">
                     {/* STEP 1: League Name */}

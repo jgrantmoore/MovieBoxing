@@ -18,6 +18,7 @@ import { readBody } from '../../src/api/client';
 import { Mail, Lock, Eye, EyeOff, ChevronRight } from 'lucide-react-native';
 import { useRouter, Stack } from 'expo-router';
 import { SOCIAL_BUTTON_HEIGHT } from '../../src/theme/tokens';
+import { useContentWidth } from '@/src/hooks/useContentWidth';
 
 // Local Assets for Logo
 const BoxingGloveL = require('../../assets/images/boxingloveL.png');
@@ -45,6 +46,8 @@ export const HeaderLogo = () => {
 };
 
 export default function Login() {
+    // UI-008: centred, width-capped column on iPad and in Split View.
+    const { columnStyle } = useContentWidth();
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
     const [showPassword, setShowPassword] = useState(false);
@@ -163,7 +166,7 @@ export default function Login() {
         >
             <Stack.Screen options={{ headerShown: false }} />
 
-            <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 24 }}>
+            <ScrollView contentContainerStyle={[{ flexGrow: 1, justifyContent: 'center', paddingVertical: 24 }, columnStyle]}>
 
                 <View className="mb-10 items-center">
                     <HeaderLogo />

@@ -278,7 +278,25 @@ as neighbours - both are about ads and cards reading as the same kind of object.
 - **Whichever way: check the rotation finding below first.** If landscape genuinely does
   not lay out, the gap between "a centred phone" and "it does not work" is much larger
   than this item assumed when it was written.
-- **Rotation did not re-lay-out at all, 2026-12-17.** Checking the UI-001 header on an
+- **THE ROTATION FINDING BELOW WAS AN ARTIFACT. Checked 2026-12-19 and it is wrong.**
+  Landscape lays out correctly. What misled the 2026-12-17 pass is that **both the
+  simulator screenshot and the accessibility tree report in the device's NATIVE
+  coordinate space**, not the current interface orientation - so a correctly rotated app
+  comes back drawn sideways in a still-portrait 907x1316 frame, with transposed element
+  frames. It looks exactly like a layout failure.
+  - **The control that settles it:** press Home while rotated and screenshot. The **iPad
+    home screen renders sideways too**, in the same portrait canvas. SpringBoard
+    unquestionably supports landscape, so the artifact is in the capture, not the app.
+  - **The measurement that confirms the app is fine:** rotated, the "Sign in with Apple"
+    button reports `57 x 1198`. Transposed, its long edge is 1198 = 1316 - 2x59 gutters,
+    i.e. the layout has taken the **landscape** width. It re-flowed.
+  - So landscape is **unstyled, not broken**, and the gap this item worried about -
+    "if it is real then landscape is not merely unstyled, it does not lay out" - is not
+    there. The work is presentation, which is a much smaller thing.
+  - **Do not judge iPad orientation from a simulator screenshot or an a11y frame.**
+    Compare proportions, or check a system app in the same orientation as a control.
+
+- **~~Rotation did not re-lay-out at all~~, 2026-12-17 - SUPERSEDED, see above.** Checking the UI-001 header on an
   iPad Pro 11-inch (M5) simulator: after a quarter turn the app was DRAWN SIDEWAYS inside
   a still-portrait window rather than re-laid out. The accessibility tree kept reporting
   `screen 907x1316` and gave rotated frames - the league row came back 75 wide by 740
@@ -288,6 +306,51 @@ as neighbours - both are about ads and cards reading as the same kind of object.
   the app, and it was not chased further. Worth being the first thing checked when the
   landscape work above starts, because if it is real then landscape is not merely
   unstyled - it does not lay out.
+
+**WIDTH CONTAINMENT DONE 2026-12-19, on `develop`. Still ◐ - see what is and is not
+fixed at the end.**
+- **First, the rotation question this item said to settle before starting: settled, and
+  the answer is that landscape was never broken.** See the correction above. That removes
+  the larger of the two possible scopes.
+- **What was actually wrong, measured:** every screen but the leagues page was a fixed
+  phone layout. On an iPad in landscape the login card was **1198pt wide**. It is now
+  **674pt**, centred with 321pt either side. The dashboard header went from spanning the
+  display to a 680pt column with 288pt either side.
+- **One shared hook, `src/hooks/useContentWidth.ts`**, holding what previously existed
+  only as two local constants in `leagues/index.tsx`. It returns `columnStyle` (padding +
+  cap + centring) for screens that need a gutter, and `columnBounds` (cap + centring
+  only) for screens like the league arena that already pad their own rows - adding a
+  gutter there would have doubled the padding **on iPhone**, which this item has no
+  business changing. `ContentContainer` wraps the same thing for plain views.
+- **`compactGutter` is a parameter, not a constant, and that is the point.** Screens did
+  not agree on their phone padding - the dashboard is `px-3`, most others `px-6`. Quietly
+  unifying them would have been a visual change to every iPhone screen smuggled in under
+  an iPad item. Each screen passes what it already used.
+- **Applied to every screen**: the four auth screens, the dashboard, trades, all four
+  profile screens (two via `ProfileView`), both privacy screens (via `PrivacyView`),
+  contact, and the five league screens. `+not-found` is a centred one-liner with nothing
+  to contain. Modals, cards and the tab bar are deliberately left full-width.
+- **Verified by measurement, not by eye** - necessary here, because screenshots of a
+  rotated iPad lie:
+  - iPad portrait: dashboard content 680pt, centred, 40pt gutters.
+  - iPad landscape: dashboard 680pt centred with 288pt either side; login 674pt.
+  - **iPhone unchanged.** The login screen's Apple button measures `99,1057,525,96` -
+    byte-identical to before the change - and the dashboard still starts 12pt from the
+    edge, its original `px-3`. That was the regression worth checking, because the change
+    moves padding from the `ScrollView` onto its content container.
+- **Found and fixed on the way:** `ConfirmModal` crashed for any caller that did not pass
+  a `movie`, despite declaring it optional (see MB-056, which hit it first).
+- **WHAT THIS DOES NOT DO.** It stops iPad looking broken; it does not make it look
+  designed. The roster still fills ~390pt of the column and stops; cards are still 120pt
+  phone cards; there is still no multi-column league list. The honest description is now
+  "a well-presented phone layout" rather than "a stretched phone", which is a real
+  improvement and is not the same as iPad-native.
+- **The P0 can come off at Grant's word.** It was raised because a reviewer opening this
+  on an iPad would find landscape and Split View unhandled. Both are handled now - content
+  is contained and centred at any width, which is what Split View needs. What remains is
+  design depth, which is a P1/P2 shape of problem, not a submission blocker. Re-rating is
+  his call, as it was for MB-024.
+
 
 ### UI-009 · P2 · No SF Symbols
 - **Audit A5.** Icons come from `lucide-react-native`, a web icon set that neither aligns

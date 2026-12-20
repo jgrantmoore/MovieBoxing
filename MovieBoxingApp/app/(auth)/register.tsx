@@ -18,6 +18,7 @@ import { useAuth } from '../../src/context/AuthContext';
 import { putRequest, readBody } from '../../src/api/client';
 import { API_BASE } from '../../src/config';
 import { SOCIAL_BUTTON_HEIGHT } from '../../src/theme/tokens';
+import { useContentWidth } from '@/src/hooks/useContentWidth';
 
 const BoxingGloveL = require('../../assets/images/boxingloveL.png');
 const BoxingGloveR = require('../../assets/images/boxingloveR.png');
@@ -33,6 +34,8 @@ export const HeaderLogo = () => (
 );
 
 export default function Register() {
+    // UI-008: centred, width-capped column on iPad and in Split View.
+    const { columnStyle } = useContentWidth();
     const router = useRouter();
     const { login, loginWithGoogle, loginWithApple, appleAuthAvailable, finishUsernameSetup } = useAuth();
 
@@ -320,7 +323,7 @@ export default function Register() {
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} className="flex-1 bg-slate-950">
             <Stack.Screen options={{ headerShown: false }} />
 
-            <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 24 }} keyboardShouldPersistTaps="handled">
+            <ScrollView contentContainerStyle={[{ flexGrow: 1, justifyContent: 'center', paddingVertical: 24 }, columnStyle]} keyboardShouldPersistTaps="handled">
                 <View className="mb-10 items-center">
                     <HeaderLogo />
                     <Text className="text-5xl font-black uppercase italic tracking-tighter text-white">

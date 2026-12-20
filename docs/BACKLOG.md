@@ -302,7 +302,6 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-062 | **P0** | Release | API+Infra | The first public build needs `develop` in production, and migration 004 applied **first** | S |
 | MB-063 🟡 | ~~**P0**~~ | Release | Mobile | No way to reopen the consent form - **fixed same day**. "Privacy Options" row on the settings screen, shown only where UMP says REQUIRED | S |
 | MB-064 🟡 | **P1** | Auth | Mobile | The new-user username prompt was never reachable - the root layout redirected over it. MB-018 fixed the plumbing, not this. **Fixed and confirmed on a device 2026-12-19** | S |
-
 | MB-009 ✅ | P1 | Data integrity | API | Trade accept didn't re-verify ownership; auto-decline crossed leagues | M |
 | MB-010 ✅ | P1 | Data integrity | API+Mobile | Teams could join or leave mid-draft/season; roster settings editable after draft | M |
 | MB-011 ✅ | P1 | Bug | API | League winner disagreed with the leaderboard; missed cron = league never ended | M |

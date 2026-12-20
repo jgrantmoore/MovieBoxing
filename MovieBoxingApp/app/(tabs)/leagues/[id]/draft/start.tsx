@@ -8,8 +8,11 @@ import { useLocalSearchParams, useRouter, Stack } from 'expo-router';
 import { Play, ChevronLeft, GripVertical } from 'lucide-react-native';
 import DraggableFlatList, { ScaleDecorator, RenderItemParams } from 'react-native-draggable-flatlist';
 import { apiRequest } from '../../../../../src/api/client';
+import { useContentWidth } from '@/src/hooks/useContentWidth';
 
 export default function DraftStart() {
+    // UI-008: centred, width-capped column on iPad and in Split View.
+    const { columnStyle } = useContentWidth();
     const { id } = useLocalSearchParams();
     const router = useRouter();
     const [loading, setLoading] = useState(true);
@@ -109,7 +112,7 @@ export default function DraftStart() {
                     keyExtractor={(item) => item.TeamId.toString()}
                     renderItem={renderTeamItem}
                     activationDistance={20} // Higher distance makes scrolling easier
-                    contentContainerStyle={{ paddingHorizontal: 24, paddingTop: 20, paddingBottom: 100 }}
+                    contentContainerStyle={[{ paddingTop: 20, paddingBottom: 100 }, columnStyle]}
                     ListHeaderComponent={
                         <View className="mb-6">
                             <Text className="text-4xl font-black text-white uppercase italic text-center mb-2">Initialize Draft</Text>

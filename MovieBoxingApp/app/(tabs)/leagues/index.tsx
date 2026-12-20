@@ -6,7 +6,6 @@ import {
     TouchableOpacity,
     ActivityIndicator,
     RefreshControl,
-    useWindowDimensions
 } from 'react-native';
 import Animated, {
     LinearTransition,
@@ -28,6 +27,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import '../../../global.css';
 import { formatCurrency } from '@/src/utils/formatCurrency';
 import { text as color, fontScale } from '@/src/theme/tokens';
+import { useContentWidth } from '@/src/hooks/useContentWidth';
 
 type SortOption =
     | 'START_ASC' | 'START_DESC'
@@ -35,15 +35,13 @@ type SortOption =
     | 'BOX_ASC' | 'BOX_DESC';
 
 /**
- * iPad and Split View.
+ * iPad and Split View. UI-008: the width logic that started here now lives in
+ * `src/hooks/useContentWidth.ts` and is applied across the app; what follows
+ * is the account of why it exists.
  *
  * `app.json` sets `ios.supportsTablet: true`, so this ships to iPad as a
  * first-class target, and until now the layout had no idea: a 24pt gutter and
- * one narrow column down the middle of a 1024pt screen. 768 is the iOS regular
- * width-class boundary, and it is read from `useWindowDimensions` rather than
- * `Dimensions.get` so that Split View - which is permitted, because
- * `requireFullScreen` is unset - resizes correctly instead of keeping whatever
- * width the app launched at.
+ * one narrow column down the middle of a 1024pt screen.
  *
  * This is the bounded version of the fix: a wider gutter and a centred,
  * max-width column, which reads as deliberate on a tablet. A genuine
@@ -55,9 +53,6 @@ const ordinal = (n: number) => {
     const v = n % 100;
     return `${n}${suffixes[(v - 20) % 10] ?? suffixes[v] ?? suffixes[0]}`;
 };
-
-const REGULAR_WIDTH_BREAKPOINT = 768;
-const CONTENT_MAX_WIDTH = 760;
 
 const DUMMY_TEAMS: Team[] = [
     {
@@ -219,10 +214,9 @@ export default function Leagues() {
      */
     const reduceMotion = useReducedMotion();
 
-    // iPad / Split View. See REGULAR_WIDTH_BREAKPOINT above.
-    const { width: windowWidth } = useWindowDimensions();
-    const isRegularWidth = windowWidth >= REGULAR_WIDTH_BREAKPOINT;
-    const gutter = isRegularWidth ? 40 : 24;
+    // iPad / Split View. UI-008: this screen had the only copy of this logic;
+    // it is now shared, so every screen gets the same column.
+    const { gutter, maxWidth } = useContentWidth();
 
     useEffect(() => {
         if (tutorialScrollBridge.isTourRunning) {
@@ -403,7 +397,7 @@ export default function Leagues() {
         >
             <View
                 className="py-8 w-full self-center"
-                style={{ paddingHorizontal: gutter, maxWidth: CONTENT_MAX_WIDTH }}
+                style={{ paddingHorizontal: gutter, maxWidth }}
             >
 
                 {/* Header Section */}

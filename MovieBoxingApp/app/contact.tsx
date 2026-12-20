@@ -14,8 +14,11 @@ import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { apiRequest } from '../src/api/client';
 import { useAuth } from '../src/context/AuthContext';
+import { useContentWidth } from '@/src/hooks/useContentWidth';
 
 export default function ContactUs() {
+    // UI-008: centred, width-capped column on iPad and in Split View.
+    const { columnStyle } = useContentWidth();
     const [loading, setLoading] = useState(false);
     const router = useRouter();
     const { session, loading: authLoading } = useAuth();
@@ -62,9 +65,9 @@ export default function ContactUs() {
                 className="flex-1"
             >
                 <ScrollView
-                    className="flex-1 px-6"
+                    className="flex-1"
+                    contentContainerStyle={[{ paddingBottom: 60 }, columnStyle]}
                     keyboardShouldPersistTaps="handled"
-                    contentContainerStyle={{ paddingBottom: 60 }}
                 >
                     <View className="py-12">
                         <TouchableOpacity

@@ -24,8 +24,11 @@ import { tutorialScrollBridge } from '@/src/utils/tutorialScrollBridge';
 import { Button } from '@react-navigation/elements';
 import { useFirstLaunch } from '@/src/context/FirstLaunchContext';
 import InlineAd from '@/src/components/InlineAd';
+import { useContentWidth } from '@/src/hooks/useContentWidth';
 
 export default function Dashboard() {
+    // UI-008: centred, width-capped column on iPad and in Split View. The phone gutter stays 12pt (was px-3).
+    const { columnStyle } = useContentWidth(12);
     const { session, loading: authLoading } = useAuth();
     const { isFirstLaunch } = useFirstLaunch();
     const [teams, setTeams] = useState<Team[]>([]);
@@ -116,7 +119,8 @@ export default function Dashboard() {
 
     return (
         <ScrollView
-            className="flex-1 bg-slate-950 px-3 "
+            className="flex-1 bg-slate-950"
+            contentContainerStyle={columnStyle}
             refreshControl={
                 <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#dc2626" colors={["#dc2626"]} />
             }

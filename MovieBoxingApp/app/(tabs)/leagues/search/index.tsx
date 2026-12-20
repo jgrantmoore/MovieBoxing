@@ -6,8 +6,11 @@ import {
 import { useRouter, Stack } from 'expo-router';
 import { Search, Users, Trophy, ArrowRight, Lock, LockOpen, ChevronLeft } from 'lucide-react-native';
 import { apiRequest } from '../../../../src/api/client'; // Your existing helper
+import { useContentWidth } from '@/src/hooks/useContentWidth';
 
 export default function LeagueSearch() {
+    // UI-008: centred, width-capped column on iPad and in Split View.
+    const { columnStyle } = useContentWidth();
     const router = useRouter();
     const [query, setQuery] = useState('');
     const [leagues, setLeagues] = useState<any[]>([]);
@@ -52,7 +55,8 @@ export default function LeagueSearch() {
             }} />
 
             <ScrollView
-                className="flex-1 px-6"
+                className="flex-1"
+                contentContainerStyle={columnStyle}
                 stickyHeaderIndices={[1]}
                 keyboardDismissMode="on-drag"
                 keyboardShouldPersistTaps="handled"

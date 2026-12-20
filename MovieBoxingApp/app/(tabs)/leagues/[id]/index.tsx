@@ -44,12 +44,15 @@ import LeagueRules from "@/src/components/leagueRules";
 import { formatCurrency } from "@/src/utils/formatCurrency";
 import { updateTeamPickNotifications } from "@/src/utils/teamNotificationScheduler";
 import InlineAd from "@/src/components/InlineAd";
+import { useContentWidth } from '@/src/hooks/useContentWidth';
 
 const formatCommaCurrency = (rev: number) => {
   return `$${rev.toLocaleString()}`;
 };
 
 export default function LeagueDetails() {
+    // UI-008: centred, width-capped column on iPad and in Split View.
+    const { columnBounds } = useContentWidth();
   const { id } = useLocalSearchParams();
   const router = useRouter();
   const { session, loading: authLoading } = useAuth();
@@ -377,7 +380,7 @@ export default function LeagueDetails() {
         data={activeTab === "teams" ? sortedTeams : []}
         keyExtractor={(item) => item.TeamId.toString()}
         showsVerticalScrollIndicator={true}
-        contentContainerStyle={{ paddingBottom: 100 }}
+        contentContainerStyle={[{ paddingBottom: 100 }, columnBounds]}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#dc2626" />}
         removeClippedSubviews={true}
         ListHeaderComponent={

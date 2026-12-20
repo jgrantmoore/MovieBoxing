@@ -10,10 +10,13 @@ import {
     setPrivacyOptionsRequired,
     usePrivacyOptionsRequired,
 } from '@/src/utils/adsConsent';
+import { useContentWidth } from '@/src/hooks/useContentWidth';
 
 const TUTORIAL_DISMISSED_KEY = 'movieboxing_tutorial_dismissed';
 
 export default function AccountSettings() {
+    // UI-008: centred, width-capped column on iPad and in Split View.
+    const { columnStyle } = useContentWidth();
     const { logout, session } = useAuth();
     const router = useRouter();
     const privacyOptionsRequired = usePrivacyOptionsRequired();
@@ -81,7 +84,7 @@ export default function AccountSettings() {
                 headerTitleStyle: { fontWeight: '900' }
             }} />
 
-            <ScrollView className="p-6">
+            <ScrollView contentContainerStyle={[{ paddingVertical: 24 }, columnStyle]}>
 
                 <Text className="text-[10px] font-black text-neutral-500 uppercase tracking-widest mb-4">Account</Text>
                 <View className="bg-neutral-900/30 border border-neutral-800 rounded-[2rem] px-6 mb-8">

@@ -15,6 +15,7 @@ import { useRouter, Stack } from 'expo-router';
 import { ChevronRight, Mail, Lock, Eye, EyeOff, KeyRound, ArrowLeft } from 'lucide-react-native';
 import { readBody } from '../../src/api/client';
 import { API_BASE } from '../../src/config';
+import { useContentWidth } from '@/src/hooks/useContentWidth';
 
 const BoxingGloveL = require('../../assets/images/boxingloveL.png');
 const BoxingGloveR = require('../../assets/images/boxingloveR.png');
@@ -46,6 +47,8 @@ const HeaderLogo = () => (
  * which it was.
  */
 export default function ForgotPassword() {
+    // UI-008: centred, width-capped column on iPad and in Split View.
+    const { columnStyle } = useContentWidth();
     const router = useRouter();
 
     const [phase, setPhase] = useState<'request' | 'reset'>('request');
@@ -145,7 +148,7 @@ export default function ForgotPassword() {
             <Stack.Screen options={{ headerShown: false }} />
 
             <ScrollView
-                contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 24 }}
+                contentContainerStyle={[{ flexGrow: 1, justifyContent: 'center', paddingVertical: 24 }, columnStyle]}
                 keyboardShouldPersistTaps="handled"
             >
                 <View className="mb-10 items-center">

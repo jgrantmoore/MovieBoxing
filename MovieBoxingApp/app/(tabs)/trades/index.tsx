@@ -5,8 +5,11 @@ import { useRouter } from 'expo-router';
 import { Check, X, ArrowRightLeft, Clock, ShieldAlert } from 'lucide-react-native';
 import { apiRequest } from '@/src/api/client';
 import { formatCurrency } from '@/src/utils/formatCurrency';
+import { useContentWidth } from '@/src/hooks/useContentWidth';
 
 export default function TradeCenter() {
+    // UI-008: centred, width-capped column on iPad and in Split View.
+    const { columnStyle } = useContentWidth();
     const { session, loading: authLoading } = useAuth();
     const router = useRouter();
 
@@ -79,7 +82,8 @@ export default function TradeCenter() {
             </View>
 
             <ScrollView
-                className="flex-1 px-6 pt-6"
+                className="flex-1"
+                contentContainerStyle={[{ paddingTop: 24 }, columnStyle]}
                 showsVerticalScrollIndicator={false}
                 refreshControl={
                     <RefreshControl
