@@ -304,7 +304,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-049 ✅ | ~~P2~~ **P0** | Security | API | `login` resolved email OR username and trusted `rows[0]` (was still exploitable) | S |
 | MB-056 🟡 | ~~P2~~ **P0** | Release | Mobile+API | Minimum-version gate **built and verified 2026-12-19**, both tiers. Ships INERT (`MIN_SUPPORTED_BUILD=0`); arm it only once a newer build is on the store | M |
 | MB-061 🟡 | **P0** | Release | Mobile+API | Sign in with Apple - **working end to end on a device, 2026-12-19**. Still blocks release for ONE reason: revocation on deletion is unconfigured (needs the .p8) | M |
-| MB-062 | **P0** | Release | API+Infra | The first public build needs `develop` in production, and migration 004 applied **first** | S |
+| MB-062 ◐ | **P0** | Release | API+Infra | The first public build needs `develop` in production. **Migrations 004 and 005 applied to production 2026-12-19**; what remains is the merge itself | S |
 | MB-063 🟡 | ~~**P0**~~ | Release | Mobile | No way to reopen the consent form - **fixed same day**. "Privacy Options" row on the settings screen, shown only where UMP says REQUIRED | S |
 | MB-064 🟡 | **P1** | Auth | Mobile | The new-user username prompt was never reachable - the root layout redirected over it. MB-018 fixed the plumbing, not this. **Fixed and confirmed on a device 2026-12-19** | S |
 | MB-009 ✅ | P1 | Data integrity | API | Trade accept didn't re-verify ownership; auto-decline crossed leagues | M |
@@ -1611,6 +1611,35 @@ reading the code.
   next launch goes to the app with the placeholder name. Accepted rather than fixed —
   persisting it means another stored key and a migration path for it, and the escape
   hatch is the same one any user has, which is changing the name later.
+
+**MIGRATIONS 004 AND 005 APPLIED TO PRODUCTION, 2026-12-19.** The merge itself is what
+is left.
+
+- **Checked before applying, in the same session** (the pattern 001/002 set): Postgres
+  18.7, `PasswordResets` absent, `Users."AppleUserId"` and `"AppleRefreshToken"` absent,
+  `UQ_Users_Email` present so the earlier migrations were in, 29 users.
+- **The files were read and executed, not retyped.** BACKLOG line ~1042 records a false
+  alarm caused by writing a constraint name from memory; this avoids that class of error
+  entirely. There is still no migration runner (MB-046) and no psql on this machine, so
+  they went through the API service's own pool via
+  `railway run -e production --service "MovieBoxing API"`.
+- **Verified afterwards:** `PasswordResets` has all seven columns, its primary key,
+  `UQ_PasswordResets_CodeHash`, both indexes and `FK_PasswordResets_User`;
+  `"AppleUserId"` (varchar, nullable) and `"AppleRefreshToken"` (text, nullable) exist
+  with the partial unique index `UQ_Users_AppleUserId`; 29 users and 9 leagues intact.
+- **The query that would have broken ran clean.** `deleteUser` reads
+  `SELECT "PasswordHash", "AppleRefreshToken" FROM "Users"`, which is why the order
+  matters - code before migration would have 500'd account deletion, the one feature
+  Apple requires. Run against UserId 21 it now returns a row.
+- **The deployed OLD code still works against the new schema**, which is the point of
+  these two being additive: health 200, a bad login correctly 401, league search 200,
+  `check-username` 200. (A first probe of `check-username` returned 404 because it is
+  **POST**, not GET - my probe was wrong, not production.)
+
+**What is left for MB-062:** merge `develop` to `main`, which Railway deploys on push.
+Then the Apple configuration gets its first end-to-end proof via the 404/503/401 probe
+recorded against MB-067.
+
 
 ### MB-063 🟡 · ~~**P0**~~ · No way to reopen the consent form, which Google says is required
 **Fixed 2026-12-19, same day it was filed, on `develop` only - not deployed.**
