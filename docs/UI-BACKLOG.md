@@ -467,12 +467,43 @@ Error Domain=com.google.admob Code=2 "The network connection was lost."
   logged-in screen, so it fired on every mount - 25 identical lines in one session, which
   is how a real message gets missed.
 
-**NOT fixed, and not claimed:** an **"AdMob native ad validator - 1 implementation issue
-found"** notice was seen once on the iPad earlier in the same session. It did not appear
-again after these changes, and **that is not evidence it is gone** - it was never
-reproduced on demand, and its "See issues" detail was never read. Drawing the icon is a
-plausible fix, since an offered-but-undrawn asset is a common finding, but nobody has
-confirmed it. If it reappears, tap **See issues** and record what it actually says.
+**The validator notice, chased down 2026-12-20.** Grant asked why he had stopped seeing
+the "this layout works / doesn't work" popups, and said the complaint had sometimes been
+**advertiser assets rendered outside the native ad view** - a policy matter, not a
+cosmetic one. What was established:
+
+- **It is not gone, and we had not silenced it.** It shows on the **league detail**
+  screen, after scrolling - not on the dashboard, which is where it was being looked
+  for. It currently reads **"No implementation issues found"**, green.
+- **It is not ours to switch on or off.** It is the Google SDK's, a web overlay attached
+  to `GADNativeAdView` (`native_ad_policy_validator_overlay_url`,
+  `GADSettingsKeyShouldEnableNativeAdValidator` in the framework binary). The URL arrives
+  **in the ad response**, so Google decides per request whether it appears. Nothing in
+  `app.json` or `Info.plist` touches it.
+- **The conditional icon was ruled out as the cause of the silence.** Restoring the old
+  unconditional registration and relaunching did not bring the overlay back - but it did
+  bring back an empty grey icon box on creatives with no icon, which is a plausible thing
+  for the old "1 implementation issue" to have been about.
+- **Every registered asset was measured, not eyeballed.** Temporary instrumentation
+  reported each asset's window frame against the ad view's: headline, body, advertiser,
+  call-to-action, icon and the media box were all **inside, with at least 15pt to
+  spare** on every edge. Nothing escapes the bounds in the current layout.
+
+**What changed as a result:** `removeClippedSubviews={true}` is gone from the teams
+`FlatList` on the league detail screen. **This is a plausible mechanism removed, not a
+confirmed diagnosis** - see the comment at the call site. The flag detaches offscreen
+rows, those rows carry `<InlineAd />`, and `NativeAsset` registers asset views with the
+SDK by pointer **once on mount with no cleanup**, so a detached row would leave the SDK
+holding views no longer inside the `GADNativeAdView` - the shape of the complaint. But
+**it was not reproduced**: with the flag back on and three teams the validator still
+reported no issues, most likely because a list that short never clips. It is off on its
+own merits anyway - React Native documents it as an Android optimisation and bug-prone
+on iOS, it does not disable virtualisation, and this list is one row per team. The
+library setting `removeClippedSubviews={false}` on `NativeAdView` itself shows it treats
+this as a real hazard, though that only guards the ad view's own children.
+
+**Still open:** nobody has read a failing verdict's **"See issues"** detail. If it goes
+red again, tap it and record what it actually says before changing anything.
 
 **The corner clipping itself is NOT verified from here**, and cannot be: the simulator
 renders square corners. The safe-area padding is the right fix by construction and the
