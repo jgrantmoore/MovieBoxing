@@ -417,10 +417,28 @@ Error Domain=com.google.admob Code=2 "The network connection was lost."
   App Store user has ever seen these banners. This was about the people testing the app.
 
 **THE APPEARANCE.**
-- **The banner was `BannerAdSize.BANNER`, a fixed 320×50**, leaving a gap either side of
-  every iPhone and looking lost on an iPad. Now `ANCHORED_ADAPTIVE_BANNER`, which fills
-  the width it is given. The test id beside it had said `ADAPTIVE_BANNER` the whole time;
-  the size was simply never kept in step.
+- **The banner: I changed it to `ANCHORED_ADAPTIVE_BANNER` and that was wrong, twice
+  over.** Corrected the same day after Grant pointed it out.
+  - **The 320×50 was deliberate, not stale.** He had sized it down so the display's
+    **curved corners** did not clip it. Nothing in a simulator screenshot shows that -
+    the capture has square corners - so from here the full-width banner looked fine. A
+    screenshot is not the device.
+  - **The real cause was never the size.** `useSafeAreaInsets()` was called on line 28 of
+    `AppTabBar.tsx` and the result **never used**; the banner was laid out with a
+    hardcoded `paddingBottom: 10`, which put it in the home-indicator strip and into the
+    corner radius. It now pads by `Math.max(insets.bottom, 10)` and by
+    `insets.left/right` plus a 12pt margin. That fixes the clipping structurally, so
+    shrinking the ad is no longer load-bearing. (`eslint` warnings 74 → 73: `insets` had
+    been sitting there unused.)
+  - **Then the height.** Narrowing an anchored adaptive banner does **not** make it
+    shorter: on iOS the slot takes its height from the device, not from the `width` prop.
+    Passing `width={600}` on the iPad left it just as tall - measured against the
+    accessibility tree, not assumed - and there is no height prop for an anchored banner.
+  - **So: fixed sizes per width class.** `BANNER` (320×50) below 768pt, which is what
+    Grant chose, and `FULL_BANNER` (468×60) at or above it. Both IAB standard, so
+    inventory is not a concern. On the iPad that is **468×60 in place of ~834×90**.
+  - **Measured after:** iPhone 320×50, centred, 36pt clear of each side and above the
+    home indicator; iPad 468×60 centred with ~24pt below it.
 - **The native card was pinned to 380pt.** Since UI-008 every screen draws into a centred
   column capped at 760, so on an iPad the ad sat visibly narrower than the cards above
   and below and read as something that had failed to lay out.
@@ -444,6 +462,10 @@ again after these changes, and **that is not evidence it is gone** - it was neve
 reproduced on demand, and its "See issues" detail was never read. Drawing the icon is a
 plausible fix, since an offered-but-undrawn asset is a common finding, but nobody has
 confirmed it. If it reappears, tap **See issues** and record what it actually says.
+
+**The corner clipping itself is NOT verified from here**, and cannot be: the simulator
+renders square corners. The safe-area padding is the right fix by construction and the
+measurements above show the clearance, but confirming it needs a real device.
 
 **Verified:** iPhone 15 and iPad Pro 11-inch, both in the running app. tsc clean both
 ways, eslint at the 74 baseline, 120 tests, and `expo export` bundles. The iPhone's
