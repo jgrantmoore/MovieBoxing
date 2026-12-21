@@ -153,7 +153,7 @@ const main = async () => {
     const uniq = Date.now().toString().slice(-7);
     r = await req('/auth/register', {
         method: 'POST',
-        body: { name: 'Smoke Test', username: `smoke${uniq}`, email: `smoke${uniq}@seed.test`, password: 'SmokeTest123!' },
+        body: { name: 'Smoke Test', username: `smoke${uniq}`, email: `smoke${uniq}@seed.test`, password: 'SmokeTest123!', ageConfirmed: true },
     });
     const newUserId = r.json?.userId;
     check('register succeeds', r.status === 201, `${r.status}`);
@@ -184,7 +184,7 @@ const main = async () => {
     console.log('\n--- MB-017 register reports why it refused ---');
     r = await req('/auth/register', {
         method: 'POST',
-        body: { name: 'Dupe', username: 'admin', email: `dupe${uniq}@seed.test`, password: 'SmokeTest123!' },
+        body: { name: 'Dupe', username: 'admin', email: `dupe${uniq}@seed.test`, password: 'SmokeTest123!', ageConfirmed: true },
     });
     check('a taken username is refused with 409', r.status === 409, `${r.status}`);
     check('...as JSON, not text', r.json != null, `body: ${r.text.slice(0, 60)}`);
@@ -194,24 +194,79 @@ const main = async () => {
 
     r = await req('/auth/register', {
         method: 'POST',
-        body: { name: 'Dupe', username: `ok${uniq}`, email: 'admin@seed.test', password: 'SmokeTest123!' },
+        body: { name: 'Dupe', username: `ok${uniq}`, email: 'admin@seed.test', password: 'SmokeTest123!', ageConfirmed: true },
     });
     check('a taken email is refused, naming the email field',
         r.status === 409 && r.json?.field === 'email', `${r.status} field=${r.json?.field}`);
 
     r = await req('/auth/register', {
         method: 'POST',
-        body: { name: 'Bad', username: 'has a space', email: `sp${uniq}@seed.test`, password: 'SmokeTest123!' },
+        body: { name: 'Bad', username: 'has a space', email: `sp${uniq}@seed.test`, password: 'SmokeTest123!', ageConfirmed: true },
     });
     check('a malformed username is refused as JSON', r.status === 400 && r.json?.message != null,
         `${r.status} ${r.text.slice(0, 60)}`);
 
     r = await req('/auth/register', {
         method: 'POST',
-        body: { name: 'Bad', username: `em${uniq}`, email: 'not-an-email', password: 'SmokeTest123!' },
+        body: { name: 'Bad', username: `em${uniq}`, email: 'not-an-email', password: 'SmokeTest123!', ageConfirmed: true },
     });
     check('a malformed email is refused as JSON', r.status === 400 && r.json?.message != null,
         `${r.status} ${r.text.slice(0, 60)}`);
+
+    // ---------------------------------------------------------------
+    // MB-068. The 13+ confirmation has to be refused by the SERVER.
+    // ---------------------------------------------------------------
+    // Before this, the confirmation was a checkbox in register.tsx guarded by
+    // a client-side `if` and nothing else, and the two social sign-up paths
+    // never asked at all. The gate was a property of one screen rather than of
+    // account creation. These assertions exist so it cannot quietly go back to
+    // being that: every one of them creates an account if the gate is gone.
+    console.log('\n--- MB-068 age confirmation is enforced server-side ---');
+
+    r = await req('/auth/register', {
+        method: 'POST',
+        body: { name: 'NoAge', username: `noage${uniq}`, email: `noage${uniq}@seed.test`, password: 'SmokeTest123!' },
+    });
+    check('register with no age confirmation is refused with 403', r.status === 403, `${r.status}`);
+    check('...with the code the mobile client keys on',
+        r.json?.code === 'AGE_CONFIRMATION_REQUIRED', `code=${r.json?.code}`);
+    check('...naming the field to set', r.json?.field === 'ageConfirmed', `field=${r.json?.field}`);
+    check('...and a message that states the threshold',
+        typeof r.json?.message === 'string' && r.json.message.includes('13'), `message=${r.json?.message}`);
+
+    r = await req('/auth/register', {
+        method: 'POST',
+        body: { name: 'NoAge', username: `noage2${uniq}`, email: `noage2${uniq}@seed.test`, password: 'SmokeTest123!', ageConfirmed: false },
+    });
+    check('an explicit false is refused', r.status === 403, `${r.status}`);
+
+    // The string "true" is the shape a hand-rolled client sends, and it is
+    // truthy - so `if (body.ageConfirmed)` would wave it through.
+    r = await req('/auth/register', {
+        method: 'POST',
+        body: { name: 'NoAge', username: `noage3${uniq}`, email: `noage3${uniq}@seed.test`, password: 'SmokeTest123!', ageConfirmed: 'true' },
+    });
+    check('the STRING "true" is refused, not treated as truthy', r.status === 403, `${r.status}`);
+
+    r = await req('/auth/register', {
+        method: 'POST',
+        body: { name: 'NoAge', username: `noage4${uniq}`, email: `noage4${uniq}@seed.test`, password: 'SmokeTest123!', ageConfirmed: 1 },
+    });
+    check('the number 1 is refused', r.status === 403, `${r.status}`);
+
+    // The refusal must come BEFORE anything that would create or leak state.
+    // A refused sign-up must not have taken the username with it.
+    r = await req('/auth/check-username', { method: 'POST', body: { username: `noage${uniq}` } });
+    check('a refused sign-up did not consume the username',
+        r.status === 200 && r.json?.available === true,
+        `${r.status} available=${r.json?.available}`);
+
+    // Social sign-up shares the same predicate (src/utils/ageConfirmation.ts,
+    // unit-tested). It cannot be exercised here because reaching the gate
+    // needs a real Google or Apple token, and a forged one is rejected first.
+    r = await req('/auth/apple', { method: 'POST', body: { identityToken: 'not-a-jwt' } });
+    check('the Apple path still rejects a bad token before any age check',
+        r.status === 401, `${r.status}`);
 
     // A real trade, proposed and accepted. acceptTrade swaps the two movies with
     // two separate UPDATEs, so between them the requested movie sits on both

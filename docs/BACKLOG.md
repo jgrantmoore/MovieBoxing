@@ -316,6 +316,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-061 🟡 | **P0** | Release | Mobile+API | Sign in with Apple - **working end to end on a device, 2026-12-19**. Still blocks release for ONE reason: revocation on deletion is unconfigured (needs the .p8) | M |
 | MB-062 ✅ | **P0** | Release | API+Infra | The first public build needs `develop` in production. Migrations 004 and 005 applied 2026-12-19; **merged and deployed 2026-12-20** (`d25dbcb`, 43 commits), production verified live | S |
 | MB-063 🟡 | ~~**P0**~~ | Release | Mobile | No way to reopen the consent form - **fixed same day**. "Privacy Options" row on the settings screen, shown only where UMP says REQUIRED | S |
+| MB-068 🟡 | **P0** | Release | Mobile+API | The 13+ confirmation was a checkbox on ONE screen enforced by a client-side `if`; the two social sign-up paths never asked. **Fixed 2026-12-20**, server-side on all three. Migration 006 | M |
 | MB-064 🟡 | **P1** | Auth | Mobile | The new-user username prompt was never reachable - the root layout redirected over it. MB-018 fixed the plumbing, not this. **Fixed and confirmed on a device 2026-12-19** | S |
 | MB-009 ✅ | P1 | Data integrity | API | Trade accept didn't re-verify ownership; auto-decline crossed leagues | M |
 | MB-010 ✅ | P1 | Data integrity | API+Mobile | Teams could join or leave mid-draft/season; roster settings editable after draft | M |
@@ -559,6 +560,80 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 - **CLOSED 2026-12-19, 🟡 on `develop`.** The reason MB-024 was raised to P0 on 2026-12-17 was that the consent path had never been executed. It has been executed since, against a real published message, on both answers and on all three geographies. Grant dropped the P0 rating and the Android app ID left with MB-065, so nothing remains: the item is fixed, not part-done. It is 🟡 rather than ✅ only because `develop` has not been merged to `main` - see MB-062.
 - **~~Still worth deciding~~ Done: Grant published a US-states message, verified 2026-12-19.** Forced `REGULATED_US_STATE` on the same simulator: `status: NOT_REQUIRED | can request ads: true | form available: true`. All three are the right answers. `form available: true` is the one that proves the message is live — the same call errored outright two days earlier. `NOT_REQUIRED` is correct and not a failure: US state laws are opt-**out**, so nothing is shown at launch, ads load without interruption, and `[BannerAd] Ad loaded successfully` still lands after the consent step rather than before it. The ordering fix holds on this path too.
 - **That run found MB-063**, which is the catch in the US-states message: it is only an opt-out if the user can reach it, and nothing in the app reopens the form. Filed separately, because it is not MB-024's defect — it predates all of this work and applies to the EEA path just as much.
+
+### MB-068 🟡 · **P0** · The 13+ gate was decorative, and absent from two of three sign-ups
+
+**Found and fixed 2026-12-20**, on `develop`, after Grant asked for an age gate before
+uploading the first build. The useful finding was that one already existed and did almost
+nothing.
+
+**What was actually there.** `register.tsx` had a checkbox - *"I confirm that I am at
+least 13 years old"* - and a client-side `if (!ageVerified)`. That was the whole gate.
+
+- **`/auth/register` had no age check at all.** Grepped the entire auth controller: not
+  one reference to age, birth or 13. Anything that was not that screen could register.
+- **The Google and Apple paths never asked.** Both create the account on first sign-in,
+  before the username prompt, with no age step anywhere in the flow. So the sign-up route
+  the **App Store reviewer is most likely to take** - Sign in with Apple, the newest
+  feature - had no age gate whatsoever. That, rather than the checkbox's wording, was the
+  thing most likely to be noticed.
+
+**The decision, which is Grant's and is worth recording with its trade-off.** He kept the
+checkbox rather than moving to a date-of-birth picker. Checked first: there is no App
+Store guideline requiring a date of birth for a 13+ app - Apple's mechanism is the age
+rating (4+/9+/13+/16+/18+) - and collecting a DOB nobody needs cuts against data
+minimisation. **The honest caveat:** the amended COPPA Rule, in force since 22 April
+2026, says that where you age-screen it must be "neutral" and must not "encourage
+visitors to falsify age information", and the FTC's stated example of a neutral screen is
+an open date-of-birth entry. A box stating the answer you need is not that. This only
+bites if MovieBoxing is child-directed or mixed-audience; a general-audience app is not
+required to age-screen at all and must simply not acquire actual knowledge of under-13
+users. **That is a question for a lawyer, not for this file.** If the answer comes back
+"mixed audience", the upgrade is a date picker and the column added here already holds a
+timestamp so the old answers can be told from the new.
+
+**What changed.**
+
+- **`src/utils/ageConfirmation.ts`** - one predicate, imported by all three creation
+  paths. A module for six lines because this is precisely the shape of bug the repo keeps
+  filing: MB-019 (the same header code drifting across three call sites) and MB-048
+  (username rules that disagreed between `register` and `updateUser`). One copy cannot
+  drift.
+- **It fails closed, and that is the tested part.** Only a literal `true` passes. The
+  string `"true"`, `1`, `"yes"`, `[]` and `{}` are all truthy, so `if (body.ageConfirmed)`
+  would have waved every one of them through. **10 unit tests**, most of them pushing
+  exactly those values.
+- **Three gates, all guarding the CREATE.** `register` refuses outright; `sync-google`
+  and `/apple` refuse only in the branch that inserts a new row, so **existing users sign
+  in untouched** and nobody is asked their age twice.
+- **403 with `code: AGE_CONFIRMATION_REQUIRED`.** The client keys on the code, not the
+  prose, because rewording the message must not break the retry.
+- **The social retry reuses the provider token.** `postSocialAuth` in `AuthContext.tsx`
+  catches that one 403, asks, and resends the *same* token. Starting over would put a
+  second Face ID sheet in front of someone who has just authorized the app, to answer a
+  question that needed no provider at all. Apple identity tokens stay valid for minutes.
+- **The prompt is a real question.** `src/utils/confirmAge.ts`, one copy of the wording
+  for both screens, with an explicit Cancel. **5 mobile tests**, including that a way to
+  decline exists - an age prompt whose only reachable answer is yes looks right on screen
+  and confirms nothing.
+- **Migration 006** adds `Users."AgeConfirmedAt"`, nullable, no backfill.
+
+**Grandfathered on purpose, and this is the hole in the position.** The 29 production
+accounts predate the question and have `AgeConfirmedAt` NULL. Grant chose the smaller
+change; NULL honestly means "never asked" rather than a manufactured confirmation. **Do
+not backfill these rows** - writing `NOW()` would invent a confirmation nobody gave. If
+this is ever revisited the fix is a prompt at next launch.
+
+**Old TestFlight builds can no longer register**, by design. The build uploaded
+2026-12-13 sends no `ageConfirmed`, so `/register` refuses it with 403. That is the
+correct outcome: a build with no age gate should not be creating accounts. Those testers
+can still log in.
+
+**Verified:** API tsc clean, **106 unit tests** (96 → 106); mobile tsc clean both ways,
+eslint at the 73 baseline, **125 tests** (120 → 125); P0 smoke **194/195** against the
+new code, with 9 new assertions covering the refusal, the code, the field, the truthy
+values and that a refused sign-up does not consume the username. The one failure is the
+pre-existing `Avengers` overlap assertion, unrelated and already recorded under MB-062.
 
 ### MB-066 · P1 · Demo data for the App Store reviewer account
 

@@ -23,14 +23,31 @@ export interface GoogleLoginResult {
     isNewUser: boolean;
     username: string | null;
     cancelled: boolean;
+    /**
+     * MB-068. The API refused to create the account because the 13+
+     * confirmation was missing, and the user then declined it. Distinct from
+     * `cancelled`, which means they backed out of the provider sheet: here
+     * they completed sign-in with Apple or Google and then said no to the age
+     * question, so the screen should say why nothing happened rather than
+     * fail silently the way a cancel does.
+     */
+    ageDeclined: boolean;
 }
+
+/**
+ * MB-068. Asks the user to confirm they are 13 or older, returning their
+ * answer. Supplied by the screen, because the prompt is UI and this module is
+ * not - and because the register screen already has the confirmation as a
+ * checkbox and can answer `true` without asking twice.
+ */
+export type ConfirmAge = () => Promise<boolean>;
 
 interface AuthContextType {
     session: { accessToken: string; user: User } | null;
     loading: boolean;
     login: (accessToken: string, refreshToken: string, user: User) => Promise<void>;
-    loginWithGoogle: () => Promise<GoogleLoginResult>;
-    loginWithApple: () => Promise<GoogleLoginResult>;
+    loginWithGoogle: (confirmAge?: ConfirmAge) => Promise<GoogleLoginResult>;
+    loginWithApple: (confirmAge?: ConfirmAge) => Promise<GoogleLoginResult>;
     appleAuthAvailable: boolean;
     /**
      * True from the moment a social sign-in creates an account until the user
@@ -175,7 +192,56 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
      * Handles the Google Sign-In flow and exchanges the Google ID Token
      * for a MovieBoxing session.
      */
-    const loginWithGoogle = async (): Promise<GoogleLoginResult> => {
+    /**
+     * MB-068. POST a social sign-in, and handle the one refusal that is
+     * recoverable: the API will not CREATE an account without the 13+
+     * confirmation, and answers 403 with code AGE_CONFIRMATION_REQUIRED.
+     *
+     * The retry sends the SAME provider token rather than starting again.
+     * That matters most on Apple: re-running `signInAsync` would put a second
+     * Face ID sheet in front of someone who has just authorized the app, to
+     * answer a question the app could have asked without it. Apple identity
+     * tokens stay valid for minutes, so one is still good when the user
+     * answers.
+     *
+     * Existing users never reach this - the API gates account creation, not
+     * sign-in - so nobody is asked their age twice.
+     */
+    const postSocialAuth = async (
+        path: string,
+        body: Record<string, unknown>,
+        confirmAge?: ConfirmAge,
+    ): Promise<{ response: Response; ageDeclined: boolean }> => {
+        const send = (extra: Record<string, unknown>) =>
+            fetch(`${API_BASE}${path}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ ...body, ...extra }),
+            });
+
+        let response = await send({});
+        if (response.status !== 403) return { response, ageDeclined: false };
+
+        // Read the body once; a 403 that is NOT the age gate must fall through
+        // to the caller's normal error handling unchanged.
+        const text = await response.text();
+        let code: unknown;
+        try { code = JSON.parse(text)?.code; } catch { code = undefined; }
+
+        if (code !== 'AGE_CONFIRMATION_REQUIRED' || !confirmAge) {
+            return { response: new Response(text, { status: 403 }), ageDeclined: false };
+        }
+
+        const confirmed = await confirmAge();
+        if (!confirmed) {
+            return { response: new Response(text, { status: 403 }), ageDeclined: true };
+        }
+
+        response = await send({ ageConfirmed: true });
+        return { response, ageDeclined: false };
+    };
+
+    const loginWithGoogle = async (confirmAge?: ConfirmAge): Promise<GoogleLoginResult> => {
         try {
             await GoogleSignin.hasPlayServices();
             
@@ -186,11 +252,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             if (!idToken) throw new Error("No ID Token received from Google");
 
             // Exchange the Google Token for our own JWTs
-            const response = await fetch(`${API_BASE}/auth/sync-google`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ token: idToken })
-            });
+            const { response, ageDeclined } = await postSocialAuth(
+                '/auth/sync-google',
+                { token: idToken },
+                confirmAge,
+            );
+
+            if (ageDeclined) {
+                return { isNewUser: false, username: null, cancelled: false, ageDeclined: true };
+            }
 
             if (!response.ok) {
                 const errorData = await response.text();
@@ -228,16 +298,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 isNewUser,
                 username: responseData.username ?? null,
                 cancelled: false,
+                ageDeclined: false,
             };
 
         } catch (error: any) {
             if (error.code === statusCodes.SIGN_IN_CANCELLED) {
                 console.log("User cancelled Google Sign-in");
-                return { isNewUser: false, username: null, cancelled: true };
+                return { isNewUser: false, username: null, cancelled: true, ageDeclined: false };
             }
             if (error.code === statusCodes.IN_PROGRESS) {
                 console.log("Sign in already in progress");
-                return { isNewUser: false, username: null, cancelled: true };
+                return { isNewUser: false, username: null, cancelled: true, ageDeclined: false };
             }
             console.error("Google Auth Error:", error);
             // Re-throw so the calling screen can catch it and show an Alert
@@ -253,7 +324,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
      * Returns the same shape as loginWithGoogle so the screens can treat the
      * two identically, including MB-018's new-user username prompt.
      */
-    const loginWithApple = async (): Promise<GoogleLoginResult> => {
+    const loginWithApple = async (confirmAge?: ConfirmAge): Promise<GoogleLoginResult> => {
         try {
             const credential = await AppleAuthentication.signInAsync({
                 requestedScopes: [
@@ -271,10 +342,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             // — so it goes to the API now or it is lost. The API ignores it
             // for an account that already exists, which is what stops an
             // unauthenticated request rewriting somebody's display name.
-            const response = await fetch(`${API_BASE}/auth/apple`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
+            const { response, ageDeclined } = await postSocialAuth(
+                '/auth/apple',
+                {
                     identityToken: credential.identityToken,
                     authorizationCode: credential.authorizationCode,
                     fullName: credential.fullName
@@ -283,8 +353,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                             familyName: credential.fullName.familyName,
                         }
                         : null,
-                }),
-            });
+                },
+                confirmAge,
+            );
+
+            if (ageDeclined) {
+                return { isNewUser: false, username: null, cancelled: false, ageDeclined: true };
+            }
 
             if (!response.ok) {
                 const errorData = await response.text();
@@ -307,6 +382,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 isNewUser,
                 username: responseData.username ?? null,
                 cancelled: false,
+                ageDeclined: false,
             };
         } catch (error: any) {
             // Apple reports a dismissed sheet as a thrown error rather than a
@@ -314,7 +390,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             // failure worth an alert.
             if (error.code === 'ERR_REQUEST_CANCELED' || error.code === 'ERR_CANCELED') {
                 console.log("User cancelled Apple Sign-in");
-                return { isNewUser: false, username: null, cancelled: true };
+                return { isNewUser: false, username: null, cancelled: true, ageDeclined: false };
             }
             console.error("Apple Auth Error:", error);
             throw error;
