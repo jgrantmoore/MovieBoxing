@@ -264,6 +264,26 @@ cleanup and polish. Effort: S ≤ ½ day, M ≈ 1–2 days, L ≥ 3 days.
 > open. It ships inert and is armed from a Railway variable later - read the rollout note
 > in the item before setting a floor.
 >
+> **BUILD 8 UPLOADED TO APP STORE CONNECT, 2026-12-20 20:09.** `1.0.0 (8)`, built from
+> `main` at `ab5a7e8`, submission `064b265f-a0b7-4430-8962-69d586934f8c`, status
+> `finished` against ASC App ID `6762702231`. Confirmed two ways, because the runbook's
+> failure mode 3 is that a submit which never reaches Apple still prints
+> `✔ Uploaded to EAS Submit`: the log carries `✔ Submitted your app to Apple App Store
+> Connect!`, and `eas submit:list` independently reports `finished`.
+>
+> **Build 7 was built and discarded**, never uploaded. It predated MB-068 and had no age
+> gate on any sign-up path.
+>
+> **What the upload did NOT do.** The submit log says *"No complete App Store Connect
+> credentials, skipping TestFlight setup"* - EAS uploaded the binary but did not assign
+> it to a TestFlight group. That is a step in App Store Connect, and so is answering
+> export compliance if Apple asks for it despite `ITSAppUsesNonExemptEncryption: false`,
+> and so is actually submitting for review. All three are Grant's, in Apple's UI.
+>
+> **Do not arm the version gate yet.** `MIN_SUPPORTED_BUILD` is unset on production and
+> must stay that way until something newer than build 8 is on the store; setting it now
+> locks out every install. See MB-056's rollout note.
+>
 > **NO BLOCKERS LEFT. MB-062 closed 2026-12-20: `develop` is merged and production is
 > running it.** Merge commit `d25dbcb`, 43 commits. Migrations 004 and 005 had been
 > applied first, on 2026-12-19, because `deleteUser` reads `"AppleRefreshToken"` and
