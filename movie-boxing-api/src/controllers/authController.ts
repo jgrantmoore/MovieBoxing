@@ -12,6 +12,7 @@ import {
     validatePassword,
     findIdentityConflict,
 } from '../utils/helpers.js';
+import { isAgeConfirmed, ageConfirmationRefusal } from '../utils/ageConfirmation.js';
 import {
     generateResetCode,
     formatResetCode,
@@ -352,6 +353,15 @@ export const register = async (req: Request, res: Response) => {
         return res.status(400).json({ message: "Must enter all fields to create account." });
     }
 
+    // MB-068. The 13+ confirmation. register.tsx has shown this as a checkbox
+    // for a long time and enforced it with a client-side `if` and nothing
+    // else, so the claim was true of the app rather than of the account. One
+    // of three identical gates; see src/utils/ageConfirmation.ts for why this
+    // is a shared predicate and what it does and does not prove.
+    if (!isAgeConfirmed(req.body)) {
+        return res.status(403).json(ageConfirmationRefusal());
+    }
+
     // Username and email rules live in one place now, shared with updateUser
     // (MB-014): the two used to disagree, which is what MB-048 exploited.
     const usernameCheck = validateUsername(username);
@@ -389,8 +399,8 @@ export const register = async (req: Request, res: Response) => {
 
         // Updated Insert: Includes IsVerified defaulting to FALSE
         const insertQuery = `
-            INSERT INTO "Users" ("Email", "PasswordHash", "DisplayName", "JoinDate", "Username", "IsVerified") 
-            VALUES ($1, $2, $3, NOW(), $4, FALSE)
+            INSERT INTO "Users" ("Email", "PasswordHash", "DisplayName", "JoinDate", "Username", "IsVerified", "AgeConfirmedAt") 
+            VALUES ($1, $2, $3, NOW(), $4, FALSE, NOW())
             RETURNING "UserId", "DisplayName", "Email", "Username"
         `;
         const result = await pool.query(insertQuery, [parsedEmail, hashedPassword, name, parsedUsername]);
@@ -886,12 +896,21 @@ export const syncGoogleUser = async (req: Request, res: Response) => {
         } else {
             isNewUser = true;
 
+            // MB-068. Gate the CREATE, never the sign-in. An account that
+            // already exists is somebody logging in, and re-asking their age
+            // every time they open the app would be both useless and rude.
+            // This is why the check sits inside the `else`, not at the top of
+            // the handler next to the token checks.
+            if (!isAgeConfirmed(req.body)) {
+                return res.status(403).json(ageConfirmationRefusal());
+            }
+
             // Derive a placeholder username from the email prefix. Shared with
             // the Apple path since MB-061; see deriveUniqueUsername.
             const placeholderUsername = await deriveUniqueUsername(email.split('@')[0]);
             const insertQuery = `
-                INSERT INTO "Users" ("Email", "DisplayName", "Username", "JoinDate", "PasswordHash", "IsVerified") 
-                VALUES ($1, $2, $3, NOW(), NULL, TRUE) 
+                INSERT INTO "Users" ("Email", "DisplayName", "Username", "JoinDate", "PasswordHash", "IsVerified", "AgeConfirmedAt") 
+                VALUES ($1, $2, $3, NOW(), NULL, TRUE, NOW()) 
                 RETURNING *;
             `; // Google users are auto-verified
             const insertRes = await pool.query(insertQuery, [email.toLowerCase(), name || 'Google User', placeholderUsername]);
@@ -1033,9 +1052,16 @@ export const syncAppleUser = async (req: Request, res: Response) => {
                 });
             }
 
+            // MB-068. Same gate as the Google path, same reason, same place:
+            // guarding the create rather than the handler, so returning users
+            // sign in untouched.
+            if (!isAgeConfirmed(req.body)) {
+                return res.status(403).json(ageConfirmationRefusal());
+            }
+
             const insertRes = await pool.query(
-                `INSERT INTO "Users" ("Email", "DisplayName", "Username", "JoinDate", "PasswordHash", "IsVerified", "AppleUserId")
-                 VALUES ($1, $2, $3, NOW(), NULL, TRUE, $4)
+                `INSERT INTO "Users" ("Email", "DisplayName", "Username", "JoinDate", "PasswordHash", "IsVerified", "AppleUserId", "AgeConfirmedAt")
+                 VALUES ($1, $2, $3, NOW(), NULL, TRUE, $4, NOW())
                  RETURNING *;`,
                 [email, displayName, placeholderUsername, identity.sub]
             );

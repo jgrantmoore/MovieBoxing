@@ -15,6 +15,7 @@ import { useRouter, Stack, useLocalSearchParams } from 'expo-router';
 import { ChevronRight, AlertCircle, Check, Eye, EyeOff, User, Mail, Lock, ShieldCheck, RefreshCw } from 'lucide-react-native';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { useAuth } from '../../src/context/AuthContext';
+import { confirmAge } from '../../src/utils/confirmAge';
 import { putRequest, readBody } from '../../src/api/client';
 import { API_BASE } from '../../src/config';
 import { SOCIAL_BUTTON_HEIGHT } from '../../src/theme/tokens';
@@ -143,7 +144,13 @@ export default function Register() {
                     name: formData.name,
                     username: formData.username.trim().toLowerCase(),
                     email: formData.email.trim().toLowerCase(),
-                    password: formData.password
+                    password: formData.password,
+                    // MB-068. The checkbox above is now backed by a server
+                    // check. It was enforced here and nowhere else, so the
+                    // claim was true of this screen rather than of the
+                    // account - anything that was not this screen could
+                    // register without ever being asked.
+                    ageConfirmed: ageVerified,
                 })
             });
             // MB-017. This was response.json() on a body that was often plain
@@ -223,6 +230,13 @@ export default function Register() {
         }
     };
 
+    /**
+     * MB-068. This screen already asks, in the checkbox at the bottom of the
+     * form, so if it is ticked the question is answered and asking again
+     * would be noise. Only an untouched checkbox produces the prompt.
+     */
+    const confirmAgeForSocial = async () => (ageVerified ? true : confirmAge());
+
     const handleGoogleLogin = async () => {
         setIsGoogleSubmitting(true);
         setError(null);
@@ -231,9 +245,13 @@ export default function Register() {
             // always undefined and this prompt never appeared: a new Google
             // user was left with the placeholder username derived from their
             // email address, with no way to be asked for a real one.
-            const result = await loginWithGoogle();
+            const result = await loginWithGoogle(confirmAgeForSocial);
 
             if (result.cancelled) return;
+            if (result.ageDeclined) {
+                setError('You must be at least 13 years old to create an account');
+                return;
+            }
 
             if (result.isNewUser) {
                 // Pre-fill with the placeholder the API generated, so the
@@ -260,9 +278,13 @@ export default function Register() {
         setIsAppleSubmitting(true);
         setError(null);
         try {
-            const result = await loginWithApple();
+            const result = await loginWithApple(confirmAgeForSocial);
 
             if (result.cancelled) return;
+            if (result.ageDeclined) {
+                setError('You must be at least 13 years old to create an account');
+                return;
+            }
 
             if (result.isNewUser) {
                 if (result.username) {

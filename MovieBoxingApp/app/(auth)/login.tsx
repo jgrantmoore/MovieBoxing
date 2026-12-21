@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { useAuth } from '../../src/context/AuthContext';
+import { confirmAge } from '../../src/utils/confirmAge';
 import { API_BASE } from '../../src/config';
 import { readBody } from '../../src/api/client';
 import { Mail, Lock, Eye, EyeOff, ChevronRight } from 'lucide-react-native';
@@ -117,7 +118,19 @@ export default function Login() {
     const handleAppleLogin = async () => {
         setIsAppleSubmitting(true);
         try {
-            const result = await loginWithApple();
+            // MB-068. This screen has no age checkbox - it is the LOGIN
+            // screen - but signing in with Apple creates the account when it
+            // does not exist, so sign-up happens here too. The API refuses to
+            // create one without the confirmation and the prompt appears
+            // then, which means only genuinely new users ever see it.
+            const result = await loginWithApple(confirmAge);
+            if (result.ageDeclined) {
+                Alert.alert(
+                    "Account not created",
+                    "You must be at least 13 years old to create a MovieBoxing account.",
+                );
+                return;
+            }
             if (result.isNewUser) {
                 router.push(`/register?googleUsername=1${
                     result.username ? `&suggested=${encodeURIComponent(result.username)}` : ''
@@ -140,7 +153,14 @@ export default function Login() {
     const handleGoogleLogin = async () => {
         setIsGoogleSubmitting(true);
         try {
-            const result = await loginWithGoogle();
+            const result = await loginWithGoogle(confirmAge);
+            if (result.ageDeclined) {
+                Alert.alert(
+                    "Account not created",
+                    "You must be at least 13 years old to create a MovieBoxing account.",
+                );
+                return;
+            }
 
             // MB-018. Signing in with Google creates the account if it is new,
             // and that can happen from this screen just as easily as from

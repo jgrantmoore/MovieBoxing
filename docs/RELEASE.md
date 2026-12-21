@@ -152,6 +152,57 @@ certificate is account-wide, not project-scoped, and takes the provisioning prof
 Nothing to do with the tooling. Apple's licence agreement has changed and blocks **all**
 credential creation until someone accepts it in the Apple Developer account. Retry after.
 
+### 7. `Provisioning profile ... doesn't include the Sign In with Apple capability`
+
+Hit on **2026-12-20**, on the first production build after MB-061 landed. The full pair:
+
+```
+Provisioning profile "*[expo] com.grantmoore.movieboxing AppStore 2026-12-14T02:54:20.189Z"
+  doesn't include the Sign In with Apple capability.
+  doesn't include the com.apple.developer.applesignin entitlement.
+```
+
+**Read the date in the profile name - it is the whole diagnosis.** The profile was minted
+`2026-12-14`. Sign in with Apple was ticked on the App ID on `2026-12-19`. EAS stored a
+profile from before the capability existed and reused it, because `--non-interactive`
+with `Credentials source: remote` takes the stored profile as-is and does not revalidate
+it against the app's entitlements.
+
+**What is NOT wrong, so do not go looking:**
+
+- The App ID. The capability **is** enabled in the portal (BACKLOG, MB-061, 2026-12-19).
+- `app.json`. `usesAppleSignIn: true` is set.
+- The entitlements. `ios/MovieBoxing/MovieBoxing.entitlements` carries
+  `com.apple.developer.applesignin`, which is precisely why the build demands it.
+- Any other capability. The 2026-12-13 release artifact already carried
+  `associated-domains` and `aps-environment`, so those are on the App ID and in the old
+  profile. `applesignin` is the only one that is new, so **one** regeneration is enough.
+
+**Fix - regenerate the provisioning profile:**
+
+```bash
+cd MovieBoxingApp
+npx -y eas-cli@latest credentials -p ios
+```
+
+→ **iOS** → **production** → **Build Credentials** → the option that sets up the
+**Provisioning Profile**. EAS syncs capabilities from the entitlements when it mints a
+new one, so the new profile picks up Apple sign-in. Then re-run the build unchanged.
+
+Prefer the profile-only option over **"All: Set up all the required credentials"** when
+only a capability has changed. "All" also touches the distribution certificate, and Apple
+caps those at two per account - there is no reason to spend one here. And per failure
+mode 4: **never** choose a Delete option in that menu; deleting a distribution
+certificate is account-wide and takes the provisioning profile with it.
+
+This step may or may not ask for Apple 2FA depending on what EAS can do with the stored
+App Store Connect API key. Either way it is a person's job, not an agent's - the menu is
+interactive and sits next to account-wide destructive options.
+
+**The general rule:** adding any iOS capability invalidates the stored EAS provisioning
+profile, and the failure appears at the *next* production build rather than when the
+capability is added. Regenerate the profile in the same session you add a capability.
+
 ### 6. A build "succeeds" but produced nothing
 
 Check how the command's exit code was captured. A wrapper ending in `echo` exits 0
@@ -168,7 +219,8 @@ cmd > log 2>&1; EXIT=$?; echo "exit=$EXIT" >> log; exit $EXIT
 
 ## What still needs a person
 
-- **Creating or regenerating signing credentials** — Apple 2FA.
+- **Creating or regenerating signing credentials** — Apple 2FA. This includes refreshing
+  the provisioning profile after adding a capability; see failure mode 7.
 - **Accepting a new Program License Agreement.**
 - **Export compliance**, if App Store Connect asks. `ITSAppUsesNonExemptEncryption` is
   `false` in `app.json`, which should pre-answer it.
