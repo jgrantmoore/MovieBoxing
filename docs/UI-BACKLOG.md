@@ -15,6 +15,14 @@ reads and behaves.
 Items are `UI-0NN`. Status markers match the main backlog: ✅ live in production,
 🟡 fixed on `develop` only, ◐ partly done, none = not started.
 
+> **Two ids were reused and were renumbered on 2026-12-22.** The P2 items *The guided
+> tour points at an empty page* and *Chrome outranks content* had been filed as UI-012
+> and UI-013, ids already held by the two P1 items above them, so each number named two
+> different things. They are now **UI-025** and **UI-026**. The P1 UI-012 and UI-013 keep
+> their numbers, so references to them elsewhere — `BACKLOG.md` cites UI-012's typo fix —
+> still resolve. The critique ids (`F13`, `F15`) are unchanged and remain the link back to
+> the saved reports.
+
 **Where these came from.** Opened 2026-12-14 out of two passes over
 `MovieBoxingApp/app/(tabs)/leagues/index.tsx`: an `/impeccable critique` (scored 17/40,
 findings `F1`-`F22`) and an `/impeccable audit` against the iOS HIG (scored 6/20,
@@ -30,11 +38,11 @@ the first diagnosis was wrong - see UI-004 and UI-016.
 
 | ID | P | Kind | Area | Summary | Size |
 |---|---|---|---|---|---|
-| UI-013 🟡 | P1 | Ads | Mobile | A network blip was reported with `console.error`, so testers got a red LogBox banner; the banner ad was a fixed 320×50 and the native card pinned to 380pt. **Fixed 2026-12-20** | M |
-| UI-012 🟡 | P1 | Correctness | Mobile | Profile's league list never rendered - `RecenetLeagues` typo meant the empty state always won, beside a count that read the real field. **Fixed 2026-12-19** |  S |
+| UI-013 ✅ | P1 | Ads | Mobile | A network blip was reported with `console.error`, so testers got a red LogBox banner; the banner ad was a fixed 320×50 and the native card pinned to 380pt. **Fixed 2026-12-20** | M |
+| UI-012 ✅ | P1 | Correctness | Mobile | Profile's league list never rendered - `RecenetLeagues` typo meant the empty state always won, beside a count that read the real field. **Fixed 2026-12-19** |  S |
 | UI-008 ◐ | ~~**P0**~~ **P1** | Adaptivity | Mobile | **Apple reviews on iPad** (`supportsTablet: true`). Width containment done 2026-12-19; landscape and Split View handled, and rotation was never broken. What is left is design depth, not a blocker | M |
-| UI-001 🟡 | P1 | Information | Mobile+API | Rank, league size and gap per league; also fixed a total that counted the bench | M |
-| UI-002 🟡 | P1 | Clarity | Mobile | Was FOUR formatters, now one. Millions stays the unit by decision; sub-$1M still rounds away | S |
+| UI-001 ✅ | P1 | Information | Mobile+API | Rank, league size and gap per league; also fixed a total that counted the bench | M |
+| UI-002 ✅ | P1 | Clarity | Mobile | Was FOUR formatters, now one. Millions stays the unit by decision; sub-$1M still rounds away | S |
 | UI-003 | P1 | State | Mobile | A finished league looks identical to a live one; `IsActive` is never drawn | S |
 | UI-004 ◐ | P1 | Accessibility | Mobile | Dynamic Type bounded and 11pt floor taken on the leagues page; every other screen still breaks | M |
 | UI-005 ◐ | P1 | Accessibility | Mobile | No VoiceOver labels anywhere except the leagues page | M |
@@ -43,15 +51,15 @@ the first diagnosis was wrong - see UI-004 and UI-016.
 | UI-009 | P2 | Conformance | Mobile | No SF Symbols: a web icon set throughout, plus typed arrow glyphs as icons | M |
 | UI-010 | P2 | Discoverability | Mobile | Card border colour is the only cue for release status, with no legend | S |
 | UI-011 | P2 | Discoverability | Mobile | The horizontal roster gives no count and no explicit scroll affordance | S |
-| UI-012 | P2 | Onboarding | Mobile | The guided tour points at an empty leagues page; its fixture data is dead code | S |
-| UI-013 | P2 | Hierarchy | Mobile | ~340pt of chrome before the first league; sort outranks the content it sorts | M |
+| UI-025 | P2 | Onboarding | Mobile | The guided tour points at an empty leagues page; its fixture data is dead code | S |
+| UI-026 | P2 | Hierarchy | Mobile | ~340pt of chrome before the first league; sort outranks the content it sorts | M |
 | UI-014 | P2 | Consistency | Mobile | Two identical grey buttons with different behaviour; three routes to one screen | S |
 | UI-015 | P2 | Conformance | Mobile | No large-title behaviour; the title scrolls away and leaves nothing | S |
 | UI-016 ◐ | P2 | Conformance | Mobile | Safe area: not a live defect, but the screen depends on a header it does not own | S |
 | UI-017 | P2 | Theming | Mobile | Two grey families: a slate page against neutral cards | S |
 | UI-018 | P2 | Conformance | Mobile | The tab bar is a custom surface with no system material | S |
 | UI-019 | P2 | Motion | Mobile | Reduce Motion honoured on the leagues page only | S |
-| UI-020 🟡 | P3 | Copy | Mobile | The roster badge said "Starts", which read as a verb; now "Starter" | XS |
+| UI-020 ✅ | P3 | Copy | Mobile | The roster badge said "Starts", which read as a verb; now "Starter" | XS |
 | UI-021 | P3 | State | Mobile | A refresh signal blanks the whole screen and loses scroll position | S |
 | UI-022 | P3 | Copy | Mobile | The empty state offers Search but not Create, inverting the emphasis above it | XS |
 | UI-023 | P3 | Responsiveness | Mobile | `toggleBench` waits a hard-coded 300ms before collapsing | XS |
@@ -66,7 +74,7 @@ as neighbours - both are about ads and cards reading as the same kind of object.
 
 ## 2. Item details
 
-### UI-001 🟡 · P1 · The leagues page shows no standing
+### UI-001 ✅ · P1 · The leagues page shows no standing
 - **DONE 2026-12-17 on `develop`, commit `766c5ca`.** Critique F12. It reads
   `2ND OF 2 · $1.37B BEHIND` under the team total now, or `1ST OF 3 · LEADING` in the
   brand red when you lead.
@@ -105,7 +113,7 @@ as neighbours - both are about ads and cards reading as the same kind of object.
   `LeaderRevenue`, and the app shows `2ND OF 3 · $338.7M BEHIND` with the header badge
   reading DEV rather than LOCAL. The local API on 7071 was only needed before the push.
 
-### UI-002 🟡 · P1 · Four currency formatters, and two different zeros
+### UI-002 ✅ · P1 · Four currency formatters, and two different zeros
 - **DONE 2026-12-17 on `develop`, commit `f7ea28b`.** Critique F4.
 - **It was four formatters, not two.** This item said two. `src/utils/formatCurrency.ts`
   had byte-identical copies inside `trades/index.tsx` and `ProfileView.tsx`, and
@@ -160,7 +168,7 @@ as neighbours - both are about ads and cards reading as the same kind of object.
   only reason a finished league reads as finished in the fixture data is that somebody
   typed "This league is over" into its name.
 - **Fix:** a status badge, or group finished leagues into a separate quieter section.
-  Grouping also relieves UI-013, since most users' finished leagues would stop competing
+  Grouping also relieves UI-026, since most users' finished leagues would stop competing
   for space with their live ones.
 
 ### UI-004 ◐ · P1 · Dynamic Type breaks every screen but one
@@ -354,7 +362,7 @@ fixed at the end.**
   submission. **UI-008 no longer blocks the release.**
 
 
-### UI-012 🟡 · P1 · The profile's league list never rendered, because of a typo
+### UI-012 ✅ · P1 · The profile's league list never rendered, because of a typo
 
 **Fixed 2026-12-19.** Spotted while verifying UI-008 on iPad: the profile read
 **"CURRENT ARENAS · 5 ACTIVE"** directly above **"No active leagues found."**
@@ -383,7 +391,7 @@ fixed at the end.**
 - **Fix also hardened the comparison** to `(userInfo?.RecentLeagues?.length ?? 0) > 0`,
   so the undefined case is explicit rather than relying on how `undefined` compares.
 
-### UI-013 🟡 · P1 · Ads threw a red error banner, and sat wrong on every screen
+### UI-013 ✅ · P1 · Ads threw a red error banner, and sat wrong on every screen
 
 **Fixed 2026-12-20.** Two complaints, one about the error testers kept seeing and one
 about how the ads looked.
@@ -537,7 +545,7 @@ layout is unchanged by the 560 cap, which cannot bind on a 393pt screen.
 - **Fix:** `3 of 8` beside the team total, and let the last visible card peek deliberately
   rather than by accident of screen width.
 
-### UI-012 · P2 · The guided tour points at an empty page
+### UI-025 · P2 · The guided tour points at an empty page
 - **Critique F13.** `displayTeams` is set from a 130-line `DUMMY_TEAMS` fixture and then
   **never read** - the render uses `sortedTeams`. So a first-run user with no leagues sees
   the tooltip "This is your leagues page!" floating over "No leagues found."
@@ -545,7 +553,7 @@ layout is unchanged by the 560 cap, which cannot bind on a 393pt screen.
   tour point at the real empty state. Deleting also removes 130 lines of fixture data from
   the shipped bundle.
 
-### UI-013 · P2 · Chrome outranks content
+### UI-026 · P2 · Chrome outranks content
 - **Critique F15.** Measured on an iPhone 17 Pro: roughly a third of the first screen is
   title, sort control and two buttons before the first league name appears. The sort
   control is a full-width card in prime position for a list that is usually two or three

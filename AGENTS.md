@@ -40,11 +40,11 @@ cd movie-boxing-api
 SEED_TARGET=dev npm run seed:dev
 PORT=7071 ENABLE_CRON=false RATE_LIMIT_AUTH_MAX=200 PUSH_DRY_RUN=true npm run dev
 SMOKE_BASE=http://localhost:7071/api npm run smoke:p0   # 152 assertions
-npm test                                                 # 33 unit tests
+npm test                                                 # 106 unit tests
 
 # Mobile
 cd MovieBoxingApp
-npx tsc --noEmit && npx eslint . && npx jest              # 45 tests
+npx tsc --noEmit && npx eslint . && npx jest              # 125 tests
 npx expo export --platform ios                            # bundles — the only check that runs codegen
 ```
 
