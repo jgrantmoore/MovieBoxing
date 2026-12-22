@@ -264,6 +264,26 @@ cleanup and polish. Effort: S ≤ ½ day, M ≈ 1–2 days, L ≥ 3 days.
 > open. It ships inert and is armed from a Railway variable later - read the rollout note
 > in the item before setting a floor.
 >
+> **BUILD 8 UPLOADED TO APP STORE CONNECT, 2026-12-20 20:09.** `1.0.0 (8)`, built from
+> `main` at `ab5a7e8`, submission `064b265f-a0b7-4430-8962-69d586934f8c`, status
+> `finished` against ASC App ID `6762702231`. Confirmed two ways, because the runbook's
+> failure mode 3 is that a submit which never reaches Apple still prints
+> `✔ Uploaded to EAS Submit`: the log carries `✔ Submitted your app to Apple App Store
+> Connect!`, and `eas submit:list` independently reports `finished`.
+>
+> **Build 7 was built and discarded**, never uploaded. It predated MB-068 and had no age
+> gate on any sign-up path.
+>
+> **What the upload did NOT do.** The submit log says *"No complete App Store Connect
+> credentials, skipping TestFlight setup"* - EAS uploaded the binary but did not assign
+> it to a TestFlight group. That is a step in App Store Connect, and so is answering
+> export compliance if Apple asks for it despite `ITSAppUsesNonExemptEncryption: false`,
+> and so is actually submitting for review. All three are Grant's, in Apple's UI.
+>
+> **Do not arm the version gate yet.** `MIN_SUPPORTED_BUILD` is unset on production and
+> must stay that way until something newer than build 8 is on the store; setting it now
+> locks out every install. See MB-056's rollout note.
+>
 > **NO BLOCKERS LEFT. MB-062 closed 2026-12-20: `develop` is merged and production is
 > running it.** Merge commit `d25dbcb`, 43 commits. Migrations 004 and 005 had been
 > applied first, on 2026-12-19, because `deleteUser` reads `"AppleRefreshToken"` and
@@ -297,6 +317,33 @@ Status markers:
 
 **Everything that was 🟡 shipped to production on 2026-12-13.** `develop` merged to `main` as `afe4b46`, Railway deployed it, and the new routes answer (`POST /api/user/push-token` returns 401 rather than 404). Migration 003 had been applied beforehand. That cleared 21 markers at once, including MB-049, the P0 that had been written and waiting since 2026-12-09.
 
+**Marker correction and the 1.0 release, 2026-12-22.** Everything still marked 🟡 above had
+*already* reached `main` — with the `d25dbcb` and `ab5a7e8` merges on 2026-12-20, and in
+build 8, uploaded 2026-12-21. The markers were simply never updated, so this file spent two
+days claiming work was undeployed that was in fact live. They are now ✅. Checked against
+production rather than inferred:
+
+- Migrations **003, 004, 005 and 006 are all applied.** `Users."AgeConfirmedAt"` exists, on
+  the expected 29 accounts. The header comment in `006_age_confirmation.sql` still read
+  "NOT YET APPLIED anywhere" and was wrong; it has been corrected. **This is the one that
+  mattered:** the 13+ code was already live on `main`, so had 006 genuinely been missing,
+  every sign-up on production would have been failing.
+- `GET /api/config` answers `{"minSupportedBuild":0,"recommendedBuild":0}` — MB-056's gate
+  is live and **deliberately unarmed**, which is the correct state for 1.0. Do not arm it
+  until something newer than build 9 is on the store.
+- `POST /api/auth/forgot-password` returns 400 "Email is required." rather than 404, so
+  MB-059 is genuinely reachable in production. That was MB-062's step 4.
+
+**What this release actually changes.** `develop` → `main` carries **no API and no web
+change** — production was already running that exact API code, so the Railway deploy is a
+no-op in behaviour. The only code change is the draft search row's release-date formatting
+(`a65c5d3`), which is mobile, plus this documentation. It reaches users through **build 9**,
+not through the merge.
+
+**✅ on a Mobile item means merged and in the submitted build — not in anyone's hands.**
+1.0 has not cleared App Store review. Until it does, no mobile fix in this file is in front
+of a single user, whatever its marker says.
+
 A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and some carry a deploy-order constraint (MB-014 in particular) — read the item before shipping it. As of 2026-12-09 the app is TestFlight-only, so MB-014's ordering constraint is informational rather than blocking; it becomes real at the first public release.
 
 | ID | Pri | Area | Package | Title | Effort |
@@ -309,15 +356,15 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-006 ✅ | P0 | Bug | API | Google sign-up: infinite loop and every username set to `"0"` | S |
 | MB-007 ✅ | P0 | Security | Web | TMDB bearer token hard-coded in client pages (rotate) | S |
 | MB-008 ✅ | P0 | Security | API | Public ops/test endpoints (box-office sync, snapshot, profanity) | S |
-| MB-024 🟡 | ~~P1~~ ~~**P0**~~ | Release | Mobile | AdMob consent (UMP/GDPR): form verified working on all three geographies 2026-12-19, ads gated until it is answered. **Closed** - the Android app ID left with MB-065 | M |
+| MB-024 ✅ | ~~P1~~ ~~**P0**~~ | Release | Mobile | AdMob consent (UMP/GDPR): form verified working on all three geographies 2026-12-19, ads gated until it is answered. **Closed** - the Android app ID left with MB-065 | M |
 | MB-047 ✅ | P0 | Security | API | Google ID tokens accepted from any OAuth client (account takeover) | S |
 | MB-049 ✅ | ~~P2~~ **P0** | Security | API | `login` resolved email OR username and trusted `rows[0]` (was still exploitable) | S |
-| MB-056 🟡 | ~~P2~~ **P0** | Release | Mobile+API | Minimum-version gate **built and verified 2026-12-19**, both tiers. Ships INERT (`MIN_SUPPORTED_BUILD=0`); arm it only once a newer build is on the store | M |
-| MB-061 🟡 | **P0** | Release | Mobile+API | Sign in with Apple - **working end to end on a device, 2026-12-19**. Still blocks release for ONE reason: revocation on deletion is unconfigured (needs the .p8) | M |
+| MB-056 ✅ | ~~P2~~ **P0** | Release | Mobile+API | Minimum-version gate **built and verified 2026-12-19**, both tiers. Ships INERT (`MIN_SUPPORTED_BUILD=0`); arm it only once a newer build is on the store | M |
+| MB-061 ✅ | **P0** | Release | Mobile+API | Sign in with Apple - **working end to end on a device, 2026-12-19**. Still blocks release for ONE reason: revocation on deletion is unconfigured (needs the .p8) | M |
 | MB-062 ✅ | **P0** | Release | API+Infra | The first public build needs `develop` in production. Migrations 004 and 005 applied 2026-12-19; **merged and deployed 2026-12-20** (`d25dbcb`, 43 commits), production verified live | S |
-| MB-063 🟡 | ~~**P0**~~ | Release | Mobile | No way to reopen the consent form - **fixed same day**. "Privacy Options" row on the settings screen, shown only where UMP says REQUIRED | S |
-| MB-068 🟡 | **P0** | Release | Mobile+API | The 13+ confirmation was a checkbox on ONE screen enforced by a client-side `if`; the two social sign-up paths never asked. **Fixed 2026-12-20**, server-side on all three. Migration 006 | M |
-| MB-064 🟡 | **P1** | Auth | Mobile | The new-user username prompt was never reachable - the root layout redirected over it. MB-018 fixed the plumbing, not this. **Fixed and confirmed on a device 2026-12-19** | S |
+| MB-063 ✅ | ~~**P0**~~ | Release | Mobile | No way to reopen the consent form - **fixed same day**. "Privacy Options" row on the settings screen, shown only where UMP says REQUIRED | S |
+| MB-068 ✅ | **P0** | Release | Mobile+API | The 13+ confirmation was a checkbox on ONE screen enforced by a client-side `if`; the two social sign-up paths never asked. **Fixed 2026-12-20**, server-side on all three. Migration 006 | M |
+| MB-064 ✅ | **P1** | Auth | Mobile | The new-user username prompt was never reachable - the root layout redirected over it. MB-018 fixed the plumbing, not this. **Fixed and confirmed on a device 2026-12-19** | S |
 | MB-009 ✅ | P1 | Data integrity | API | Trade accept didn't re-verify ownership; auto-decline crossed leagues | M |
 | MB-010 ✅ | P1 | Data integrity | API+Mobile | Teams could join or leave mid-draft/season; roster settings editable after draft | M |
 | MB-011 ✅ | P1 | Bug | API | League winner disagreed with the leaderboard; missed cron = league never ended | M |
@@ -338,7 +385,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-027 ✅ | P1 | Security | All | Dependency advisories (API at 0; mobile has no available fix, web majors in MB-054) | M |
 | MB-048 ✅ | P1 | Data integrity | API | No unique constraint on `Users.Email` / `Users.Username` | M |
 | MB-052 ✅ | ~~P1~~ | Security | API | A private league is readable by anyone - **intended**, closed 2026-12-09 | - |
-| MB-059 🟡 | P1 | Release | API+Mobile | No password reset: a forgotten password locks the account out permanently | M |
+| MB-059 ✅ | P1 | Release | API+Mobile | No password reset: a forgotten password locks the account out permanently | M |
 | MB-028 | **P1** | Quality | API | Hard-coded `userId == 7` 403s. **Not cosmetic: it blocks the username prompt and team renaming for whoever is user 7**, hit for real on 2026-12-19 | S |
 | MB-029 | P2 | Infra | API | No schema/migrations in repo; add DB constraints | L |
 | MB-030 ◐ | P2 | Infra | All | No tests or CI; TypeScript and lint errors (CI + mobile green; **web lint and API tests left**) | L |
@@ -356,6 +403,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-042 | P2 | Product | Web | Decide the web app's future (maintain parity vs retire) | S |
 | MB-050 ✅ | P2 | Feature | API+Mobile | Server push notifications: release reminders, trade offers, draft turns | M |
 | MB-051 | P2 | Security | API | No per-account lockout or captcha; rate limiting alone is not a brute-force defence | M |
+| MB-069 | P2 | Correctness | API | `IsOver` is inverted: `(row.Foo \|\| row.foo) !== null` reads `true` for every league **without** a winner. Latent - nothing consumes the field yet | XS |
 | MB-043 | P3 | Cleanup | All | Dead code and unused routes/helpers | S |
 | MB-044 | P3 | Cleanup | Mobile | Unused dependencies and `app.json` tidy-up | S |
 | MB-045 | P3 | Docs | Repo | Template READMEs; stale `AGENTS.md` | S |
@@ -530,7 +578,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 - **Both privacy policies updated.** The web page had been promising deletion on request with no way to do it.
 - **The league-shaped consequences are MB-055**, not done here: admin handover, films back to the pool, and deletion during a live draft.
 
-### MB-024 🟡 · ~~P1~~ ~~**P0**~~ · Ads, consent and permissions
+### MB-024 ✅ · ~~P1~~ ~~**P0**~~ · Ads, consent and permissions
 - **Where:** `MovieBoxingApp/app/_layout.tsx:36-85`; `app.json` (`react-native-google-mobile-ads` plugin); `src/components/InlineAd.tsx`; `src/utils/notifications.ts:20`.
 - **Problem:** There's no Google UMP consent flow, which is required to serve ads in the EEA and UK. `androidAppId` equals `iosAppId` (`~5384495053`); AdMob normally issues a separate ID per platform (*needs verification*). The ATT and push permission prompts both fire at first launch, before login and without context. `alert()` fires on every simulator launch.
 - **Fix:** Integrate UMP (`AdsConsent`) before `mobileAds().initialize()`. Confirm the Android app ID in AdMob. Defer the push prompt until the user joins a league. Gate the simulator alert behind `__DEV__` or remove it.
@@ -561,7 +609,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 - **~~Still worth deciding~~ Done: Grant published a US-states message, verified 2026-12-19.** Forced `REGULATED_US_STATE` on the same simulator: `status: NOT_REQUIRED | can request ads: true | form available: true`. All three are the right answers. `form available: true` is the one that proves the message is live — the same call errored outright two days earlier. `NOT_REQUIRED` is correct and not a failure: US state laws are opt-**out**, so nothing is shown at launch, ads load without interruption, and `[BannerAd] Ad loaded successfully` still lands after the consent step rather than before it. The ordering fix holds on this path too.
 - **That run found MB-063**, which is the catch in the US-states message: it is only an opt-out if the user can reach it, and nothing in the app reopens the form. Filed separately, because it is not MB-024's defect — it predates all of this work and applies to the EEA path just as much.
 
-### MB-068 🟡 · **P0** · The 13+ gate was decorative, and absent from two of three sign-ups
+### MB-068 ✅ · **P0** · The 13+ gate was decorative, and absent from two of three sign-ups
 
 **Found and fixed 2026-12-20**, on `develop`, after Grant asked for an age gate before
 uploading the first build. The useful finding was that one already existed and did almost
@@ -634,6 +682,40 @@ eslint at the 73 baseline, **125 tests** (120 → 125); P0 smoke **194/195** aga
 new code, with 9 new assertions covering the refusal, the code, the field, the truthy
 values and that a refused sign-up does not consume the username. The one failure is the
 pre-existing `Avengers` overlap assertion, unrelated and already recorded under MB-062.
+
+### MB-069 · P2 · `IsOver` is true for every league that has no winner
+
+**Found 2026-12-20** while reading league 1 to debug something else: the API returned
+`"IsOver": true` for a league whose `LeagueWinnerId` is `null` in the database.
+
+[`leagueController.ts:209`](../movie-boxing-api/src/controllers/leagueController.ts):
+
+```ts
+IsOver: (firstRow.LeagueWinnerId || firstRow.leaguewinnerid) !== null,
+```
+
+This is the MB-046 `row.Foo || row.foo` fallback meeting a legitimately-null column. With
+no winner, `LeagueWinnerId` is `null`, so `||` falls through to the lowercase key, which
+is `undefined` — and `undefined !== null` is **`true`**. The field therefore reports the
+exact opposite of what it means, for every league still in progress.
+
+**The fix is one character:** `!== null` → `!= null`. Loose `!=` treats `null` and
+`undefined` alike. The very next line already does this —
+`isPrivate: (...) != null` — so the correct form is sitting directly below the wrong one.
+
+**Why this is P2 and not higher: nothing reads the field.** Grepped all three packages —
+the only occurrence of `IsOver` anywhere is the line that produces it. The mobile app
+never asks for it, and neither does the legacy web app. So it is wrong today but harmless
+today, and the first consumer to use it would get the inverse of the truth.
+
+That also makes it safe to fix: no caller depends on the broken behaviour.
+
+**Worth checking the same pattern elsewhere when touching this file.** Grepped for other
+`) !== null` comparisons over a `||` fallback and found none — this is the only instance.
+But `WinnerId` on the line above has the same `||` fallback, and it returns `undefined`
+rather than `null` for a winnerless league, which is a subtler version of the same thing.
+
+- **Effort:** XS. One character, plus a test that a winnerless league reports `false`.
 
 ### MB-066 · P1 · Demo data for the App Store reviewer account
 
@@ -1357,7 +1439,7 @@ Items marked *needs verification* depend on runtime state or the live DB schema,
 - **Also worth deciding here:** whether a fully anonymized account should eventually be purged (a `DELETE` after N days with no league still running), and what happens to leagues where *every* member has left.
 - **Why it is P3 and not higher:** the store requirement and the user's own privacy ask are met by MB-023. These are correctness and fairness problems for the *other* players in a league, and they only bite when someone actually leaves mid-season.
 
-### MB-056 🟡 · ~~P2~~ **P0** · No minimum-version gate, and no way to reach an old build
+### MB-056 ✅ · ~~P2~~ **P0** · No minimum-version gate, and no way to reach an old build
 - **Context:** filed 2026-12-09 at Grant's request, out of MB-014. That item needed the app build shipped before the API could tighten password changes, and there was no mechanism to require it - the only options were to wait for voluntary adoption or break the stragglers. This item is that missing mechanism.
 - **Problem:** nothing in the app reports its version to the API, nothing asks whether it is still supported, and there is no blocking update prompt. Confirmed by search: no `minSupported`/`forceUpdate`/`minBuild` anywhere in `MovieBoxingApp`, no version header sent by `src/api/client.ts`, and nothing server-side reading one. **`expo-updates` is not installed either** and `app.json` has no `updates` key, so a published build cannot be changed over the air. An installed build is therefore unreachable by any means short of the user choosing to update from the App Store.
 - **Why this is a one-way door, and the reason to do it before release:** a version gate only works if it is already in the build that needs gating. It cannot be added retroactively to copies already installed. Whatever ships as the first public build is the oldest version that can ever be told to update - every build older than the gate is permanently beyond reach.
@@ -1483,7 +1565,7 @@ the part that can still go wrong.**
 - **Why P3:** purely visual, on a TestFlight build with a handful of friends on it. Worth doing
   before any public release, since this is the first thing a new user sees on the home tab.
 
-### MB-061 🟡 · **P0** · No Sign in with Apple, while Google sign-in ships
+### MB-061 ✅ · **P0** · No Sign in with Apple, while Google sign-in ships
 **Built and confirmed working on a physical iPhone, 2026-12-19. On `develop`, deployed to
 the development API only. It stays a release blocker for exactly one reason, and it is
 not the sign-in: revocation on deletion is unconfigured. See the end of the item.**
@@ -1656,7 +1738,7 @@ titles, zero mismatches.
   blocking - but they are part of what this merge ships, and the app build should be made
   **after** it, not before.
 
-### MB-064 🟡 · **P1** · The username prompt MB-018 added could never be seen
+### MB-064 ✅ · **P1** · The username prompt MB-018 added could never be seen
 
 **Fixed 2026-12-19, on `develop`.** Found while testing MB-061 on a real device, not by
 reading the code.
@@ -1734,7 +1816,7 @@ Then the Apple configuration gets its first end-to-end proof via the 404/503/401
 recorded against MB-067.
 
 
-### MB-063 🟡 · ~~**P0**~~ · No way to reopen the consent form, which Google says is required
+### MB-063 ✅ · ~~**P0**~~ · No way to reopen the consent form, which Google says is required
 **Fixed 2026-12-19, same day it was filed, on `develop` only - not deployed.**
 - **A "Privacy Options" row on the settings screen**, directly under "Privacy Policy", calling `AdsConsent.showPrivacyOptionsForm()`. Verified opening the real Google form from that row, walking "Manage options" → "Confirm choices", and returning to settings with no error.
 - **It appears only where Google asks for it, and that is tested in all three directions** rather than assumed from one run:

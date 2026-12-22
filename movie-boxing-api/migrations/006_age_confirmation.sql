@@ -21,7 +21,8 @@
 -- the fix is a prompt at next launch, NOT a backfill - writing NOW() into
 -- these rows would manufacture a confirmation nobody ever gave.
 --
--- NOT YET APPLIED anywhere.
+-- APPLIED to production 2026-12-20, before the 13+ code reached `main`, and to
+-- development. Verified 2026-12-22 by reading information_schema on both.
 --
 -- DEPLOY ORDER: apply this BEFORE the code that reads it reaches production.
 -- Railway releases on push to `main`, so the merge IS the deploy (AGENTS.md).
