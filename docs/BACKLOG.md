@@ -376,6 +376,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-042 | P2 | Product | Web | Decide the web app's future (maintain parity vs retire) | S |
 | MB-050 ✅ | P2 | Feature | API+Mobile | Server push notifications: release reminders, trade offers, draft turns | M |
 | MB-051 | P2 | Security | API | No per-account lockout or captcha; rate limiting alone is not a brute-force defence | M |
+| MB-069 | P2 | Correctness | API | `IsOver` is inverted: `(row.Foo \|\| row.foo) !== null` reads `true` for every league **without** a winner. Latent - nothing consumes the field yet | XS |
 | MB-043 | P3 | Cleanup | All | Dead code and unused routes/helpers | S |
 | MB-044 | P3 | Cleanup | Mobile | Unused dependencies and `app.json` tidy-up | S |
 | MB-045 | P3 | Docs | Repo | Template READMEs; stale `AGENTS.md` | S |
@@ -654,6 +655,40 @@ eslint at the 73 baseline, **125 tests** (120 → 125); P0 smoke **194/195** aga
 new code, with 9 new assertions covering the refusal, the code, the field, the truthy
 values and that a refused sign-up does not consume the username. The one failure is the
 pre-existing `Avengers` overlap assertion, unrelated and already recorded under MB-062.
+
+### MB-069 · P2 · `IsOver` is true for every league that has no winner
+
+**Found 2026-12-20** while reading league 1 to debug something else: the API returned
+`"IsOver": true` for a league whose `LeagueWinnerId` is `null` in the database.
+
+[`leagueController.ts:209`](../movie-boxing-api/src/controllers/leagueController.ts):
+
+```ts
+IsOver: (firstRow.LeagueWinnerId || firstRow.leaguewinnerid) !== null,
+```
+
+This is the MB-046 `row.Foo || row.foo` fallback meeting a legitimately-null column. With
+no winner, `LeagueWinnerId` is `null`, so `||` falls through to the lowercase key, which
+is `undefined` — and `undefined !== null` is **`true`**. The field therefore reports the
+exact opposite of what it means, for every league still in progress.
+
+**The fix is one character:** `!== null` → `!= null`. Loose `!=` treats `null` and
+`undefined` alike. The very next line already does this —
+`isPrivate: (...) != null` — so the correct form is sitting directly below the wrong one.
+
+**Why this is P2 and not higher: nothing reads the field.** Grepped all three packages —
+the only occurrence of `IsOver` anywhere is the line that produces it. The mobile app
+never asks for it, and neither does the legacy web app. So it is wrong today but harmless
+today, and the first consumer to use it would get the inverse of the truth.
+
+That also makes it safe to fix: no caller depends on the broken behaviour.
+
+**Worth checking the same pattern elsewhere when touching this file.** Grepped for other
+`) !== null` comparisons over a `||` fallback and found none — this is the only instance.
+But `WinnerId` on the line above has the same `||` fallback, and it returns `undefined`
+rather than `null` for a winnerless league, which is a subtler version of the same thing.
+
+- **Effort:** XS. One character, plus a test that a winnerless league reports `false`.
 
 ### MB-066 · P1 · Demo data for the App Store reviewer account
 
