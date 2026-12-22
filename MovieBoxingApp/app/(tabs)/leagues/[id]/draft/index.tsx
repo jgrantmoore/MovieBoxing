@@ -26,6 +26,18 @@ function useDebounce(value: string, delay: number) {
     return debouncedValue;
 }
 
+/**
+ * The draft row used to print `movie.release_date` straight from the TMDB
+ * payload, so a search result read "2027-06-30T00:00:00.000Z". Matches the
+ * format MovieCard uses, and parses the same way (no local-midnight shift).
+ */
+function formatReleaseDate(dateStr?: string | null): string {
+    if (!dateStr) return 'Date TBD';
+    const d = new Date(dateStr);
+    if (isNaN(d.getTime())) return 'Date TBD';
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: '2-digit' });
+}
+
 export default function DraftArena() {
     // UI-008: centred, width-capped column on iPad and in Split View.
     const { columnBounds } = useContentWidth();
@@ -404,7 +416,7 @@ export default function DraftArena() {
                                     </View>
                                     <View className="flex-1">
                                         <Text className="text-white font-black uppercase italic text-sm" numberOfLines={1}>{movie.title}</Text>
-                                        <Text className="text-[10px] font-mono text-neutral-500">{movie.release_date}</Text>
+                                        <Text className="text-[10px] font-mono text-neutral-500">{formatReleaseDate(movie.release_date)}</Text>
                                     </View>
 
                                     <TouchableOpacity
