@@ -264,6 +264,33 @@ cleanup and polish. Effort: S ≤ ½ day, M ≈ 1–2 days, L ≥ 3 days.
 > open. It ships inert and is armed from a Railway variable later - read the rollout note
 > in the item before setting a floor.
 >
+> **BUILD 9 UPLOADED TO APP STORE CONNECT, 2026-12-21 21:15.** `1.0.0 (9)`, built from
+> `develop` at `d895509` (identical in code to `main` at `d15bd09`), submission
+> `55f710ff-90f6-46e1-b737-42b598750019`, status `finished` against ASC App ID
+> `6762702231`. Confirmed the two ways failure mode 3 requires: the log carries
+> `✔ Submitted your app to Apple App Store Connect!`, and `eas submit:list` independently
+> reports `finished`.
+>
+> **Why build 9 exists.** One change over build 8: the draft search row printed
+> `movie.release_date` raw, so a result read `2027-06-30T00:00:00.000Z`. Fixed in
+> `a65c5d3`. Nothing else in the mobile app differs.
+>
+> **Verified before submitting**, since Apple can expire a TestFlight build but never
+> delete one: entitlement `aps-environment: production` (not the APNs sandbox),
+> `api.movieboxing.com` present in the binary with no development host, and
+> `iPhone Distribution: MovieBoxing LLC (Z69ML3B3XS)`. The `.ipa` is kept outside the
+> repo at `MovieBoxing Admin/builds/MovieBoxing-1.0.0-build9.ipa`.
+>
+> **The same three things remain Grant's**, in Apple's UI: the submit log again says
+> *"No complete App Store Connect credentials, skipping TestFlight setup"*, so build 9 is
+> uploaded but **not assigned to a TestFlight group**; export compliance if Apple asks
+> despite `ITSAppUsesNonExemptEncryption: false`; and submitting for review. The age
+> rating must come out **13+ or higher**, and App Privacy must declare **AdMob
+> advertising data and ATT tracking**.
+>
+> **Still do not arm the version gate.** `MIN_SUPPORTED_BUILD` is unset on production and
+> must stay that way until something newer than build 9 is on the store.
+
 > **BUILD 8 UPLOADED TO APP STORE CONNECT, 2026-12-20 20:09.** `1.0.0 (8)`, built from
 > `main` at `ab5a7e8`, submission `064b265f-a0b7-4430-8962-69d586934f8c`, status
 > `finished` against ASC App ID `6762702231`. Confirmed two ways, because the runbook's
