@@ -431,6 +431,7 @@ A 🟡 item is not finished work. Anything marked 🟡 still needs a deploy, and
 | MB-050 ✅ | P2 | Feature | API+Mobile | Server push notifications: release reminders, trade offers, draft turns | M |
 | MB-051 | P2 | Security | API | No per-account lockout or captcha; rate limiting alone is not a brute-force defence | M |
 | MB-069 | P2 | Correctness | API | `IsOver` is inverted: `(row.Foo \|\| row.foo) !== null` reads `true` for every league **without** a winner. Latent - nothing consumes the field yet | XS |
+| MB-070 | P2 | Security | API | Rate limits are per-replica: `express-rate-limit`'s in-memory store is per process and the service runs more than one, so every configured limit is silently multiplied | S |
 | MB-043 | P3 | Cleanup | All | Dead code and unused routes/helpers | S |
 | MB-044 | P3 | Cleanup | Mobile | Unused dependencies and `app.json` tidy-up | S |
 | MB-045 | P3 | Docs | Repo | Template READMEs; stale `AGENTS.md` | S |
@@ -743,6 +744,85 @@ But `WinnerId` on the line above has the same `||` fallback, and it returns `und
 rather than `null` for a winnerless league, which is a subtler version of the same thing.
 
 - **Effort:** XS. One character, plus a test that a winnerless league reports `false`.
+
+### MB-070 · P2 · Every rate limit is multiplied by the replica count
+
+**Found 2026-12-22** by the P0 smoke suite, which has an assertion for exactly this and
+had not been run against a deployed environment before:
+
+```
+FAIL  hammering an endpoint eventually returns 429  -> never limited in 45 requests
+```
+
+45 requests against `/auth/check-username`, whose budget is 30 a minute, and none was
+refused.
+
+**The limiter is working.** It emits correct headers — `ratelimit: "30-in-1min"; r=22;
+t=48` — and the budget does descend. The problem is that there is more than one budget.
+`express-rate-limit` defaults to a **`MemoryStore`, which lives in one process**, and the
+Railway service runs multiple replicas. Each keeps its own counter for the same IP.
+
+Traced directly. Forty requests, printing the `r` value each time:
+
+```
+29 28 27 29 28 26 25 24 27 23 26 25 24 23 22 21 20 19 18 17 16 22 21 20 15 14 19 18 13 17 12 11 16 15 14 10 13 12 9 8
+```
+
+That is not one descending series, it is **two interleaved** — two counters, reached by
+turns as the load balancer alternates. Neither got to 30, so no request was ever refused.
+**Production behaves the same way**, confirmed with the same probe against
+`api.movieboxing.com`.
+
+**So every number in `rateLimit.ts` means N times what it says**, where N is the replica
+count. Today, with two:
+
+| Limiter | Configured | Actually |
+|---|---|---|
+| `emailLimiter` | 10 / 15 min | 20 / 15 min |
+| `authLimiter` | 20 / min (failures only) | 40 / min |
+| `usernameCheckLimiter` | 30 / min | 60 / min |
+| `searchLimiter` | 40 / min | 80 / min |
+| `generalLimiter` | 1000 / min | 2000 / min |
+
+**`emailLimiter` is the one that matters.** Its own comment says an unlimited email
+endpoint "is somebody else's spam problem", and it is the only limiter that counts
+successes precisely because the cost lands in a stranger's inbox. Doubling it doubles
+how much mail an abuser can make the app send. The others are inconvenience; this one
+reaches third parties.
+
+**This does not weaken MB-026 as much as it looks**, and the file already says why: the
+module's header states plainly that per-IP limiting "is NOT a password brute-force
+defence" and points at **MB-051** for per-account lockout, which is still open. The
+limits are a cost control and a scraper backstop, and they still work — just at twice
+the stated rate. MB-026 stays ✅ on that reading; this item is the honest correction to
+the numbers.
+
+**Options, cheapest first:**
+
+1. **Divide the configured limits by the replica count.** One env var per limiter, no new
+   infrastructure. Fragile: scaling to three replicas silently loosens everything again,
+   and nothing in the repo would say so.
+2. **Document the real figures** and leave the code alone. Free, and the limits keep
+   doing the job they were written for. Does nothing for `emailLimiter`.
+3. **A shared store** (`rate-limit-redis` against a Railway Redis). The only option that
+   is correct under any replica count, and the only one that makes `emailLimiter` mean
+   what it says. Costs a service and a dependency.
+
+**Recommendation: 3 for `emailLimiter` alone if a Redis is ever added for another reason;
+otherwise 1 plus 2 now,** because the current state is the bad one — the numbers in the
+file are wrong and nothing records it.
+
+- **Do not read the smoke failure as a regression.** The assertion has probably been
+  failing against deployed environments since MB-026 shipped; previous runs were against
+  `localhost`, which is one process, where it passes. The suite was right and the
+  deployment was never checked.
+- **Effort:** S for options 1 and 2 together; M for 3.
+- **Deferred past 1.0 by Grant, 2026-12-22.** Raised while build 9 was already on App
+  Store Connect; he chose not to touch the API before the release. That is the lower-risk
+  call — the fix is a behaviour change to a security control, and shipping one between an
+  uploaded build and its review buys nothing the release needs. **The limits are weaker
+  than this file says in the meantime**, `emailLimiter` most of all, so pick this up
+  before anything raises the email volume.
 
 ### MB-066 · P1 · Demo data for the App Store reviewer account
 
