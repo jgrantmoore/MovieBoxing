@@ -817,6 +817,12 @@ file are wrong and nothing records it.
   `localhost`, which is one process, where it passes. The suite was right and the
   deployment was never checked.
 - **Effort:** S for options 1 and 2 together; M for 3.
+- **Deferred past 1.0 by Grant, 2026-12-22.** Raised while build 9 was already on App
+  Store Connect; he chose not to touch the API before the release. That is the lower-risk
+  call — the fix is a behaviour change to a security control, and shipping one between an
+  uploaded build and its review buys nothing the release needs. **The limits are weaker
+  than this file says in the meantime**, `emailLimiter` most of all, so pick this up
+  before anything raises the email volume.
 
 ### MB-066 · P1 · Demo data for the App Store reviewer account
 
